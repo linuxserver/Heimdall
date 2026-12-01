@@ -1435,6 +1435,110 @@ select:-webkit-autofill:focus {
   color: #d64d55;
 }
 
+.quicklauncher {
+  display: none;
+  position: fixed;
+  top: 0;
+  right: 0;
+  bottom: 0;
+  left: 0;
+  z-index: 2000;
+  background: rgba(0, 0, 0, 0.45);
+  padding-top: 14vh;
+}
+.quicklauncher.open {
+  display: block;
+}
+.quicklauncher .quicklauncher-box {
+  width: 90%;
+  max-width: 600px;
+  margin: 0 auto;
+  background: white;
+  border-radius: 10px;
+  overflow: hidden;
+  box-shadow: 0 12px 40px rgba(0, 0, 0, 0.35);
+}
+.quicklauncher .quicklauncher-input {
+  display: block;
+  width: 100%;
+  box-sizing: border-box;
+  height: 56px;
+  padding: 0 20px;
+  font-size: 20px;
+  border: 0;
+  outline: none;
+  color: #2f313a;
+}
+.quicklauncher .quicklauncher-list {
+  max-height: 50vh;
+  overflow-y: auto;
+  border-top: 1px solid #f0f0f0;
+}
+.quicklauncher .quicklauncher-row {
+  display: flex;
+  align-items: center;
+  gap: 12px;
+  padding: 10px 20px;
+  cursor: pointer;
+  color: #2f313a;
+}
+.quicklauncher .quicklauncher-row.active {
+  background: #eef1f6;
+}
+.quicklauncher .quicklauncher-icon {
+  flex: none;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 32px;
+  height: 32px;
+  border-radius: 6px;
+}
+.quicklauncher .quicklauncher-icon img {
+  max-width: 22px;
+  max-height: 22px;
+}
+.quicklauncher .quicklauncher-icon svg {
+  width: 18px;
+  height: 18px;
+}
+.quicklauncher .quicklauncher-title {
+  flex: 1;
+  font-size: 16px;
+}
+.quicklauncher .quicklauncher-tags {
+  font-size: 12px;
+  color: #8a8d99;
+}
+.quicklauncher .quicklauncher-empty {
+  padding: 16px 20px;
+  color: #8a8d99;
+}
+
+.quicklauncher-button {
+  display: none;
+  position: fixed;
+  bottom: 0;
+  left: 0;
+  width: 50px;
+  height: 50px;
+  padding: 0;
+  border: 1px solid transparent;
+  background: rgba(0, 0, 0, 0.8);
+  color: white;
+  cursor: pointer;
+  align-items: center;
+  justify-content: center;
+}
+@media (hover: none) {
+  .quicklauncher-button {
+    display: flex;
+  }
+}
+#app.header .quicklauncher-button {
+  display: none;
+}
+
 .title-marquee {
   width: 125px;
   overflow: hidden;
