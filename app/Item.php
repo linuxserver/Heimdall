@@ -146,10 +146,12 @@ class Item extends Model
         }
 
         // The header is absent on any request that did not come through the
-        // proxy. That counts as holding no roles.
+        // proxy. That counts as holding no roles, so drop the empty string
+        // explode() yields for it: it would match items with a blank role.
         $header = $request->header(config('app.auth_roles_header'), '');
+        $roles = array_filter(explode(config('app.auth_roles_delimiter'), $header), fn ($role) => $role !== '');
 
-        return $query->whereIn('role', explode(config('app.auth_roles_delimiter'), $header));
+        return $query->whereIn('role', $roles);
     }
 
     public static function checkConfig($config)

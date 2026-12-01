@@ -243,6 +243,21 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Infrastructure');
     }
 
+    public function test_categories_mode_leaves_out_categories_with_only_unpinned_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id)->update(['pinned' => 0]);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertDontSee('Infrastructure');
+    }
+
     public function test_categories_mode_does_not_use_the_role_of_the_tag(): void
     {
         $this->seed();
@@ -274,6 +289,49 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Monitoring');
     }
 
+    public function test_tags_mode_leaves_out_tags_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $this->addItemForRole('Internal Wiki', 'staff', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('data-tag="tag-office"', false);
+        $response->assertDontSee('Infrastructure');
+    }
+
+    public function test_tag_page_only_shows_items_the_visitor_has_a_role_for(): void
+    {
+        $this->seed();
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
+
+        $this->actingWithRoles('staff');
+        $response = $this->get('tag/infrastructure', [self::ROLES_HEADER => 'staff']);
+
+        $response->assertStatus(200);
+        $response->assertSee('Internal Wiki');
+        $response->assertDontSee('Monitoring');
+    }
+
+    public function test_a_visitor_without_roles_does_not_get_items_with_a_blank_role(): void
+    {
+        $this->seed();
+
+        $this->addItemForRole('Unifi Controller', '');
+
+        $response = $this->getDashAs('');
+
+        $response->assertStatus(200);
+        $response->assertDontSee('Unifi Controller');
+    }
+
     public function test_pin_toggle_tiles_only_include_items_the_visitor_has_a_role_for(): void
     {
         $this->seed();
@@ -301,6 +359,7 @@ class DashRolesTest extends TestCase
         $tag = $this->addTag('Infrastructure');
         $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
         $this->addItemForRole('Monitoring', null, $tag->id);
+        $this->addTag('Empty Tag');
 
         foreach (['categories', 'tags'] as $mode) {
             $this->treatTagsAs($mode);
@@ -310,6 +369,11 @@ class DashRolesTest extends TestCase
             $response->assertStatus(200);
             $response->assertSee('Internal Wiki');
             $response->assertSee('Monitoring');
+
+            // Tags mode lists every pinned tag, with or without items.
+            if ($mode === 'tags') {
+                $response->assertSee('Empty Tag');
+            }
         }
     }
 
