@@ -147,7 +147,7 @@ class Item extends Model
 
         // The header is absent on any request that did not come through the
         // proxy. That counts as holding no roles.
-        $header = $request->header(config('app.auth_roles_header')) ?? '';
+        $header = $request->header(config('app.auth_roles_header'), '');
 
         return $query->whereIn('role', explode(config('app.auth_roles_delimiter'), $header));
     }

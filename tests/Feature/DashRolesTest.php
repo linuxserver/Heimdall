@@ -77,12 +77,12 @@ class DashRolesTest extends TestCase
         ]);
     }
 
-    private function addItemForRole(string $title, ?string $role, int $pinned = 1, int $tagId = 0): Item
+    private function addItemForRole(string $title, ?string $role, int $tagId = 0): Item
     {
         $item = Item::factory()->create([
             'title' => $title,
             'role' => $role,
-            'pinned' => $pinned,
+            'pinned' => 1,
         ]);
 
         ItemTag::factory()->create([
@@ -217,8 +217,8 @@ class DashRolesTest extends TestCase
         $this->treatTagsAs('categories');
 
         $tag = $this->addTag('Infrastructure');
-        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
-        $this->addItemForRole('Monitoring', 'operations', 1, $tag->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
 
         $response = $this->getDashAs('staff');
 
@@ -233,8 +233,8 @@ class DashRolesTest extends TestCase
         $this->seed();
         $this->treatTagsAs('categories');
 
-        $this->addItemForRole('Internal Wiki', 'staff', 1, $this->addTag('Office')->id);
-        $this->addItemForRole('Monitoring', 'operations', 1, $this->addTag('Infrastructure')->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
 
         $response = $this->getDashAs('staff');
 
@@ -249,7 +249,7 @@ class DashRolesTest extends TestCase
         $this->treatTagsAs('categories');
 
         $tag = $this->addTag('Infrastructure', ['role' => 'operations']);
-        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
 
         $response = $this->getDashAs('staff');
 
@@ -264,14 +264,30 @@ class DashRolesTest extends TestCase
         $this->treatTagsAs('tags');
 
         $tag = $this->addTag('Infrastructure');
-        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
-        $this->addItemForRole('Monitoring', 'operations', 1, $tag->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
 
         $response = $this->getDashAs('staff');
 
         $response->assertStatus(200);
         $response->assertSee('Internal Wiki');
         $response->assertDontSee('Monitoring');
+    }
+
+    public function test_pin_toggle_tiles_only_include_items_the_visitor_has_a_role_for(): void
+    {
+        $this->seed();
+
+        $pinned = $this->addItemForRole('Plex', 'media');
+        $this->addItemForRole('Sonarr', 'media');
+        $this->addItemForRole('Unifi Controller', 'admin');
+
+        $this->actingWithRoles('media');
+        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'media']);
+
+        $response->assertStatus(200);
+        $response->assertSee('Sonarr');
+        $response->assertDontSee('Unifi Controller');
     }
 
     /**
@@ -283,8 +299,8 @@ class DashRolesTest extends TestCase
         $this->seed();
 
         $tag = $this->addTag('Infrastructure');
-        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
-        $this->addItemForRole('Monitoring', null, 1, $tag->id);
+        $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
+        $this->addItemForRole('Monitoring', null, $tag->id);
 
         foreach (['categories', 'tags'] as $mode) {
             $this->treatTagsAs($mode);

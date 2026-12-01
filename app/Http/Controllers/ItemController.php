@@ -41,11 +41,9 @@ class ItemController extends Controller
         $data["treat_tags_as"] = $treat_tags_as;
 
         if ($treat_tags_as == 'categories') {
-            $data['categories'] = Item::whereHas('children', function ($query) use ($request) {
-                $query->forRoles($request);
-            })->with('children', function ($query) use ($request) {
-                $query->forRoles($request)->pinned()->orderBy('order', 'asc');
-            })->pinned()->orderBy('order', 'asc')->get();
+            $data['categories'] = Item::whereHas('children', fn ($query) => $query->forRoles($request))
+                ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
+                ->pinned()->orderBy('order', 'asc')->get();
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
@@ -126,7 +124,7 @@ class ItemController extends Controller
      *
      * @return RedirectResponse|View
      */
-    public function pinToggle($id, $ajax = false, $tag = false)
+    public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
         $item = Item::findOrFail($id);
         $new = !(((bool)$item->pinned === true));
@@ -143,7 +141,7 @@ class ItemController extends Controller
                 $data['apps'] = $data['apps']->merge($tags);
             }
 
-            $apps = $item->children()->pinned()->orderBy('order', 'asc')->get();
+            $apps = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
 
