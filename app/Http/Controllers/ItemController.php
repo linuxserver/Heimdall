@@ -40,48 +40,27 @@ class ItemController extends Controller
 
         $data["treat_tags_as"] = $treat_tags_as;
 
-        if (config('app.auth_roles_enable')) {
-            // Coalesce before exploding: the header is absent on any request
-            // that did not come through the proxy, and passing null to
-            // explode() is deprecated in PHP 8.1 and removed later.
-            $roles = explode(config('app.auth_roles_delimiter'), $request->header(config('app.auth_roles_header')) ?? '');
-            if ($treat_tags_as == 'categories') {
-                $data['categories'] = Item::whereHas('children')->with('children', function ($query) {
-                    $query->pinned()->orderBy('order', 'asc');
-                })->pinned()->orderBy('order', 'asc')->get();
-            } elseif ($treat_tags_as == 'tags') {
-                $data['apps'] = Item::with('parents')->where('type', 0)->pinned()->orderBy('order', 'asc')->get();
-                $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
-                $data['taglist'] = Item::taglist()->orderBy('order', 'asc')->get();
-            } else {
-                $data['apps'] = Item::whereHas('parents', function ($query) {
-                    $query->where('id', 0);
-                })->whereIn('role', $roles)->orWhere('type', 1)->pinned()->orderBy('order', 'asc')->get();
-        
-                $data['all_apps'] = Item::whereHas('parents', function ($query) {
-                    $query->where('id', 0);
-                })->orWhere('type', 1)->orderBy('order', 'asc')->get();
-            }
+        if ($treat_tags_as == 'categories') {
+            $data['categories'] = Item::whereHas('children', function ($query) use ($request) {
+                $query->forRoles($request);
+            })->with('children', function ($query) use ($request) {
+                $query->forRoles($request)->pinned()->orderBy('order', 'asc');
+            })->pinned()->orderBy('order', 'asc')->get();
+        } elseif ($treat_tags_as == 'tags') {
+            $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
+                ->pinned()->orderBy('order', 'asc')->get();
+            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
+            $data['taglist'] = Item::taglist()->orderBy('order', 'asc')->get();
         } else {
-            if ($treat_tags_as == 'categories') {
-                $data['categories'] = Item::whereHas('children')->with('children', function ($query) {
-                    $query->pinned()->orderBy('order', 'asc');
-                })->pinned()->orderBy('order', 'asc')->get();
-            } elseif ($treat_tags_as == 'tags') {
-                $data['apps'] = Item::with('parents')->where('type', 0)->pinned()->orderBy('order', 'asc')->get();
-                $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
-                $data['taglist'] = Item::taglist()->orderBy('order', 'asc')->get();
-            } else {
-                $data['apps'] = Item::whereHas('parents', function ($query) {
-                    $query->where('id', 0);
-                })->orWhere('type', 1)->pinned()->orderBy('order', 'asc')->get();
+            $data['apps'] = Item::whereHas('parents', function ($query) {
+                $query->where('id', 0);
+            })->forRoles($request)->orWhere('type', 1)->pinned()->orderBy('order', 'asc')->get();
 
-                $data['all_apps'] = Item::whereHas('parents', function ($query) {
-                    $query->where('id', 0);
-                })->orWhere(function ($query) {
-                    $query->where('type', 1)->whereNot('id', 0);
-                })->orderBy('order', 'asc')->get();
-            }
+            $data['all_apps'] = Item::whereHas('parents', function ($query) {
+                $query->where('id', 0);
+            })->orWhere(function ($query) {
+                $query->where('type', 1)->whereNot('id', 0);
+            })->orderBy('order', 'asc')->get();
         }
 
         //$data['all_apps'] = Item::doesntHave('parents')->get();

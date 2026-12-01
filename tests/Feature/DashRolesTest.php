@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Item;
 use App\ItemTag;
+use App\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -61,7 +62,22 @@ class DashRolesTest extends TestCase
         return $this->get('/', [self::ROLES_HEADER => $callerRoles]);
     }
 
-    private function addItemForRole(string $title, ?string $role, int $pinned = 1): Item
+    private function treatTagsAs(string $mode): void
+    {
+        Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
+    }
+
+    private function addTag(string $title, array $attributes = []): Item
+    {
+        return Item::factory()->create($attributes + [
+            'title' => $title,
+            'url' => strtolower($title),
+            'type' => 1,
+            'pinned' => 1,
+        ]);
+    }
+
+    private function addItemForRole(string $title, ?string $role, int $pinned = 1, int $tagId = 0): Item
     {
         $item = Item::factory()->create([
             'title' => $title,
@@ -71,7 +87,7 @@ class DashRolesTest extends TestCase
 
         ItemTag::factory()->create([
             'item_id' => $item->id,
-            'tag_id' => 0,
+            'tag_id' => $tagId,
         ]);
 
         return $item;
@@ -191,8 +207,95 @@ class DashRolesTest extends TestCase
     }
 
     /**
+     * The other "Treat Tags As" modes: how tags are presented must not change
+     * which items a visitor gets
+     */
+
+    public function test_categories_mode_only_shows_items_the_visitor_has_a_role_for(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
+        $this->addItemForRole('Monitoring', 'operations', 1, $tag->id);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Infrastructure');
+        $response->assertSee('Internal Wiki');
+        $response->assertDontSee('Monitoring');
+    }
+
+    public function test_categories_mode_leaves_out_categories_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $this->addItemForRole('Internal Wiki', 'staff', 1, $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', 1, $this->addTag('Infrastructure')->id);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Office');
+        $response->assertDontSee('Infrastructure');
+    }
+
+    public function test_categories_mode_does_not_use_the_role_of_the_tag(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $tag = $this->addTag('Infrastructure', ['role' => 'operations']);
+        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Infrastructure');
+        $response->assertSee('Internal Wiki');
+    }
+
+    public function test_tags_mode_only_shows_items_the_visitor_has_a_role_for(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
+        $this->addItemForRole('Monitoring', 'operations', 1, $tag->id);
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Internal Wiki');
+        $response->assertDontSee('Monitoring');
+    }
+
+    /**
      * Control case: roles mode off changes nothing
      */
+
+    public function test_with_roles_disabled_categories_and_tags_modes_show_every_item(): void
+    {
+        $this->seed();
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', 1, $tag->id);
+        $this->addItemForRole('Monitoring', null, 1, $tag->id);
+
+        foreach (['categories', 'tags'] as $mode) {
+            $this->treatTagsAs($mode);
+
+            $response = $this->get('/');
+
+            $response->assertStatus(200);
+            $response->assertSee('Internal Wiki');
+            $response->assertSee('Monitoring');
+        }
+    }
 
     public function test_with_roles_disabled_every_item_is_still_listed(): void
     {
