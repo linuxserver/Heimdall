@@ -132,6 +132,7 @@ class SearchItemsTest extends TestCase
             'app.auth_roles_delimiter' => ',',
         ]);
         $this->addItem(['title' => 'For admins', 'role' => 'admin']);
+        $this->addItem(['title' => 'No role', 'role' => '']);
 
         $this->assertSame([], $this->itemTitles($this->getJson('/search/items')));
     }
