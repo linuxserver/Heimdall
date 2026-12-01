@@ -10,6 +10,7 @@ use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
 use Illuminate\Database\Eloquent\SoftDeletes;
 use Illuminate\Database\Eloquent\Casts\Attribute;
+use Illuminate\Http\Request;
 use stdClass;
 use Symfony\Component\ClassLoader\ClassMapGenerator;
 
@@ -47,6 +48,7 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static \Database\Factories\ItemFactory factory(...$parameters)
  * @method static Builder|Item newModelQuery()
  * @method static Builder|Item newQuery()
+ * @method static Builder|Item forRoles(\Illuminate\Http\Request $request)
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
@@ -131,6 +133,25 @@ class Item extends Model
         return $query->where('id', 0)->orWhere(function (Builder $query) {
             $query->where('type', 1)->pinned();
         });
+    }
+
+    /**
+     * Scope a query to the items the roles forwarded with the request give
+     * access to. Does nothing unless roles mode (AUTH_ROLES_ENABLE) is on.
+     */
+    public function scopeForRoles(Builder $query, Request $request): Builder
+    {
+        if (! config('app.auth_roles_enable')) {
+            return $query;
+        }
+
+        // The header is absent on any request that did not come through the
+        // proxy. That counts as holding no roles, so drop the empty string
+        // explode() yields for it: it would match items with a blank role.
+        $header = $request->header(config('app.auth_roles_header'), '');
+        $roles = array_filter(explode(config('app.auth_roles_delimiter'), $header), fn ($role) => $role !== '');
+
+        return $query->whereIn('role', $roles);
     }
 
     public static function checkConfig($config)
