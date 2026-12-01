@@ -58,17 +58,9 @@ class SearchController extends Controller
      */
     public function items(Request $request): JsonResponse
     {
-        $query = Item::where('type', 0)->with('parents')->orderBy('order', 'asc');
+        $items = Item::where('type', 0)->forRoles($request)->with('parents')->orderBy('order', 'asc')->get();
 
-        if (config('app.auth_roles_enable')) {
-            $roles = explode(
-                config('app.auth_roles_delimiter'),
-                $request->header(config('app.auth_roles_header')) ?? ''
-            );
-            $query->whereIn('role', $roles);
-        }
-
-        $items = $query->get()->map(function (Item $app) {
+        $items = $items->map(function (Item $app) {
             return [
                 'id' => $app->id,
                 'title' => $app->title,
