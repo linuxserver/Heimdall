@@ -24,6 +24,9 @@ RUN rm -rf /app/www-tmp
 COPY . /app/www-tmp/
 
 # Extra s6 service: Laravel scheduler (stock image only runs the queue worker).
+# docker-gusgato/ has to stay in the build context for this COPY, so drop its copy
+# from the app tree afterwards.
 COPY docker-gusgato/root/ /
-RUN chmod +x /etc/s6-overlay/s6-rc.d/svc-scheduler/run \
+RUN rm -rf /app/www-tmp/docker-gusgato \
+ && chmod +x /etc/s6-overlay/s6-rc.d/svc-scheduler/run \
  && printf '%s\n' "${VERSION}" > /app/gusgato_version
