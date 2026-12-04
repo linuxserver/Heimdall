@@ -128,6 +128,9 @@ jobs:
           docker exec smoke pgrep -f 'artisan queue:work' >/dev/null || { echo "::error::queue worker not running"; exit 1; }
           docker exec smoke pgrep -f 'artisan schedule:work' >/dev/null || { echo "::error::scheduler not running"; exit 1; }
           test -f "$RUNNER_TEMP/config/www/app.sqlite" || { echo "::error::no sqlite in /config"; exit 1; }
+          docker exec smoke s6-setuidgid abc php /app/www/artisan migrate:status --no-ansi | grep create_widgets_table | grep -q Ran || { docker logs smoke; echo "::error::widgets migration did not run"; exit 1; }
+          curl -fs http://127.0.0.1:18080/ | grep -q 'id="glass-grid"' || { echo "::error::dashboard is not the Glass one"; exit 1; }
+          curl -fs http://127.0.0.1:18080/classic | grep -q 'id="sortable"' || { echo "::error::/classic did not render"; exit 1; }
           echo "smoke ok"
       - name: Logs on failure
         if: failure()

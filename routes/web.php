@@ -11,6 +11,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
+use App\Http\Controllers\WidgetController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
@@ -35,6 +36,8 @@ Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.sel
 Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin');
 
 Route::get('/', [ItemController::class,'dash'])->name('dash');
+Route::get('/classic', [ItemController::class,'classic'])->name('dash.classic');
+Route::put('/widgets', [WidgetController::class,'update'])->name('widgets.update');
 Route::get('check_app_list', [ItemController::class,'checkAppList'])->name('applist');
 
 Route::get('single/{appid}', function ($appid) {
