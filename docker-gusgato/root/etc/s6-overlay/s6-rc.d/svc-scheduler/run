@@ -1,0 +1,7 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# Laravel scheduler for heimdall-gusgato (status checks land here in Phase 4).
+# With no scheduled tasks it just wakes once a minute and does nothing.
+
+exec \
+    s6-setuidgid abc php /app/www/artisan schedule:work

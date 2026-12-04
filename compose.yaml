@@ -1,0 +1,32 @@
+# heimdall-gusgato on isengard. Git-backed Portainer stack: tracks the `deploy` branch of
+# thattomjohnson/heimdall (moved by CI only after the image below exists in GHCR).
+# Phase 1: LAN-only, side by side with the old `heimdaal` stack (8084). No Tunnel route yet.
+name: heimdall-gusgato
+
+services:
+  heimdall-gusgato:
+    image: ghcr.io/thattomjohnson/heimdall-gusgato:0.1.0
+    container_name: heimdall-gusgato
+    restart: unless-stopped
+    environment:
+      - PUID=1000
+      - PGID=1000
+      - TZ=America/New_York
+      - ALLOW_INTERNAL_REQUESTS=false
+    volumes:
+      - /Users/isengard/docker/heimdall-gusgato/config:/config
+    ports:
+      - "192.168.1.12:8794:80"
+      - "127.0.0.1:8794:80"
+    healthcheck:
+      test: ["CMD", "curl", "-fsS", "-o", "/dev/null", "http://localhost/health"]
+      interval: 60s
+      timeout: 5s
+      retries: 3
+      start_period: 60s
+
+networks:
+  default:
+    ipam:
+      config:
+        - subnet: 10.200.10.0/24

@@ -1,0 +1,20 @@
+# Keep the image to what Heimdall needs at runtime.
+.git
+.github
+.vscode
+.idea
+node_modules
+tests
+docker
+docker-gusgato
+Dockerfile
+.dockerignore
+compose.yaml
+PLAN.md
+VERSION
+CHANGELOG.md
+_ide_helper.php
+.phpstorm.meta.php
+xdebug.ini
+**/.DS_Store
+.env

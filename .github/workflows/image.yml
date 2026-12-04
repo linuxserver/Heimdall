@@ -1,0 +1,187 @@
+# heimdall-gusgato image + release to the deploy branch. Same pattern as
+# thattomjohnson/portainer-frontend (palantir) and thattomjohnson/agents (mingo).
+#
+# How a deploy happens:
+#   1. A PR into `gusgato` bumps VERSION and the image tag in compose.yaml to the same value.
+#      "check" fails the PR if they disagree, or if image files changed but that version is
+#      already published.
+#   2. "smoke" builds the image (amd64, on the runner), starts it with an empty /config and
+#      checks /health, the dashboard, and that the queue and scheduler services are running.
+#   3. On merge to `gusgato`, "publish" builds ghcr.io/thattomjohnson/heimdall-gusgato:<version>
+#      for linux/arm64 (isengard is an M4 Mac) and pushes it, unless that tag already exists
+#      (tags are never rebuilt in place; old tags stay in GHCR for rollback).
+#   4. Only after the image exists, "publish" moves the `deploy` branch to that commit.
+#      Portainer's git-backed stack on isengard tracks `deploy`, never `gusgato`.
+#
+# Nothing reaches into isengard: Portainer pulls from GitHub.
+# Actions are pinned to the same commits as palantir's image.yml (checked there 2026-11-21).
+name: heimdall-gusgato image
+
+on:
+  pull_request:
+    branches: [gusgato]
+  push:
+    branches: [gusgato]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: heimdall-gusgato-image-${{ github.ref }}
+  cancel-in-progress: false # never cancel a half-finished publish
+
+env:
+  IMAGE: ghcr.io/thattomjohnson/heimdall-gusgato
+
+jobs:
+  check:
+    name: VERSION and compose tag agree
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    permissions:
+      contents: read
+      packages: read
+    outputs:
+      version: ${{ steps.v.outputs.version }}
+      exists: ${{ steps.v.outputs.exists }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+
+      - id: v
+        name: Read VERSION, compare with compose, check GHCR
+        shell: bash
+        run: |
+          set -euo pipefail
+          version=$(tr -d '[:space:]' < VERSION)
+          compose_tag=$(grep -E '^\s+image:\s+ghcr\.io/thattomjohnson/heimdall-gusgato:' compose.yaml \
+            | sed -E 's/.*heimdall-gusgato:([^ #]+).*/\1/')
+          echo "VERSION: $version"
+          echo "compose tag: ${compose_tag:-<none>}"
+          if ! [[ "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error file=VERSION::VERSION must be semver (got '$version')"; exit 1
+          fi
+          if [ "$version" != "$compose_tag" ]; then
+            echo "::error file=compose.yaml::image tag ($compose_tag) must equal VERSION ($version)"; exit 1
+          fi
+          if docker manifest inspect "$IMAGE:$version" >/dev/null 2>&1; then exists=true; else exists=false; fi
+          echo "GHCR already has $version: $exists"
+          echo "version=$version" >> "$GITHUB_OUTPUT"
+          echo "exists=$exists" >> "$GITHUB_OUTPUT"
+
+          # On a PR: if files that go into the image changed but this version is already
+          # published, the change would never deploy. Ask for a version bump instead.
+          if [ "${{ github.event_name }}" = pull_request ] && [ "$exists" = true ]; then
+            base=${{ github.event.pull_request.base.sha }}
+            changed=$(git diff --name-only "$base"...HEAD -- . \
+              ':(exclude)*.md' ':(exclude)compose.yaml' ':(exclude).github/**' ':(exclude)tests/**' || true)
+            if [ -n "$changed" ]; then
+              echo "$changed"
+              echo "::error::image files changed but heimdall-gusgato:$version is already in GHCR. Bump VERSION and compose.yaml."
+              exit 1
+            fi
+          fi
+
+  smoke:
+    name: Build and smoke-test the image
+    runs-on: ubuntu-24.04
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        with:
+          context: .
+          platforms: linux/amd64
+          load: true
+          tags: heimdall-gusgato:smoke
+          build-args: |
+            VERSION=smoke
+            REVISION=${{ github.sha }}
+          cache-from: type=gha,scope=heimdall-gusgato-amd64
+          cache-to: type=gha,mode=max,scope=heimdall-gusgato-amd64
+      - name: Start with an empty /config and probe
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/config"
+          docker run -d --name smoke -e PUID=1000 -e PGID=1000 -e TZ=America/New_York \
+            -v "$RUNNER_TEMP/config:/config" -p 18080:80 heimdall-gusgato:smoke
+          ok=false
+          for i in $(seq 1 60); do
+            if curl -fs http://127.0.0.1:18080/health >/dev/null; then ok=true; break; fi
+            sleep 2
+          done
+          if [ "$ok" != true ]; then docker logs smoke; echo "::error::/health never answered"; exit 1; fi
+          curl -fs http://127.0.0.1:18080/health | jq -e '.status == "ok"'
+          code=$(curl -s -o /dev/null -w '%{http_code}' http://127.0.0.1:18080/)
+          case "$code" in 200|302) ;; *) docker logs smoke; echo "::error::dashboard returned $code"; exit 1;; esac
+          docker exec smoke cat /app/gusgato_version | grep -qx smoke
+          docker exec smoke pgrep -f 'artisan queue:work' >/dev/null || { echo "::error::queue worker not running"; exit 1; }
+          docker exec smoke pgrep -f 'artisan schedule:work' >/dev/null || { echo "::error::scheduler not running"; exit 1; }
+          test -f "$RUNNER_TEMP/config/www/app.sqlite" || { echo "::error::no sqlite in /config"; exit 1; }
+          echo "smoke ok"
+      - name: Logs on failure
+        if: failure()
+        run: docker logs smoke || true
+
+  publish:
+    name: Publish image, then release to deploy branch
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/gusgato'
+    needs: [check, smoke]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: write # move the deploy branch
+      packages: write # push to GHCR
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+
+      - uses: docker/login-action@8aa5831fb8d48d8f76594c7ddde61ae58019f550 # v4.8.0
+        if: needs.check.outputs.exists != 'true'
+        with:
+          registry: ghcr.io
+          username: ${{ github.actor }}
+          password: ${{ secrets.GITHUB_TOKEN }}
+      - uses: docker/setup-qemu-action@99012661954931238ded8c8b007157a8430204e1 # v4.4.0
+        if: needs.check.outputs.exists != 'true'
+        with:
+          platforms: arm64
+      - uses: docker/setup-buildx-action@f87e5991a6d7451dcb8d9637bfbc97413f497069 # v4.4.1
+        if: needs.check.outputs.exists != 'true'
+      - uses: docker/build-push-action@c3c9e263c25d99ce0380d002d59b67737d91b0dc # v7.4.0
+        if: needs.check.outputs.exists != 'true'
+        with:
+          context: .
+          platforms: linux/arm64
+          push: true
+          tags: ${{ env.IMAGE }}:${{ needs.check.outputs.version }}
+          build-args: |
+            VERSION=${{ needs.check.outputs.version }}
+            REVISION=${{ github.sha }}
+          labels: |
+            org.opencontainers.image.source=https://github.com/${{ github.repository }}
+            org.opencontainers.image.revision=${{ github.sha }}
+            org.opencontainers.image.version=${{ needs.check.outputs.version }}
+          cache-from: type=gha,scope=heimdall-gusgato-arm64
+          cache-to: type=gha,mode=max,scope=heimdall-gusgato-arm64
+
+      - name: Move deploy branch to this commit
+        shell: bash
+        run: |
+          set -euo pipefail
+          git push origin "HEAD:refs/heads/deploy" --force
+          {
+            echo "### Released to \`deploy\`"
+            echo "- Image: \`$IMAGE:${{ needs.check.outputs.version }}\` (built this run: ${{ needs.check.outputs.exists != 'true' }})"
+            echo "- Commit: \`${{ github.sha }}\`"
+            echo "- Portainer stack \`heimdall-gusgato\` on isengard picks this up on its next poll."
+          } >> "$GITHUB_STEP_SUMMARY"
