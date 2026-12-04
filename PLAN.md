@@ -1,0 +1,109 @@
+# heimdall-gusgato: plan (draft, Phase 0)
+
+> Status: **DRAFT, awaiting Tom's approval of the plan.** Written 2026-12-04 from a read-only recon of upstream `linuxserver/Heimdall` @ `v2.8.5` (`1d1f324`, 2026-12-01) and `linuxserver/docker-heimdall` @ `cd84b15` (2026-11-28). Nothing has been built. Tom's answers to the open questions (2026-12-04) are in §7.
+
+## 1. Goal
+
+One self-hosted dashboard that keeps Heimdall's tile/user/app model and adds:
+
+1. **Multi-user** on one instance (Tom and Eva, separate tiles)
+2. **Mobile / PWA** (installs to the iPhone home screen)
+3. **Live status** per tile, polled server-side
+4. **Multi-host awareness** (barad-dûr, minas-tirith, isengard): container state on linked tiles, group/filter by host
+5. (nice-to-have) per-app stats through enhanced apps
+6. (later) design
+
+**Done when** one instance serves Tom and Eva separately, installs on iPhone, shows live status and host grouping for all 3 hosts, both old Heimdalls are retired, and Notion + the repo are updated.
+
+## 2. What upstream actually is (recon findings)
+
+| Area | Finding | Handoff said |
+|---|---|---|
+| Framework | Laravel **13**, PHP `^8.4` (image ships PHP 8.5) | Laravel 11 ⚠️ wrong |
+| Assets | **Vite 8** + `laravel-vite-plugin`, jQuery 3, bootstrap-sass 3, Sortable, select2. `npm run dev` output in `public/build` **is committed**; `vendor/` is committed too | Laravel Mix ⚠️ wrong |
+| DB | SQLite at `/config/www/app.sqlite`. Migrations **run automatically on boot** when needed (`AppServiceProvider::needsDBUpdate`) | — |
+| Tests | PHPUnit 12, Feature + Unit suites (dash roles, SSRF, import/export, CSRF…) | — |
+
+### 2a. Users and auth
+
+- `users`: `username` (unique), `email`, `avatar`, `password` (nullable), `autologin` (uuid), `public_front`, `remember_token`.
+- `items.user_id` → **tiles are already per user**. Settings are per user via `setting_user` pivot.
+- **User id 1 is the admin.** Only user 1 can manage users (`CheckAllowed` middleware).
+- A user with **no password is open to anyone** who can reach the app. `public_front` makes that user's dash and tag pages public even with a password.
+- With no session, the app shows the first user with `public_front`, else user 1. `/userselect` lists users; `/autologin/{uuid}` logs in a user with no password prompt, so that link is a bearer credential.
+- ⇒ Multi-user (#3) is mostly configuration: two users, both with passwords, `public_front` off for both, no autologin links shared. Code work is small: a "remember me" default for phones, and hiding the user picker if wanted.
+
+### 2b. Enhanced apps
+
+- The app list comes from `APP_SOURCE` (default `https://appslist.heimdall.site/`). The PHP class for each enhanced app is **downloaded at runtime** into `/config/www/SupportedApps` and executed. That is a supply-chain point, and it is noted for §6.
+- Live stats run when the **browser** calls `GET /get_stats/{id}` and the server then fetches the app. Fetches go through `SafeUrlFetcher`, which blocks private addresses unless `ALLOW_INTERNAL_REQUESTS=true`. On a LAN dashboard that flag is effectively required, so it becomes a documented setting of this app, not a finding.
+
+### 2c. Tiles
+
+- `items`: `title, colour, icon, url, description, pinned, order, type (0 item / 1 tag), class, appid, appdescription, role, user_id`, soft deletes. Tags are items with `type=1`, linked through `item_tag`.
+- New columns for this fork (status target, host, container) are additive migrations. ⚠️ Once they run, the DB can't go back to stock Heimdall without a restore, so back up appdata first.
+
+### 2d. How the LSIO image builds and starts
+
+- `Dockerfile`: `FROM ghcr.io/linuxserver/baseimage-alpine-nginx:3.24`, PHP 8.5 extensions, nginx fastcgi params, opcache with `validate_timestamps=0`. It downloads the **release tarball** of `linuxserver/Heimdall` into `/app/www-tmp`.
+- `init-heimdall-config` (s6): on a new container it moves `/app/www-tmp` to `/app/www`. It symlinks only **data** into `/config/www` (avatars, backgrounds, icons, logs, `SupportedApps`, `app.sqlite`, `.env`, `searchproviders.yaml`), and generates `APP_KEY` on first run.
+- **Answer to handoff Q4:** the code is **not** copied into `/config`. It lives in the image layer, and `/config` holds only data. So an **overlay works**: take the pinned LSIO image and swap `/app/www-tmp` for the fork's code. No separate PHP-FPM/nginx image is needed.
+- Background work: s6 `svc-queue` runs `artisan queue:work database`. **There is no scheduler.** Live status needs one more s6 service that runs `artisan schedule:work`.
+
+## 3. Proposed architecture
+
+```
+ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
+  FROM lscr.io/linuxserver/heimdall:<pinned upstream tag>
+  - replace /app/www-tmp with this fork's tree (vendor + public/build built in CI)
+  - add s6 svc-scheduler  → php artisan schedule:work
+/config  (bind mount, same layout as stock → existing appdata can be copied in)
+```
+
+- **Status (#1):** a scheduled job checks each tile's status target every N seconds through `SafeUrlFetcher` (bounded timeout, no redirects followed to other hosts). It stores `status, http_code, latency_ms, checked_at` in a new `item_status` table. The dash reads the cache through one JSON endpoint. **The browser never contacts the targets** (no CORS or mixed content, and it works off-LAN).
+- **Multi-host (#5):** one `HostProvider` interface. The first implementation calls the **Portainer API directly**: one main Portainer with 3 environments if the 2026-11-28 consolidation plan lands, otherwise 3 Portainers. Results are cached server-side, and tiles link to `host + container`. Use the least-privileged Portainer account that can read the environments, and keep token values only in the Portainer env UI.
+- **Host and exposure:** runs on **isengard** (Docker Desktop, `host.docker.internal` for local targets), with a **public Cloudflare Tunnel route behind an Access policy** (household OTP) for Eva. This route is a **recorded doctrine exception** (§6).
+- **PWA (#3):** `manifest.webmanifest`, icons (180/192/512 + maskable), a service worker that caches **the app shell only** (never the dash HTML or the status JSON), iOS `apple-mobile-web-app-*` meta tags, `viewport-fit=cover` + safe-area insets, a responsive tile grid. PWAs need HTTPS for the service worker.
+
+## 4. Branching and upstream sync
+
+- `2.x` (upstream default branch, fork created 2026-12-04 at `1d1f324` = `v2.8.5`) stays an exact mirror of upstream (fast-forward only).
+- Work happens on **`gusgato`** (default branch of the fork). Feature branches → PR → `gusgato`.
+- `deploy` ref moved by CI after a version-bump PR merges (homelab rule 5).
+- On each upstream release: merge the upstream tag into `gusgato` in a PR. Never rebase `gusgato`.
+
+## 5. Phases (each ends at a hard stop for Tom)
+
+| # | Phase | Output | Gate |
+|---|---|---|---|
+| 0 | Recon + this plan | `PLAN.md` | Tom approves the plan and answers §7 |
+| 1 | Packaging | Dockerfile overlay, CI (tests + multi-arch build → GHCR), `0.1.0` = stock upstream behaviour; compose + git-backed Portainer stack, LAN-only, side by side with the old ones | Tom approves compose, Portainer and Notion changes |
+| 2 | Multi-user | Tom + Eva accounts, Eva's tiles moved by hand; retire `heimdaal` (isengard) + `eva.` route, appdata → `REVIEW/`; close E10, D1, Decision 12 | Tom approves each retirement step |
+| 3 | PWA | Manifest, icons, SW (shell only), iOS meta, responsive grid | Installs on Tom's and Eva's iPhones |
+| 4 | Live status | Scheduler service, `item_status`, badge, per-tile check URL | Tom checks the badges against reality |
+| 5 | Multi-host | Host provider (Portainer API), tile ↔ host/container link, group/filter by host | Tom creates the least-privilege token and enters it in Portainer |
+| 6 | Per-app stats | Enhanced-app work, vendored rather than downloaded | Optional |
+| — | Design | Later | — |
+
+## 6. Homelab constraints that apply
+
+- Pinned tags only (base image and ours), never `:latest`. Keep the previous tag for rollback.
+- Explicit `ipam` on the next free `10.200.N.0/24` **for the chosen host** (checked live and against repo pins at Phase 1).
+- Secrets only in the Portainer stack env UI: `APP_KEY` stays in `/config/www/.env` (generated), Portainer token(s) as `${VAR}`.
+- Rule 5: Tom's own app → GHCR image + git-backed Portainer stack; `middle-earth` gets a pointer README, not a copy of the compose.
+- **Doctrine exception (Tom, 2026-12-04):** this app runs on isengard **and** gets a public Tunnel route, although doctrine says nothing on isengard is Tunnel-routed and a Portainer-token holder (§10) never gets a route. It must be written into Notion Doctrine as a dated exception, with its reason, in the same sitting as the Phase 1 deploy and before the route exists. Conditions that still apply: an Access policy before the route goes live (rule 12 is not waived), both app users have passwords and `public_front` off, no autologin links, and a least-privilege Portainer token.
+- Enhanced-app code downloaded at runtime from `APP_SOURCE`: pin or vendor the apps used, and consider pointing `APP_SOURCE` at nothing.
+- Same-sitting Notion Services row + register rows + Changelog for every deploy and retirement.
+
+## 7. Decisions (Tom, 2026-12-04)
+
+| # | Question | Answer |
+|---|---|---|
+| 1 | Placement | **isengard** |
+| 2 | Eva's access | **Public route behind Access**, as a doctrine exception (§6). Eva also has Tailscale. |
+| 3 | Upstream sync | **Merge** each upstream tag into `gusgato` through a PR, never rebase (Portainer polls that branch) |
+| 4 | Packaging | **GHCR + git-backed Portainer stack** (rule 5); the image is `ghcr.io/thattomjohnson/heimdall-gusgato:<semver>` |
+| 5 | Status | "Up" = any 2xx/3xx from the server-side check. Each tile gets an optional LAN check URL for tiles whose public URL is behind Access. Checks run every 60 s. |
+| 6 | Host data | **Portainer API directly** |
+
+Still to settle in Phase 1: the next free `10.200.N.0/24` on isengard and the LAN port (checked live), and the public hostname (reuse `eva.` or a new name).
