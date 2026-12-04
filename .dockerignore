@@ -6,7 +6,6 @@
 node_modules
 tests
 docker
-docker-gusgato
 Dockerfile
 .dockerignore
 compose.yaml
