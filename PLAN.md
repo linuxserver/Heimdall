@@ -1,6 +1,6 @@
-# heimdall-gusgato: plan (draft, Phase 0)
+# heimdall-gusgato: plan
 
-> Status: **DRAFT, awaiting Tom's approval of the plan.** Written 2026-12-04 from a read-only recon of upstream `linuxserver/Heimdall` @ `v2.8.5` (`1d1f324`, 2026-12-01) and `linuxserver/docker-heimdall` @ `cd84b15` (2026-11-28). Nothing has been built. Tom's answers to the open questions (2026-12-04) are in §7.
+> Status: **v2, approved by Tom 2026-12-04.** Phases 0–1 done; Phase 2 (accounts) parked by Tom; redesign added (direction **B, Glass**, chosen 2026-12-04). v1 was written 2026-12-04 from a read-only recon of upstream `linuxserver/Heimdall` @ `v2.8.5` (`1d1f324`, 2026-12-01) and `linuxserver/docker-heimdall` @ `cd84b15` (2026-11-28). Nothing has been built. Tom's answers to the open questions (2026-12-04) are in §7.
 
 ## 1. Goal
 
@@ -10,10 +10,12 @@ One self-hosted dashboard that keeps Heimdall's tile/user/app model and adds:
 2. **Mobile / PWA** (installs to the iPhone home screen)
 3. **Live status** per tile, polled server-side
 4. **Multi-host awareness** (barad-dûr, minas-tirith, isengard): container state on linked tiles, group/filter by host
-5. (nice-to-have) per-app stats through enhanced apps
-6. (later) design
+5. **Redesign (Glass):** a modular dashboard. Widgets sit on a 12-column snap grid that you rearrange by drag and drop, and the layout is saved per user. Desktop comes first and the layout scales down for the PWA.
+6. **Custom backgrounds:** each user uploads their own image, which sits behind frosted-glass panels, with their own accent colour.
+7. **Live widgets:** Beszel host stats, UniFi network, Uptime Kuma (more later)
+8. (nice-to-have) per-app stats through enhanced apps
 
-**Done when** one instance serves Tom and Eva separately, installs on iPhone, shows live status and host grouping for all 3 hosts, both old Heimdalls are retired, and Notion + the repo are updated.
+**Done when** one instance serves Tom and Eva separately, each with their own layout, background and accent; it installs on iPhone, shows live status on every tile, shows Beszel/UniFi/Kuma widgets and host grouping for all 3 hosts; both old Heimdalls are retired, and Notion + the repo are updated.
 
 ## 2. What upstream actually is (recon findings)
 
@@ -63,6 +65,18 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
 - **Status (#1):** a scheduled job checks each tile's status target every N seconds through `SafeUrlFetcher` (bounded timeout, no redirects followed to other hosts). It stores `status, http_code, latency_ms, checked_at` in a new `item_status` table. The dash reads the cache through one JSON endpoint. **The browser never contacts the targets** (no CORS or mixed content, and it works off-LAN).
 - **Multi-host (#5):** one `HostProvider` interface. The first implementation calls the **Portainer API directly**: one main Portainer with 3 environments if the 2026-11-28 consolidation plan lands, otherwise 3 Portainers. Results are cached server-side, and tiles link to `host + container`. Use the least-privileged Portainer account that can read the environments, and keep token values only in the Portainer env UI.
 - **Host and exposure:** runs on **isengard** (Docker Desktop, `host.docker.internal` for local targets), with a **public Cloudflare Tunnel route behind an Access policy** (household OTP) for Eva. This route is a **recorded doctrine exception** (§6).
+- **Glass shell + grid (#5):** keep Blade + server rendering (no SPA). Add **gridstack.js**, a vanilla JS library, pinned at build time and bundled by Vite. It provides drag, snap and resize on a 12-column grid, plus a one-column layout for phones. A new `widgets` table has `id, user_id, type, x, y, w, h, config (json), order`, and it gets a separate saved layout for phone width. Tiles move inside an **Apps** widget (each widget is a tag group, or All with tabs), so the existing items, tags and import/export keep working. An "Edit layout" mode turns on dragging, and Save posts the layout to one JSON endpoint. Out of edit mode the grid is static, so nothing moves by accident on a phone.
+- **Custom backgrounds (#6):** upstream already stores **one background image per user**: Settings → Background image is saved in `setting_user`, and the file goes to `/config/www/backgrounds`. The fork builds on that:
+  - an **Appearance** panel in the user menu with a live preview, so a background doesn't have to be set through the Settings table;
+  - a separate optional **phone image**, used under about 700 px wide, with fall back to the desktop image;
+  - **fit + focal point**, by tapping the part of the image that must stay in view on narrow screens;
+  - **dim** and **glass blur** sliders, so text stays readable over busy photos;
+  - an **accent colour** picker that suggests a colour taken from the image;
+  - limits on uploads: JPG, PNG, WebP or HEIC converted to WebP on upload, at most 10 MB, longest edge resized to 3840 px, and EXIF stripped (phone photos carry GPS).
+  - Upstream's SVG backgrounds are turned off, which removes the sanitizer path from this feature.
+  - With no image set, the user gets a plain dark default.
+  - Background files are served from `storage/` without a login check. That is acceptable because names are random hashes and the public route is behind Access. It is noted, not changed.
+- **Widgets (#7):** every widget reads from a **server-side cache** filled by the scheduler. The browser polls one JSON endpoint and never talks to Beszel, UniFi or Kuma directly. Each source uses a read-only credential: a Beszel read-only user, a UniFi local API key with view-only rights, and a Kuma API key or a status-page JSON. Values are `${VAR}` in the Portainer env UI. Each one gets a register row.
 - **PWA (#3):** `manifest.webmanifest`, icons (180/192/512 + maskable), a service worker that caches **the app shell only** (never the dash HTML or the status JSON), iOS `apple-mobile-web-app-*` meta tags, `viewport-fit=cover` + safe-area insets, a responsive tile grid. PWAs need HTTPS for the service worker.
 
 ## 4. Branching and upstream sync
@@ -76,14 +90,18 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
 
 | # | Phase | Output | Gate |
 |---|---|---|---|
-| 0 | Recon + this plan | `PLAN.md` | Tom approves the plan and answers §7 |
-| 1 | Packaging | Dockerfile overlay, CI (tests + multi-arch build → GHCR), `0.1.0` = stock upstream behaviour; compose + git-backed Portainer stack, LAN-only, side by side with the old ones | Tom approves compose, Portainer and Notion changes |
-| 2 | Multi-user | Tom + Eva accounts, Eva's tiles moved by hand; retire `heimdaal` (isengard) + `eva.` route, appdata → `REVIEW/`; close E10, D1, Decision 12 | Tom approves each retirement step |
-| 3 | PWA | Manifest, icons, SW (shell only), iOS meta, responsive grid | Installs on Tom's and Eva's iPhones |
-| 4 | Live status | Scheduler service, `item_status`, badge, per-tile check URL | Tom checks the badges against reality |
-| 5 | Multi-host | Host provider (Portainer API), tile ↔ host/container link, group/filter by host | Tom creates the least-privilege token and enters it in Portainer |
-| 6 | Per-app stats | Enhanced-app work, vendored rather than downloaded | Optional |
-| — | Design | Later | — |
+| 0 | Recon + plan | `PLAN.md` | ✅ 2026-12-04 |
+| 1 | Packaging | Overlay image `0.1.0`, CI → GHCR, git-backed Portainer stack on isengard | ✅ 2026-12-04 |
+| 2 | Accounts | admin + tom + eva, Eva's tiles and cats background moved, Access app then `apps.` route | ⏸ parked by Tom (manual steps A–C sent) |
+| 3 | **Glass shell + grid** | Glass theme, gridstack edit mode, `widgets` table, Apps widget (tabs), clock widget, per-user layout (desktop + phone) | Tom tries it on his Mac and phone |
+| 4 | **Custom backgrounds** | Appearance panel: desktop + phone image, focal point, dim, blur, accent (suggested from image), upload limits + EXIF strip | Tom and Eva each set theirs |
+| 5 | PWA | Manifest, icons, SW (shell only), iOS meta, safe areas | Installs on Tom's and Eva's iPhones |
+| 6 | Live status | Scheduler checks, `item_status`, **status dot on the tile** (up / down / not checked), optional LAN check URL | Tom checks the dots against reality |
+| 7 | **Live widgets** | Widget framework (cache + JSON endpoint) → Beszel → UniFi → Uptime Kuma | Tom creates each read-only credential and enters it in Portainer |
+| 8 | Multi-host | Portainer API provider, host chip on tiles, filter by host | Tom creates the least-privilege token |
+| 9 | Per-app stats | Enhanced-app work, vendored | Optional |
+
+Each phase is a PR that bumps the version (0.2.0, 0.3.0, …), ships through CI and is followed by a git-backed redeploy. Back up appdata before any phase that adds a migration (3, 4, 6, 7).
 
 ## 6. Homelab constraints that apply
 
@@ -105,5 +123,13 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
 | 4 | Packaging | **GHCR + git-backed Portainer stack** (rule 5); the image is `ghcr.io/thattomjohnson/heimdall-gusgato:<semver>` |
 | 5 | Status | "Up" = any 2xx/3xx from the server-side check. Each tile gets an optional LAN check URL for tiles whose public URL is behind Access. Checks run every 60 s. |
 | 6 | Host data | **Portainer API directly** |
+| 7 | Redesign order | Design → PWA → status → multi-host; mockups before code |
+| 8 | Look | **B, Glass** (frosted panels over the user's background), from the canvas https://claude.ai/artifact/YCAWHB1aa5MLFLXULVSuyM |
+| 9 | Layout | Modular, drag and drop on a snap grid, live widgets (Beszel, UniFi, …) |
+| 10 | Form factor | Desktop first, scaled for the PWA |
+| 11 | Personalisation | Per-user background **(custom upload)** and accent |
+| 12 | Status | On the tile |
+| 13 | Phone background | **Yes**: a separate optional phone image, falling back to the desktop one |
+| 14 | Eva's first background | Her cats picture from the old Heimdall (copied by hand in Phase 2 or 4) |
 
 Still to settle in Phase 1: the next free `10.200.N.0/24` on isengard and the LAN port (checked live), and the public hostname (reuse `eva.` or a new name).
