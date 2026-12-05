@@ -138,7 +138,10 @@ class WidgetLayoutTest extends TestCase
     {
         $this->seed();
         // The visitor lands on user 1, who has a password and no session login.
-        User::find(1)->update(['password' => bcrypt('secret')]);
+        $user = User::find(1);
+        $user->update(['password' => bcrypt('secret')]);
+        // The session user was cached while booting, before the password was set
+        $this->withSession(['current_user' => $user->fresh()]);
 
         $this->put_layout([
             ['type' => 'clock', 'x' => 0, 'y' => 0, 'w' => 4, 'h' => 3],

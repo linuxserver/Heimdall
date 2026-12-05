@@ -40,6 +40,19 @@ class GlassDashTest extends TestCase
         ]);
     }
 
+    /**
+     * The markup of the grid itself. The page also holds <template>s for the
+     * "Add widget" menu, so widget types appear outside the grid too.
+     */
+    private function grid($response): string
+    {
+        $html = $response->getContent();
+        $start = strpos($html, 'id="glass-grid"');
+        $this->assertNotFalse($start, 'no Glass grid on the page');
+
+        return substr($html, $start, strpos($html, '</main>', $start) - $start);
+    }
+
     public function test_empty_glass_dash_loads_with_the_default_widgets(): void
     {
         $this->seed();
@@ -48,8 +61,9 @@ class GlassDashTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertSee('id="glass-grid"', false);
-        $response->assertSee('data-type="clock"', false);
-        $response->assertSee('data-type="apps"', false);
+        $grid = $this->grid($response);
+        $this->assertStringContainsString('data-type="clock"', $grid);
+        $this->assertStringContainsString('data-type="apps"', $grid);
         $response->assertSee('No apps pinned yet');
     }
 
@@ -85,8 +99,9 @@ class GlassDashTest extends TestCase
 
         $response = $this->get('/');
 
-        $response->assertSee('gs-x="8"', false);
-        $response->assertDontSee('data-type="apps"', false);
+        $grid = $this->grid($response);
+        $this->assertStringContainsString('gs-x="8"', $grid);
+        $this->assertStringNotContainsString('data-type="apps"', $grid);
     }
 
     public function test_another_users_layout_is_not_used(): void
@@ -97,8 +112,9 @@ class GlassDashTest extends TestCase
 
         $response = $this->get('/');
 
-        $response->assertDontSee('gs-x="8"', false);
-        $response->assertSee('data-type="apps"', false);
+        $grid = $this->grid($response);
+        $this->assertStringNotContainsString('gs-x="8"', $grid);
+        $this->assertStringContainsString('data-type="apps"', $grid);
     }
 
     public function test_classic_dashboard_is_still_reachable(): void
