@@ -10,6 +10,8 @@
   </testsuites>
   <php>
     <env name="APP_ENV" value="testing"/>
+    <!-- heimdall-gusgato: upstream's tests target the classic dashboard; GlassDashTest switches to glass -->
+    <env name="GUSGATO_DASH" value="classic"/>
     <env name="BCRYPT_ROUNDS" value="4"/>
     <env name="CACHE_STORE" value="array"/>
     <env name="DB_CONNECTION" value="sqlite"/>

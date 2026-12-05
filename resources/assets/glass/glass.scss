@@ -1,0 +1,537 @@
+// heimdall-gusgato: Glass dashboard. Frosted panels over each user's own background.
+
+:root {
+  --accent: #7dd3fc;
+  --ink: #f4f6f8;
+  --ink-2: rgba(255, 255, 255, 0.76);
+  --panel: rgba(14, 18, 24, 0.58);
+  --panel-line: rgba(255, 255, 255, 0.12);
+  --chip: rgba(255, 255, 255, 0.08);
+  --chip-hover: rgba(255, 255, 255, 0.15);
+  --dim: 0.25;
+  --blur: 18px;
+  --radius: 20px;
+  --gap: 8px;
+}
+
+.sr-only {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  white-space: nowrap;
+}
+
+// Only html gets a background colour: a body background would paint over the
+// fixed .glass-bg layer.
+html {
+  min-height: 100%;
+  background: #0b0f14;
+}
+
+body.glass-body {
+  margin: 0;
+  min-height: 100%;
+}
+
+body.glass-body {
+  color: var(--ink);
+  font-family: "Manrope Variable", "Manrope", system-ui, -apple-system, "Segoe UI", sans-serif;
+  font-size: 14px;
+  line-height: 1.4;
+  -webkit-font-smoothing: antialiased;
+}
+
+// The background lives on its own fixed layer so it doesn't scroll or repaint
+// with the page. With no image: a plain dark field with a little colour.
+.glass-bg {
+  position: fixed;
+  inset: 0;
+  z-index: -1;
+  background-color: #0b1218;
+  background-image:
+    radial-gradient(1200px 700px at 15% 10%, #1e3a4c 0%, transparent 60%),
+    radial-gradient(900px 600px at 85% 30%, #2b2a4a 0%, transparent 60%),
+    radial-gradient(1000px 800px at 50% 110%, #123026 0%, transparent 60%);
+}
+
+.has-bg .glass-bg {
+  background-image: var(--bg-image);
+  background-size: cover;
+  background-position: center;
+}
+
+.has-bg .glass-bg::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: rgba(0, 0, 0, var(--dim));
+}
+
+a {
+  color: var(--accent);
+}
+
+.glass {
+  background: var(--panel);
+  -webkit-backdrop-filter: blur(var(--blur)) saturate(140%);
+  backdrop-filter: blur(var(--blur)) saturate(140%);
+  border: 1px solid var(--panel-line);
+}
+
+.glass-page {
+  max-width: 1440px;
+  margin: 0 auto;
+  padding: max(20px, env(safe-area-inset-top)) max(20px, env(safe-area-inset-right)) 56px max(20px, env(safe-area-inset-left));
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+}
+
+// Header
+
+.glass-header {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 0 var(--gap);
+}
+
+.glass-search {
+  flex: 1 1 320px;
+  max-width: 620px;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  height: 48px;
+  padding: 0 18px;
+  border-radius: 24px;
+  box-sizing: border-box;
+  color: var(--ink-2);
+
+  input {
+    flex: 1;
+    min-width: 0;
+    border: 0;
+    outline: none;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    font-size: 15px;
+
+    &::placeholder {
+      color: var(--ink-2);
+    }
+  }
+
+  &:focus-within {
+    border-color: var(--accent);
+  }
+}
+
+.glass-header-actions {
+  margin-left: auto;
+  display: flex;
+  align-items: center;
+  gap: 8px;
+}
+
+.glass-btn {
+  height: 48px;
+  min-width: 48px;
+  padding: 0 18px;
+  border-radius: 24px;
+  box-sizing: border-box;
+  display: inline-flex;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  color: var(--ink);
+  font: inherit;
+  font-weight: 600;
+  text-decoration: none;
+  cursor: pointer;
+  list-style: none;
+
+  &::-webkit-details-marker {
+    display: none;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.glass-icon-btn {
+  padding: 0;
+}
+
+.glass-btn-outline {
+  height: 40px;
+  border: 1px solid rgba(255, 255, 255, 0.3);
+  background: transparent;
+}
+
+.glass-btn-accent {
+  height: 40px;
+  border: 0;
+  background: var(--accent);
+  color: #0b0f14;
+  font-weight: 700;
+}
+
+.glass-user {
+  padding: 0;
+
+  img,
+  span {
+    width: 36px;
+    height: 36px;
+    border-radius: 18px;
+    object-fit: cover;
+    display: grid;
+    place-items: center;
+    background: var(--accent);
+    color: #0b0f14;
+    font-weight: 800;
+  }
+}
+
+.glass-menu {
+  position: relative;
+
+  &[open] > summary {
+    border-color: var(--accent);
+  }
+}
+
+.glass-menu-list {
+  position: absolute;
+  right: 0;
+  top: calc(100% + 8px);
+  z-index: 50;
+  min-width: 200px;
+  padding: 6px;
+  border-radius: 14px;
+  display: flex;
+  flex-direction: column;
+  background: rgba(14, 18, 24, 0.92);
+
+  a,
+  button {
+    display: block;
+    padding: 11px 12px;
+    border: 0;
+    border-radius: 9px;
+    background: transparent;
+    color: var(--ink);
+    font: inherit;
+    text-align: left;
+    text-decoration: none;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: var(--chip-hover);
+      outline: none;
+    }
+  }
+}
+
+.glass-flash,
+.glass-empty {
+  margin: 0 var(--gap);
+  padding: 12px 18px;
+  border-radius: 16px;
+}
+
+// Edit mode
+
+.glass-editbar {
+  margin: 0 var(--gap);
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 10px;
+  padding: 10px 10px 10px 18px;
+  border-radius: 16px;
+
+  > p:first-child {
+    flex: 1 1 300px;
+    margin: 0;
+    color: var(--ink-2);
+  }
+
+  .glass-menu-list {
+    left: 0;
+    right: auto;
+  }
+}
+
+.glass-editbar[hidden] {
+  display: none;
+}
+
+.glass-save-status {
+  flex-basis: 100%;
+  margin: 0;
+  color: var(--ink-2);
+
+  &:empty {
+    display: none;
+  }
+}
+
+.glass-page.editing {
+  .grid-stack {
+    border-radius: var(--radius);
+    background-image:
+      linear-gradient(to right, rgba(255, 255, 255, 0.08) 1px, transparent 1px),
+      linear-gradient(to bottom, rgba(255, 255, 255, 0.08) 1px, transparent 1px);
+    background-size: calc(100% / 12) var(--gs-cell-height, 72px);
+  }
+
+  .glass-widget {
+    outline: 2px dashed rgba(255, 255, 255, 0.5);
+    outline-offset: -2px;
+  }
+
+  .widget-tools {
+    display: flex;
+  }
+
+  .tile {
+    pointer-events: none;
+  }
+}
+
+// Phones and narrow windows get the single-column layout; the layout is edited on a wider screen.
+@media (max-width: 767px) {
+  #glass-edit,
+  .glass-editbar {
+    display: none !important;
+  }
+}
+
+// Widgets
+
+.grid-stack > .grid-stack-item > .grid-stack-item-content.glass-widget {
+  border-radius: var(--radius);
+  padding: 18px;
+  box-sizing: border-box;
+  overflow: hidden;
+}
+
+.grid-stack-placeholder > .placeholder-content {
+  border-radius: var(--radius);
+  background: rgba(255, 255, 255, 0.12) !important;
+  border: 2px dashed var(--accent);
+}
+
+.widget-tools {
+  display: none;
+  position: absolute;
+  top: 10px;
+  right: 10px;
+  z-index: 5;
+  gap: 6px;
+
+  button {
+    width: 32px;
+    height: 32px;
+    border: 0;
+    border-radius: 16px;
+    background: rgba(255, 255, 255, 0.16);
+    color: var(--ink);
+    display: grid;
+    place-items: center;
+    cursor: pointer;
+
+    &:hover,
+    &:focus-visible {
+      background: rgba(255, 255, 255, 0.28);
+      outline: none;
+    }
+  }
+
+  .widget-handle {
+    cursor: grab;
+  }
+}
+
+.widget-title {
+  margin: 0;
+  font-size: 14px;
+  font-weight: 700;
+}
+
+// Clock
+
+.clock {
+  height: 100%;
+  display: flex;
+  flex-direction: column;
+  justify-content: space-between;
+  gap: 8px;
+
+  p {
+    margin: 0;
+  }
+}
+
+.clock-date {
+  color: var(--ink-2);
+}
+
+.clock-time {
+  font-size: clamp(40px, 5vw, 64px);
+  line-height: 1;
+  font-weight: 800;
+  letter-spacing: -0.03em;
+  font-variant-numeric: tabular-nums;
+}
+
+.clock-greeting {
+  margin: 0;
+  font-size: 20px;
+  font-weight: 600;
+}
+
+// Apps
+
+.apps {
+  display: flex;
+  flex-direction: column;
+  gap: 14px;
+}
+
+.apps-head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px 12px;
+  padding-right: 80px; // room for the edit-mode tools
+}
+
+.apps-tabs {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.apps-tab {
+  min-height: 34px;
+  padding: 0 14px;
+  border: 0;
+  border-radius: 17px;
+  background: rgba(255, 255, 255, 0.1);
+  color: var(--ink);
+  font: inherit;
+  font-size: 13px;
+  font-weight: 600;
+  cursor: pointer;
+
+  &[aria-pressed="true"] {
+    background: var(--accent);
+    color: #0b0f14;
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.tiles {
+  list-style: none;
+  margin: 0;
+  padding: 0;
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(112px, 1fr));
+  gap: 10px;
+}
+
+.tile-cell[hidden] {
+  display: none;
+}
+
+.tile {
+  position: relative;
+  display: flex;
+  flex-direction: column;
+  align-items: center;
+  justify-content: center;
+  gap: 8px;
+  min-height: 112px;
+  padding: 14px 8px 12px;
+  border-radius: 16px;
+  box-sizing: border-box;
+  background: var(--chip);
+  color: var(--ink);
+  text-align: center;
+  text-decoration: none;
+  transition: background 0.15s;
+
+  &:hover {
+    background: var(--chip-hover);
+  }
+
+  &:focus-visible {
+    outline: 2px solid var(--accent);
+    outline-offset: 2px;
+  }
+}
+
+.tile-icon {
+  width: 48px;
+  height: 48px;
+  border-radius: 14px;
+  display: grid;
+  place-items: center;
+  overflow: hidden;
+  background: var(--tile-colour, rgba(255, 255, 255, 0.16));
+  font-weight: 800;
+  font-size: 19px;
+
+  img {
+    width: 34px;
+    height: 34px;
+    object-fit: contain;
+  }
+}
+
+.tile-name {
+  max-width: 100%;
+  font-weight: 600;
+  font-size: 13px;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
+.apps-missing {
+  margin: 0;
+  color: var(--ink-2);
+}
+
+@media (max-width: 560px) {
+  .tiles {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+    gap: 8px;
+  }
+
+  .tile {
+    min-height: 96px;
+  }
+}
+
+@media (prefers-reduced-transparency: reduce) {
+  .glass {
+    background: rgba(14, 18, 24, 0.92);
+    -webkit-backdrop-filter: none;
+    backdrop-filter: none;
+  }
+}
