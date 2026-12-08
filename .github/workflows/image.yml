@@ -138,6 +138,10 @@ jobs:
           test -f "$RUNNER_TEMP/config/www/app.sqlite" || { echo "::error::no sqlite in /config"; exit 1; }
           docker exec smoke s6-setuidgid abc php /app/www/artisan migrate:status --no-ansi | grep create_widgets_table | grep -q Ran || { docker logs smoke; echo "::error::widgets migration did not run"; exit 1; }
           docker exec smoke s6-setuidgid abc php /app/www/artisan migrate:status --no-ansi | grep create_appearances_table | grep -q Ran || { docker logs smoke; echo "::error::appearances migration did not run"; exit 1; }
+          docker exec smoke s6-setuidgid abc php /app/www/artisan migrate:status --no-ansi | grep create_feeds_table | grep -q Ran || { docker logs smoke; echo "::error::feeds migration did not run"; exit 1; }
+          docker exec smoke s6-setuidgid abc php /app/www/artisan schedule:list --no-ansi | grep -q 'gusgato:feeds' || { echo "::error::gusgato:feeds is not scheduled"; exit 1; }
+          docker exec smoke s6-setuidgid abc php /app/www/artisan gusgato:feeds --no-ansi | grep -q 'weather   not set up' || { echo "::error::gusgato:feeds did not run"; exit 1; }
+          docker exec smoke s6-setuidgid abc php -r 'require "/app/www/vendor/autoload.php"; exit(class_exists("Sabre\\VObject\\Reader") ? 0 : 1);' || { echo "::error::sabre/vobject missing from the image"; exit 1; }
           curl -fs http://127.0.0.1:18080/ | grep -q 'id="glass-grid"' || { echo "::error::dashboard is not the Glass one"; exit 1; }
           curl -fs http://127.0.0.1:18080/classic | grep -q 'id="sortable"' || { echo "::error::/classic did not render"; exit 1; }
           echo "smoke ok"

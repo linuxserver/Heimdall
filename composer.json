@@ -20,6 +20,7 @@
         "league/flysystem-aws-s3-v3": "^3.0",
         "nunomaduro/collision": "^8.0",
         "phrity/websocket": "^3.6",
+        "sabre/vobject": "^4.5",
         "spatie/laravel-html": "^3.11",
         "spatie/laravel-ignition": "^2.4",
         "symfony/yaml": "^7.0"

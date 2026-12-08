@@ -39,6 +39,7 @@ Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('us
 Route::get('/', [ItemController::class,'dash'])->name('dash');
 Route::get('/classic', [ItemController::class,'classic'])->name('dash.classic');
 Route::put('/widgets', [WidgetController::class,'update'])->name('widgets.update');
+Route::get('/widgets/data', [WidgetController::class,'data'])->name('widgets.data');
 Route::post('/appearance', [AppearanceController::class,'update'])->name('appearance.update');
 Route::get('check_app_list', [ItemController::class,'checkAppList'])->name('applist');
 

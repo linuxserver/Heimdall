@@ -5,7 +5,7 @@ name: heimdall-gusgato
 
 services:
   heimdall-gusgato:
-    image: ghcr.io/thattomjohnson/heimdall-gusgato:0.3.0
+    image: ghcr.io/thattomjohnson/heimdall-gusgato:0.4.0
     container_name: heimdall-gusgato
     restart: unless-stopped
     environment:
@@ -13,6 +13,14 @@ services:
       - PGID=1000
       - TZ=America/New_York
       - ALLOW_INTERNAL_REQUESTS=false
+      # Live widgets (0.4.0). Values live only in the Portainer stack env UI; empty = widget says "not set up".
+      - WEATHER_LAT=${WEATHER_LAT:-}
+      - WEATHER_LON=${WEATHER_LON:-}
+      - UNIFI_URL=${UNIFI_URL:-https://192.168.1.1}
+      - UNIFI_API_KEY=${UNIFI_API_KEY:-}
+      - UNIFI_USERNAME=${UNIFI_USERNAME:-}
+      - UNIFI_PASSWORD=${UNIFI_PASSWORD:-}
+      - CALENDAR_ICS_URL=${CALENDAR_ICS_URL:-}
     volumes:
       - /Users/isengard/docker/heimdall-gusgato/config:/config
     ports:

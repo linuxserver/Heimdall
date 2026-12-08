@@ -1,6 +1,7 @@
 <?php
 
 use Illuminate\Foundation\Inspiring;
+use Illuminate\Support\Facades\Schedule;
 
 /*
 |--------------------------------------------------------------------------
@@ -16,3 +17,8 @@ use Illuminate\Foundation\Inspiring;
 /*Artisan::command('inspire', function () {
     $this->comment(Inspiring::quote());
 })->describe('Display an inspiring quote');*/
+
+// heimdall-gusgato: live widgets. Each source keeps its own interval, so
+// running every minute only fetches what is due. The s6 svc-scheduler runs
+// `artisan schedule:work` in the container.
+Schedule::command('gusgato:feeds')->everyMinute()->withoutOverlapping(5);
