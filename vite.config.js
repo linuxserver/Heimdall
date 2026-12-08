@@ -4,7 +4,13 @@ import laravel from "laravel-vite-plugin";
 export default defineConfig(({ mode }) => ({
   plugins: [
     laravel({
-      input: ["resources/assets/sass/app.scss", "resources/assets/js/index.js"],
+      input: [
+        "resources/assets/sass/app.scss",
+        "resources/assets/js/index.js",
+        // heimdall-gusgato: Glass dashboard
+        "resources/assets/glass/glass.scss",
+        "resources/assets/glass/glass.js",
+      ],
     }),
   ],
   build: {

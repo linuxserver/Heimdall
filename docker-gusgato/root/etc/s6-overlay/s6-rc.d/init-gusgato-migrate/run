@@ -1,0 +1,10 @@
+#!/usr/bin/with-contenv bash
+# shellcheck shell=bash
+# heimdall-gusgato: apply this fork's database migrations on every start.
+# Upstream only migrates when its own version number changes, so a fork-only
+# migration (e.g. the widgets table) would otherwise never run. Safe to repeat:
+# migrate does nothing when the database is current.
+
+echo "**** heimdall-gusgato: applying database migrations ****"
+cd /app/www || exit 1
+s6-setuidgid abc php artisan migrate --force --no-interaction

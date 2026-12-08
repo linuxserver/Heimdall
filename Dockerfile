@@ -28,5 +28,5 @@ COPY . /app/www-tmp/
 # from the app tree afterwards.
 COPY docker-gusgato/root/ /
 RUN rm -rf /app/www-tmp/docker-gusgato \
- && chmod +x /etc/s6-overlay/s6-rc.d/svc-scheduler/run \
+ && chmod +x /etc/s6-overlay/s6-rc.d/svc-scheduler/run /etc/s6-overlay/s6-rc.d/init-gusgato-migrate/run \
  && printf '%s\n' "${VERSION}" > /app/gusgato_version

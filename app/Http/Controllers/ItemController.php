@@ -36,6 +36,40 @@ class ItemController extends Controller
      */
     public function dash(Request $request): View
     {
+        if (config('gusgato.dash') === 'glass') {
+            return $this->glass($request);
+        }
+
+        return $this->classic($request);
+    }
+
+    /**
+     * heimdall-gusgato: the Glass dashboard (widgets on a snap grid).
+     */
+    public function glass(Request $request): View
+    {
+        $roles_enabled = config('app.auth_roles_enable');
+        $visible = fn ($query) => $query->forRoles($request)->pinned();
+
+        $apps = Item::with('parents')->where('type', 0)->forRoles($request)
+            ->pinned()->orderBy('order', 'asc')->get();
+
+        $tags = Item::where('type', 1)->where('id', '!=', 0)->pinned()
+            ->when($roles_enabled, fn ($query) => $query->whereHas('children', $visible))
+            ->orderBy('order', 'asc')->get();
+
+        return view('glass.dash', [
+            'apps' => $apps,
+            'tags' => $tags,
+            'widgets' => \App\Widget::forUser(\App\User::currentUser()),
+        ]);
+    }
+
+    /**
+     * The upstream dashboard, kept at /classic (and at / when GUSGATO_DASH=classic).
+     */
+    public function classic(Request $request): View
+    {
         $treat_tags_as = \App\Setting::fetch('treat_tags_as');
 
         $data["treat_tags_as"] = $treat_tags_as;
