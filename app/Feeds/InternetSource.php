@@ -76,7 +76,7 @@ class InternetSource extends Source
      */
     private function outages(?array $previous, string $status): array
     {
-        $now = time();
+        $now = now()->getTimestamp();
         $outages = array_values(array_filter(
             is_array($previous['outages'] ?? null) ? $previous['outages'] : [],
             fn ($o) => is_array($o) && isset($o['start'])
