@@ -12,7 +12,7 @@ One self-hosted dashboard that keeps Heimdall's tile/user/app model and adds:
 4. **Multi-host awareness** (barad-dûr, minas-tirith, isengard): container state on linked tiles, group/filter by host
 5. **Redesign (Glass):** a modular dashboard. Widgets sit on a 12-column snap grid that you rearrange by drag and drop, and the layout is saved per user. Desktop comes first and the layout scales down for the PWA.
 6. **Custom backgrounds:** each user uploads their own image, which sits behind frosted-glass panels, with their own accent colour.
-7. **Live widgets:** Beszel host stats, UniFi network, Uptime Kuma (more later)
+7. **Live widgets:** first batch is internet (UniFi), weather, shared calendar, DAS 1 free space and "needs attention"; then Beszel host stats and more
 8. (nice-to-have) per-app stats through enhanced apps
 
 **Done when** one instance serves Tom and Eva separately, each with their own layout, background and accent; it installs on iPhone, shows live status on every tile, shows Beszel/UniFi/Kuma widgets and host grouping for all 3 hosts; both old Heimdalls are retired, and Notion + the repo are updated.
@@ -77,6 +77,12 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
   - With no image set, the user gets a plain dark default.
   - Background files are served from `storage/` without a login check. That is acceptable because names are random hashes and the public route is behind Access. It is noted, not changed.
 - **Widgets (#7):** every widget reads from a **server-side cache** filled by the scheduler. The browser polls one JSON endpoint and never talks to Beszel, UniFi or Kuma directly. Each source uses a read-only credential: a Beszel read-only user, a UniFi local API key with view-only rights, and a Kuma API key or a status-page JSON. Values are `${VAR}` in the Portainer env UI. Each one gets a register row.
+  - **Internet (UniFi):** WAN up/down, ISP latency and loss, last speed test, and outages in the past 24 h, from the gateway's local API (`192.168.1.1`, reachable from isengard's Docker Desktop, tested 2026-12-01). Uses a view-only local API key `${UNIFI_API_KEY}`.
+  - **Weather:** Open-Meteo (free, no key). The location comes from `${WEATHER_LAT}` / `${WEATHER_LON}` in the Portainer env UI and is never committed, because this repo is public.
+  - **Shared calendar:** Google Calendar's "Secret address in iCal format" as `${CALENDAR_ICS_URL}`. That address is a credential: Tom enters it, it is never logged, and the widget shows only event times and titles. Read-only, next 7 days, fetched every 15 min, available to both users.
+  - **DAS 1 free space:** from the native disk-stats helper on barad-dûr (containers only see the VM disk). Shows free space and an estimated "days until full".
+  - **Needs attention:** one list combining monitors down in Kuma, unhealthy Portainer stacks and Diun updates.
+  - **Later:** a custom API widget (admin only, host allowlist, keys only as env names), notes, links, Plex/Jellyfin now playing via Tautulli, Sonarr/Radarr upcoming, qBittorrent + VPN check, Librarium, Beszel. Not AdGuard (being retired). Mealie dinner only if Mealie runs again.
 - **PWA (#3):** `manifest.webmanifest`, icons (180/192/512 + maskable), a service worker that caches **the app shell only** (never the dash HTML or the status JSON), iOS `apple-mobile-web-app-*` meta tags, `viewport-fit=cover` + safe-area insets, a responsive tile grid. PWAs need HTTPS for the service worker.
 
 ## 4. Branching and upstream sync
@@ -97,7 +103,7 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
 | 4 | **Custom backgrounds** | Appearance panel: desktop + phone image, focal point, dim, blur, accent (suggested from image), upload limits + EXIF strip | Tom and Eva each set theirs |
 | 5 | PWA | Manifest, icons, SW (shell only), iOS meta, safe areas | Installs on Tom's and Eva's iPhones |
 | 6 | Live status | Scheduler checks, `item_status`, **status dot on the tile** (up / down / not checked), optional LAN check URL | Tom checks the dots against reality |
-| 7 | **Live widgets** | Widget framework (cache + JSON endpoint) → Beszel → UniFi → Uptime Kuma | Tom creates each read-only credential and enters it in Portainer |
+| 7 | **Live widgets** | Widget framework (cache + JSON endpoint) → weather → internet (UniFi) → shared calendar → DAS 1 space → needs attention; later batch after | Tom creates each read-only credential and enters it in Portainer |
 | 8 | Multi-host | Portainer API provider, host chip on tiles, filter by host | Tom creates the least-privilege token |
 | 9 | Per-app stats | Enhanced-app work, vendored | Optional |
 
@@ -131,5 +137,6 @@ Each phase is a PR that bumps the version (0.2.0, 0.3.0, …), ships through CI 
 | 12 | Status | On the tile |
 | 13 | Phone background | **Yes**: a separate optional phone image, falling back to the desktop one |
 | 14 | Eva's first background | Her cats picture from the old Heimdall (copied by hand in Phase 2 or 4) |
+| 15 | First widgets (2026-12-08) | Internet via UniFi, weather, Google shared calendar (both users); plus DAS space and needs attention, as suggested |
 
 Still to settle in Phase 1: the next free `10.200.N.0/24` on isengard and the LAN port (checked live), and the public hostname (reuse `eva.` or a new name).
