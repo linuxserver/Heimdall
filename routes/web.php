@@ -2,6 +2,7 @@
 
 use App\Application;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\AppearanceController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\ImportController;
@@ -38,6 +39,7 @@ Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('us
 Route::get('/', [ItemController::class,'dash'])->name('dash');
 Route::get('/classic', [ItemController::class,'classic'])->name('dash.classic');
 Route::put('/widgets', [WidgetController::class,'update'])->name('widgets.update');
+Route::post('/appearance', [AppearanceController::class,'update'])->name('appearance.update');
 Route::get('check_app_list', [ItemController::class,'checkAppList'])->name('applist');
 
 Route::get('single/{appid}', function ($appid) {

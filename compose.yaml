@@ -5,7 +5,7 @@ name: heimdall-gusgato
 
 services:
   heimdall-gusgato:
-    image: ghcr.io/thattomjohnson/heimdall-gusgato:0.2.0
+    image: ghcr.io/thattomjohnson/heimdall-gusgato:0.3.0
     container_name: heimdall-gusgato
     restart: unless-stopped
     environment:

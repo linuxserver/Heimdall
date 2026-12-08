@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Http\Controllers\Concerns\ChecksRolesAdmin;
 use App\Item;
 use App\User;
 use App\Widget;
@@ -15,6 +16,8 @@ use Illuminate\Validation\Rule;
  */
 class WidgetController extends Controller
 {
+    use ChecksRolesAdmin;
+
     public function __construct()
     {
         $this->middleware('allowed');
@@ -92,23 +95,5 @@ class WidgetController extends Controller
         }
 
         return ['tag' => $tag];
-    }
-
-    /**
-     * Same rule as the admin controls in the views: anyone who got past the
-     * "allowed" middleware, except in roles mode, where only the admin role.
-     */
-    private function mayEdit(Request $request): bool
-    {
-        if (! config('app.auth_roles_enable')) {
-            return true;
-        }
-
-        $roles = $request->server(config('app.auth_roles_http_header')) ?? '';
-
-        return in_array(
-            config('app.auth_roles_admin'),
-            explode(config('app.auth_roles_delimiter'), (string) $roles)
-        );
     }
 }

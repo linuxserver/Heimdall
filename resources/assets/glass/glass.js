@@ -3,6 +3,7 @@
 import "@fontsource-variable/manrope";
 import "gridstack/dist/gridstack.min.css";
 import { GridStack } from "gridstack";
+import initAppearance from "./appearance";
 
 const page = document.getElementById("glass");
 const gridEl = document.getElementById("glass-grid");
@@ -207,4 +208,6 @@ if (page && gridEl) {
   document.addEventListener("click", (event) => {
     if (!event.target.closest(".glass-menu")) closeMenus();
   });
+
+  initAppearance();
 }
