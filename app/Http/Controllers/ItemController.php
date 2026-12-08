@@ -62,6 +62,7 @@ class ItemController extends Controller
             'apps' => $apps,
             'tags' => $tags,
             'widgets' => \App\Widget::forUser(\App\User::currentUser()),
+            'appearance' => \App\Appearance::forUser(\App\User::currentUser()),
         ]);
     }
 

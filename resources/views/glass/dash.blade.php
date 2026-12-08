@@ -1,7 +1,12 @@
 {{-- heimdall-gusgato: the Glass dashboard. Upstream's dashboard stays at /classic. --}}
 <?php
     $bg = \App\Setting::fetch('background_image');
-    $accent = config('gusgato.accent');
+    $phone_bg = $appearance->phone_image;
+    $body_style = '--accent: '.$appearance->accentColour().'; --accent-ink: '.$appearance->accentInk()
+        .'; --dim: '.($appearance->dim / 100).'; --blur: '.$appearance->blur.'px'
+        .'; --focus: '.$appearance->focus_x.'% '.$appearance->focus_y.'%;';
+    if ($bg) $body_style .= " --bg-image: url('".asset('storage/'.$bg)."');";
+    if ($phone_bg) $body_style .= " --bg-image-phone: url('".asset('storage/'.$phone_bg)."');";
     $search_on = (bool) \App\Setting::fetch('homepage_search');
     $provider = $search_on ? \App\Setting::fetch('search_provider') : null;
     $provider = ($provider && $provider !== 'none') ? $provider : null;
@@ -34,7 +39,7 @@
     {!! \App\Setting::fetch('custom_css') !!}
     </style>
 </head>
-<body class="glass-body{{ $bg ? ' has-bg' : '' }}" style="--accent: {{ $accent }};@if($bg) --bg-image: url('{{ asset('storage/'.$bg) }}');@endif">
+<body class="glass-body{{ $bg ? ' has-bg' : '' }}{{ $phone_bg ? ' has-phone-bg' : '' }}" style="{{ $body_style }}">
 <div class="glass-bg" aria-hidden="true"></div>
 <div class="glass-page" id="glass" data-save-url="{{ route('widgets.update') }}">
 
@@ -56,6 +61,7 @@
                     <svg width="18" height="18" viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><path d="M4 7h16M4 12h16M4 17h16"/></svg>
                 </summary>
                 <nav class="glass glass-menu-list" aria-label="Manage">
+                    <button type="button" id="glass-appearance-open">Appearance</button>
                     <a href="{{ route('items.index') }}">Apps</a>
                     <a href="{{ route('tags.index') }}">Tags</a>
                     @if($current_user->id === 1 && ! config('app.auth_roles_enable'))
@@ -99,6 +105,10 @@
         <button type="button" class="glass-btn glass-btn-accent" id="glass-save">Save layout</button>
         <p class="glass-save-status" id="glass-status" role="status" aria-live="polite"></p>
     </div>
+    @endif
+
+    @if($enable_auth_admin_controls)
+    @include('glass.appearance')
     @endif
 
     <main class="grid-stack" id="glass-grid" aria-label="Dashboard">

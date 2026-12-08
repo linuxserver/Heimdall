@@ -72,7 +72,7 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
   - **fit + focal point**, by tapping the part of the image that must stay in view on narrow screens;
   - **dim** and **glass blur** sliders, so text stays readable over busy photos;
   - an **accent colour** picker that suggests a colour taken from the image;
-  - limits on uploads: JPG, PNG, WebP or HEIC converted to WebP on upload, at most 10 MB, longest edge resized to 3840 px, and EXIF stripped (phone photos carry GPS).
+  - limits on uploads: the browser resizes the longest edge to 3840 px and re-saves as JPEG, which strips EXIF (phone photos carry GPS) and converts HEIC where the browser can open it; the server accepts JPEG, PNG or WebP up to 10 MB.
   - Upstream's SVG backgrounds are turned off, which removes the sanitizer path from this feature.
   - With no image set, the user gets a plain dark default.
   - Background files are served from `storage/` without a login check. That is acceptable because names are random hashes and the public route is behind Access. It is noted, not changed.
@@ -100,7 +100,7 @@ ghcr.io/thattomjohnson/heimdall-gusgato:<semver>     (multi-arch: amd64 + arm64)
 | 1 | Packaging | Overlay image `0.1.0`, CI → GHCR, git-backed Portainer stack on isengard | ✅ 2026-12-04 |
 | 2 | Accounts | admin + tom + eva, Eva's tiles and cats background moved, Access app then `apps.` route | ⏸ parked by Tom (manual steps A–C sent) |
 | 3 | **Glass shell + grid** | `0.2.0`: Glass dashboard at `/` (upstream's at `/classic`), gridstack edit mode, `widgets` table + `PUT /widgets`, Apps widget (tabs, or one tag), clock widget, per-user layout, migrations on every start | Tom tries it on his Mac and phone |
-| 4 | **Custom backgrounds** | Appearance panel: desktop + phone image, focal point, dim, blur, accent (suggested from image), upload limits + EXIF strip | Tom and Eva each set theirs |
+| 4 | **Custom backgrounds** | `0.3.0`: Appearance panel (menu → Appearance, live preview): desktop picture (stored in upstream's `background_image`, so `/classic` matches) + optional phone picture, focus point, darken, glass blur, accent (from picture, 6 presets, custom); browser shrinks to 3840 px and re-saves as JPEG (drops EXIF, opens HEIC where the browser can); server takes JPEG/PNG/WebP ≤ 10 MB; replaced files kept on disk | Tom and Eva each set theirs |
 | 5 | PWA | Manifest, icons, SW (shell only), iOS meta, safe areas | Installs on Tom's and Eva's iPhones |
 | 6 | Live status | Scheduler checks, `item_status`, **status dot on the tile** (up / down / not checked), optional LAN check URL | Tom checks the dots against reality |
 | 7 | **Live widgets** | Widget framework (cache + JSON endpoint) → weather → internet (UniFi) → shared calendar → DAS 1 space → needs attention; later batch after | Tom creates each read-only credential and enters it in Portainer |
