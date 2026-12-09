@@ -4,6 +4,7 @@ import "@fontsource-variable/manrope";
 import "gridstack/dist/gridstack.min.css";
 import { GridStack } from "gridstack";
 import initAppearance from "./appearance";
+import initLive from "./live";
 
 const page = document.getElementById("glass");
 const gridEl = document.getElementById("glass-grid");
@@ -162,6 +163,7 @@ if (page && gridEl) {
         gridEl.appendChild(el);
         grid.makeWidget(el);
         if (el.dataset.type === "apps") grid.resizeToContent(el);
+        document.dispatchEvent(new CustomEvent("glass:widget-added", { detail: el }));
         closeMenus();
         el.scrollIntoView({ behavior: "smooth", block: "nearest" });
         status.textContent = `Added. Drag it into place, then save.`;
@@ -210,4 +212,5 @@ if (page && gridEl) {
   });
 
   initAppearance();
+  initLive();
 }

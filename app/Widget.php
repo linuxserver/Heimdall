@@ -32,7 +32,14 @@ class Widget extends Model
     public const TYPES = [
         'clock' => ['w' => 4, 'h' => 3, 'minW' => 2, 'minH' => 2],
         'apps' => ['w' => 12, 'h' => 4, 'minW' => 3, 'minH' => 2],
+        // Live widgets (Phase 7): drawn by glass.js from GET /widgets/data.
+        'weather' => ['w' => 4, 'h' => 5, 'minW' => 3, 'minH' => 3],
+        'internet' => ['w' => 4, 'h' => 5, 'minW' => 3, 'minH' => 3],
+        'calendar' => ['w' => 4, 'h' => 6, 'minW' => 3, 'minH' => 3],
     ];
+
+    /** Widget types whose content comes from a live source (see App\Feeds\Feeds). */
+    public const LIVE = ['weather', 'internet', 'calendar'];
 
     protected $fillable = ['user_id', 'type', 'x', 'y', 'w', 'h', 'config'];
 
@@ -76,6 +83,11 @@ class Widget extends Model
     public function minH(): int
     {
         return self::TYPES[$this->type]['minH'] ?? 1;
+    }
+
+    public function isLive(): bool
+    {
+        return in_array($this->type, self::LIVE, true);
     }
 
     public function tag(): string

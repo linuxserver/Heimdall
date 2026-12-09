@@ -41,7 +41,7 @@
 </head>
 <body class="glass-body{{ $bg ? ' has-bg' : '' }}{{ $phone_bg ? ' has-phone-bg' : '' }}" style="{{ $body_style }}">
 <div class="glass-bg" aria-hidden="true"></div>
-<div class="glass-page" id="glass" data-save-url="{{ route('widgets.update') }}">
+<div class="glass-page" id="glass" data-save-url="{{ route('widgets.update') }}" data-live-url="{{ route('widgets.data') }}">
 
     <header class="glass-header">
         <form class="glass glass-search" role="search" @if($provider) action="{{ url('search') }}" method="get"{!! getLinkTargetAttribute() !!} @endif>
@@ -95,6 +95,9 @@
             <summary class="glass-btn glass-btn-outline">Add widget</summary>
             <div class="glass glass-menu-list" role="group" aria-label="Widgets you can add">
                 <button type="button" data-add="tpl-clock">Clock</button>
+                <button type="button" data-add="tpl-weather">Weather</button>
+                <button type="button" data-add="tpl-internet">Internet</button>
+                <button type="button" data-add="tpl-calendar">Calendar</button>
                 <button type="button" data-add="tpl-apps-all">Apps: all</button>
                 @foreach($tags as $tag)
                 <button type="button" data-add="tpl-apps-{{ $tag->id }}">Apps: {{ $tag->title }}</button>
@@ -124,11 +127,17 @@
 
 @if($enable_auth_admin_controls)
 <template id="tpl-clock">@include('glass.widget', ['widget' => new \App\Widget(['type' => 'clock', 'w' => 4, 'h' => 3])])</template>
+@foreach(\App\Widget::LIVE as $live)
+<template id="tpl-{{ $live }}">@include('glass.widget', ['widget' => new \App\Widget(['type' => $live, 'w' => \App\Widget::TYPES[$live]['w'], 'h' => \App\Widget::TYPES[$live]['h']])])</template>
+@endforeach
 <template id="tpl-apps-all">@include('glass.widget', ['widget' => new \App\Widget(['type' => 'apps', 'w' => 12, 'h' => 4, 'config' => ['tag' => 'all']])])</template>
 @foreach($tags as $tag)
 <template id="tpl-apps-{{ $tag->id }}">@include('glass.widget', ['widget' => new \App\Widget(['type' => 'apps', 'w' => 6, 'h' => 4, 'config' => ['tag' => (string) $tag->id]])])</template>
 @endforeach
 @endif
+
+{{-- Live widget data as cached right now, so widgets draw at once; glass.js then polls /widgets/data. --}}
+<script type="application/json" id="live-data">{!! json_encode(['feeds' => \App\Feed::snapshot(), 'now' => now()->toIso8601String()], JSON_HEX_TAG | JSON_HEX_AMP | JSON_HEX_APOS | JSON_HEX_QUOT) !!}</script>
 
 <script id="custom_js">
 /* editable using the 'Settings > Advanced > Custom JavaScript' option */

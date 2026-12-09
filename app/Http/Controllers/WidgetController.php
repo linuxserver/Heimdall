@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Http\Controllers\Concerns\ChecksRolesAdmin;
+use App\Feed;
 use App\Item;
 use App\User;
 use App\Widget;
@@ -21,6 +22,16 @@ class WidgetController extends Controller
     public function __construct()
     {
         $this->middleware('allowed');
+    }
+
+    /**
+     * The cached data behind live widgets (weather, internet, calendar).
+     * Read-only and the same for every user; nothing here is fetched live.
+     */
+    public function data(): JsonResponse
+    {
+        return response()->json(['feeds' => Feed::snapshot(), 'now' => now()->toIso8601String()])
+            ->header('Cache-Control', 'no-store');
     }
 
     /**
