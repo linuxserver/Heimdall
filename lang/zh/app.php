@@ -94,6 +94,11 @@ return [
     'app.import' => '导入',
 
     'dashboard' => '仪表盘',
+    'breadcrumb.label' => '导航路径',
+    'breadcrumb.home' => '首页',
+    'breadcrumb.new' => '新建',
+    'breadcrumb.edit' => '编辑',
+    'breadcrumb.trash' => '回收站',
 
     'user.user_list' => '用户',
     'user.add_user' => '增加用户',

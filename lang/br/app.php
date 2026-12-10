@@ -57,6 +57,11 @@ return [
     'buttons.downloadapps' => 'Atualizar lista de Apps',
 
     'dashboard' => 'Página Inicial do dashboard',
+    'breadcrumb.label' => 'Trilha de navegação',
+    'breadcrumb.home' => 'Início',
+    'breadcrumb.new' => 'Novo',
+    'breadcrumb.edit' => 'Editar',
+    'breadcrumb.trash' => 'Lixeira',
     'dashboard.reorder' => 'Reordenar e fixar itens',
     'dashboard.settings' => 'Configurações',
 

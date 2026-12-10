@@ -161,6 +161,11 @@ return [
     'apps.show_deleted' => 'Fa vidé i aplicazzion scassade',
 
     'dashboard' => 'Home dashboard',
+    'breadcrumb.label' => 'Percors',
+    'breadcrumb.home' => 'Ca',
+    'breadcrumb.new' => 'Noeuv',
+    'breadcrumb.edit' => 'Modifega',
+    'breadcrumb.trash' => 'Rud',
 
     'user.user_list' => 'Utent',
 
