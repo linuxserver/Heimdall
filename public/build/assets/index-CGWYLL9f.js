@@ -20,7 +20,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 	value: mod,
 	enumerable: true
 }) : target, mod));
-// node_modules/sortablejs/modular/sortable.esm.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/sortablejs/modular/sortable.esm.js
 /**!
 * Sortable 1.15.7
 * @author	RubaXa   <trash@rubaxa.org>
@@ -1941,7 +1941,7 @@ Remove.prototype = {
 _extends(Remove, { pluginName: "removeOnSpill" });
 Sortable$1.mount(new AutoScrollPlugin());
 Sortable$1.mount(Remove, Revert);
-// node_modules/ev-emitter/ev-emitter.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/ev-emitter/ev-emitter.js
 var require_ev_emitter = /* @__PURE__ */ __commonJSMin(((exports, module, this$1) => {
 	/**
 	* EvEmitter v1.1.0
@@ -2001,7 +2001,7 @@ var require_ev_emitter = /* @__PURE__ */ __commonJSMin(((exports, module, this$1
 		return EvEmitter;
 	});
 }));
-// node_modules/unipointer/unipointer.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/unipointer/unipointer.js
 var require_unipointer = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	/*!
 	* Unipointer v2.4.0
@@ -4564,8 +4564,9 @@ $.when($.ready).then(() => {
 		}
 	}).on("change", "select[name=provider]", function() {
 		const items = $("#sortable").find(".item-container");
+		const $submit = $("#search-container button[type=submit]");
 		if ($(this).val() === "tiles") {
-			$("#search-container button").hide();
+			$submit.hide();
 			const search = $("#search-container input[name=q]").val();
 			if (search.length > 0) {
 				items.hide();
@@ -4574,7 +4575,7 @@ $.when($.ready).then(() => {
 				}).show();
 			} else items.show();
 		} else {
-			$("#search-container button").show();
+			$submit.show();
 			items.show();
 			hideAutocomplete();
 		}
@@ -4661,6 +4662,137 @@ $.when($.ready).then(() => {
 		}
 	});
 });
+// resources/assets/js/searchProviderPicker.js
+var picker = document.querySelector("#search-container .provider-picker");
+if (picker) {
+	const select = document.querySelector("#search-container select[name=provider]");
+	const toggle = picker.querySelector(".provider-toggle");
+	const current = picker.querySelector(".provider-current");
+	const menu = picker.querySelector(".provider-menu");
+	const options = () => [...menu.querySelectorAll("li[role=option]")];
+	const isOpen = () => picker.classList.contains("open");
+	const open = (focusSelected = false) => {
+		picker.classList.add("open");
+		toggle.setAttribute("aria-expanded", "true");
+		if (focusSelected) {
+			const target = menu.querySelector("li.selected") || menu.querySelector("li[role=option]");
+			if (target) target.focus();
+		}
+	};
+	const close = (focusToggle = false) => {
+		picker.classList.remove("open");
+		toggle.setAttribute("aria-expanded", "false");
+		if (focusToggle) toggle.focus();
+	};
+	const choose = (li) => {
+		const { value } = li.dataset;
+		options().forEach((option) => {
+			const selected = option === li;
+			option.classList.toggle("selected", selected);
+			option.setAttribute("aria-selected", selected ? "true" : "false");
+		});
+		current.textContent = li.querySelector(".provider-name").textContent;
+		if (select.value !== value) {
+			select.value = value;
+			select.dispatchEvent(new Event("change", { bubbles: true }));
+		}
+	};
+	const markPinned = (value) => {
+		options().forEach((option) => {
+			const pinned = option.dataset.value === value;
+			option.classList.toggle("pinned", pinned);
+			const pin = option.querySelector(".provider-pin");
+			if (pin) pin.setAttribute("aria-pressed", pinned ? "true" : "false");
+		});
+	};
+	const pin = (li) => {
+		const url = picker.dataset.pinUrl;
+		if (!url) return;
+		const body = new FormData();
+		body.append("provider", li.dataset.value);
+		body.append("tag", picker.dataset.tag || "0");
+		body.append("_token", picker.dataset.csrf);
+		li.classList.add("pinning");
+		fetch(url, {
+			method: "POST",
+			body,
+			headers: { Accept: "application/json" }
+		}).then((response) => {
+			if (!response.ok) throw new Error(`Pin failed: ${response.status}`);
+			return response.json();
+		}).then((data) => {
+			markPinned(data.pinned);
+			if (data.pinned === li.dataset.value) choose(li);
+		}).catch((error) => {
+			console.error(error);
+		}).finally(() => li.classList.remove("pinning"));
+	};
+	toggle.addEventListener("click", () => {
+		if (isOpen()) close();
+		else open();
+	});
+	toggle.addEventListener("keydown", (event) => {
+		if ([
+			"ArrowDown",
+			"ArrowUp",
+			"Enter",
+			" "
+		].includes(event.key)) {
+			event.preventDefault();
+			open(true);
+		}
+	});
+	menu.addEventListener("click", (event) => {
+		const li = event.target.closest("li[role=option]");
+		if (!li) return;
+		if (event.target.closest(".provider-pin")) {
+			event.stopPropagation();
+			pin(li);
+			return;
+		}
+		choose(li);
+		close();
+		const input = document.querySelector("#search-container input[name=q]");
+		if (input) input.focus();
+	});
+	menu.addEventListener("keydown", (event) => {
+		const items = options();
+		const index = items.indexOf(document.activeElement);
+		switch (event.key) {
+			case "ArrowDown":
+				event.preventDefault();
+				items[Math.min(index + 1, items.length - 1)].focus();
+				break;
+			case "ArrowUp":
+				event.preventDefault();
+				items[Math.max(index - 1, 0)].focus();
+				break;
+			case "Enter":
+			case " ":
+				event.preventDefault();
+				if (index >= 0) {
+					choose(items[index]);
+					close(true);
+				}
+				break;
+			case "p":
+			case "P":
+				if (index >= 0) {
+					event.preventDefault();
+					pin(items[index]);
+				}
+				break;
+			case "Escape":
+				event.preventDefault();
+				close(true);
+				break;
+			case "Tab": close();
+		}
+	});
+	document.addEventListener("click", (event) => {
+		if (isOpen() && !picker.contains(event.target)) close();
+	});
+}
 // resources/assets/js/keyBindings.js
 var focusSearch = (event) => {
 	const searchInput = document.querySelector("input[name=\"q\"]");
