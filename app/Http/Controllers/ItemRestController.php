@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 use App\Item;
+use App\Services\ItemBackup;
 use App\User;
 use Illuminate\Http\Request;
 use Illuminate\Http\Response;
@@ -21,41 +22,7 @@ class ItemRestController extends Controller
      */
     public function index(): Collection
     {
-        $columns = [
-            'id',
-            'title',
-            'colour',
-            'url',
-            'description',
-            'appid',
-            'appdescription',
-            'pinned',
-            'order',
-        ];
-
-        return Item::with('parents')
-            ->select($columns)
-            ->where('deleted_at', null)
-            ->where('type', '0')
-            ->orderBy('order', 'asc')
-            ->get()
-            ->map(function (Item $item) {
-                return [
-                    'title' => $item->title,
-                    'colour' => $item->colour,
-                    'url' => $item->url,
-                    'description' => $item->description,
-                    'appid' => $item->appid,
-                    'appdescription' => $item->appdescription,
-                    'pinned' => $item->pinned,
-                    'pinned_order' => $item->order,
-                    'tags' => $item->parents
-                        ->where('id', '!=', 0)
-                        ->pluck('title')
-                        ->values()
-                        ->all(),
-                ];
-            });
+        return ItemBackup::rows();
     }
 
     /**
