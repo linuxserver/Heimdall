@@ -1187,7 +1187,7 @@ a.settinglink {
   display: flex;
   align-items: center;
   gap: 10px;
-  min-width: 130px;
+  min-width: 146px;
   padding: 0 14px 0 16px;
   border: none;
   border-right: 1px solid #e3e3e3;
@@ -1227,7 +1227,8 @@ a.settinglink {
   position: absolute;
   top: calc(100% + 8px);
   left: 0;
-  min-width: 250px;
+  width: 100%;
+  box-sizing: border-box;
   margin: 0;
   padding: 6px;
   list-style: none;
@@ -1238,11 +1239,12 @@ a.settinglink {
   z-index: 1001;
 }
 .searchform .provider-menu li[role=option] {
+  position: relative;
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 10px;
-  padding: 9px 8px 9px 12px;
+  gap: 4px;
+  padding: 6px 4px 6px 8px;
   border-radius: 6px;
   color: #2f313a;
   font-size: 14px;
@@ -1257,19 +1259,25 @@ a.settinglink {
 }
 .searchform .provider-menu li[role=option].selected .provider-name::before {
   content: "";
-  display: inline-block;
-  width: 6px;
-  height: 6px;
-  margin: 0 8px 2px -2px;
+  position: absolute;
+  left: 1px;
+  top: 50%;
+  width: 5px;
+  height: 5px;
+  transform: translateY(-50%);
   border-radius: 50%;
   background: #d64d55;
 }
 .searchform .provider-menu li[role=option].pinning .provider-pin {
   opacity: 0.4;
 }
+.searchform .provider-menu .provider-name {
+  overflow-wrap: anywhere;
+}
 .searchform .provider-menu .provider-pin {
   position: static;
   display: flex;
+  flex-shrink: 0;
   align-items: center;
   justify-content: center;
   width: 28px;
@@ -1294,14 +1302,14 @@ a.settinglink {
   transform: rotate(0deg);
 }
 .searchform .provider-menu .provider-menu-hint {
-  padding: 6px 12px 8px;
+  padding: 6px 8px 8px;
   margin-bottom: 4px;
   border-bottom: 1px solid #efeff2;
   color: #9a9aa5;
   font-size: 11px;
   text-transform: uppercase;
   letter-spacing: 0.04em;
-  white-space: nowrap;
+  overflow-wrap: anywhere;
 }
 .searchform .provider-menu .provider-menu-hint svg, .searchform .provider-menu .provider-menu-hint i {
   margin-right: 4px;

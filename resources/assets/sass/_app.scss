@@ -990,7 +990,7 @@ div.create {
 		display: flex;
 		align-items: center;
 		gap: 10px;
-		min-width: 130px;
+		min-width: 146px;
 		padding: 0 14px 0 16px;
 		border: none;
 		border-right: 1px solid #e3e3e3;
@@ -1030,7 +1030,8 @@ div.create {
 		position: absolute;
 		top: calc(100% + 8px);
 		left: 0;
-		min-width: 250px;
+		width: 100%;
+		box-sizing: border-box;
 		margin: 0;
 		padding: 6px;
 		list-style: none;
@@ -1040,11 +1041,12 @@ div.create {
 		text-align: left;
 		z-index: 1001;
 		li[role=option] {
+			position: relative;
 			display: flex;
 			align-items: center;
 			justify-content: space-between;
-			gap: 10px;
-			padding: 9px 8px 9px 12px;
+			gap: 4px;
+			padding: 6px 4px 6px 8px;
 			border-radius: 6px;
 			color: $app-text;
 			font-size: 14px;
@@ -1057,10 +1059,12 @@ div.create {
 				font-weight: 600;
 				.provider-name::before {
 					content: "";
-					display: inline-block;
-					width: 6px;
-					height: 6px;
-					margin: 0 8px 2px -2px;
+					position: absolute;
+					left: 1px;
+					top: 50%;
+					width: 5px;
+					height: 5px;
+					transform: translateY(-50%);
 					border-radius: 50%;
 					background: $app-red;
 				}
@@ -1069,9 +1073,13 @@ div.create {
 				opacity: 0.4;
 			}
 		}
+		.provider-name {
+			overflow-wrap: anywhere;
+		}
 		.provider-pin {
 			position: static;
 			display: flex;
+			flex-shrink: 0;
 			align-items: center;
 			justify-content: center;
 			width: 28px;
@@ -1096,14 +1104,14 @@ div.create {
 			transform: rotate(0deg);
 		}
 		.provider-menu-hint {
-			padding: 6px 12px 8px;
+			padding: 6px 8px 8px;
 			margin-bottom: 4px;
 			border-bottom: 1px solid #efeff2;
 			color: #9a9aa5;
 			font-size: 11px;
 			text-transform: uppercase;
 			letter-spacing: 0.04em;
-			white-space: nowrap;
+			overflow-wrap: anywhere;
 			svg, i {
 				margin-right: 4px;
 			}
