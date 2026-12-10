@@ -20,7 +20,7 @@ var __toESM = (mod, isNodeMode, target) => (target = mod != null ? __create(__ge
 	value: mod,
 	enumerable: true
 }) : target, mod));
-// node_modules/sortablejs/modular/sortable.esm.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/sortablejs/modular/sortable.esm.js
 /**!
 * Sortable 1.15.7
 * @author	RubaXa   <trash@rubaxa.org>
@@ -1941,7 +1941,7 @@ Remove.prototype = {
 _extends(Remove, { pluginName: "removeOnSpill" });
 Sortable$1.mount(new AutoScrollPlugin());
 Sortable$1.mount(Remove, Revert);
-// node_modules/ev-emitter/ev-emitter.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/ev-emitter/ev-emitter.js
 var require_ev_emitter = /* @__PURE__ */ __commonJSMin(((exports, module, this$1) => {
 	/**
 	* EvEmitter v1.1.0
@@ -2001,7 +2001,7 @@ var require_ev_emitter = /* @__PURE__ */ __commonJSMin(((exports, module, this$1
 		return EvEmitter;
 	});
 }));
-// node_modules/unipointer/unipointer.js
+// ../../../../Documents/GitHub/Heimdall/.claude/worktrees/cool-snyder-a2da18/node_modules/unipointer/unipointer.js
 var require_unipointer = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 	/*!
 	* Unipointer v2.4.0
@@ -4564,8 +4564,9 @@ $.when($.ready).then(() => {
 		}
 	}).on("change", "select[name=provider]", function() {
 		const items = $("#sortable").find(".item-container");
+		const $submit = $("#search-container button[type=submit]");
 		if ($(this).val() === "tiles") {
-			$("#search-container button").hide();
+			$submit.hide();
 			const search = $("#search-container input[name=q]").val();
 			if (search.length > 0) {
 				items.hide();
@@ -4574,7 +4575,7 @@ $.when($.ready).then(() => {
 				}).show();
 			} else items.show();
 		} else {
-			$("#search-container button").show();
+			$submit.show();
 			items.show();
 			hideAutocomplete();
 		}
