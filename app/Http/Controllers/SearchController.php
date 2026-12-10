@@ -67,9 +67,14 @@ class SearchController extends Controller
             abort(404, 'Invalid provider');
         }
 
+        // A self-hosted provider (SearXNG) that has no address yet
+        if ($provider->type == 'standard' && empty($provider->url)) {
+            abort(404, 'This search provider has no URL set');
+        }
+
         // If the query is empty, redirect to the provider's base URL
         if (!$query || trim($query) === '') {
-            return redirect($provider->url);
+            return redirect($provider->home ?? $provider->url);
         }
 
         if ($provider->type == 'standard') {
@@ -107,7 +112,8 @@ class SearchController extends Controller
             $details = $provider && $provider !== 'tiles' && $provider !== 'none'
                 ? Search::providerDetails($provider)
                 : false;
-            if ($details) {
+            // SearXNG without an address can't take the search yet
+            if ($details && ($details->type !== 'standard' || ! empty($details->url))) {
                 $fallback = ['provider' => $provider, 'name' => $details->name, 'url' => url('search')];
             }
         }

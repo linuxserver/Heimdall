@@ -45,3 +45,11 @@ startpage:
    method: get
    target: _blank
    query: query
+
+# The URL comes from the searxng_url setting, see Search::standardProviders().
+searxng:
+   id: searxng
+   name: SearXNG
+   method: get
+   target: _blank
+   query: q

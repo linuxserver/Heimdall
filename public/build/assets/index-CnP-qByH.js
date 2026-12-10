@@ -4792,6 +4792,25 @@ if (picker) {
 		if (isOpen() && !picker.contains(event.target)) close();
 	});
 }
+// resources/assets/js/settingsSearchProvider.js
+var providerExtras = document.querySelectorAll(".provider-extra[data-provider]");
+if (providerExtras.length) {
+	const select = document.querySelector("select[name=value]");
+	const sync = () => {
+		providerExtras.forEach((extra) => {
+			const active = select.value === extra.dataset.provider;
+			extra.toggleAttribute("hidden", !active);
+			extra.querySelectorAll("input").forEach((input) => {
+				input.toggleAttribute("required", active);
+			});
+			if (active) {
+				const input = extra.querySelector("input");
+				if (input && !input.value) input.focus();
+			}
+		});
+	};
+	select.addEventListener("change", sync);
+}
 // resources/assets/js/keyBindings.js
 var focusSearch = (event) => {
 	const searchInput = document.querySelector("input[name=\"q\"]");

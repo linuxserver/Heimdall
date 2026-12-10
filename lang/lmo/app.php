@@ -53,6 +53,11 @@ return [
     'search.pin_provider' => 'Taca su :provider come preferii',
     'search.pin_hint_global' => 'Taca su un preferii per tucc i cartell',
     'search.pin_hint_folder' => 'Taca su un preferii per questa cartella',
+    'options.searxng' => 'SearXNG',
+    'settings.searxng_url' => 'URL de SearXNG',
+    'settings.searxng_url_help' => 'L\'adress de la toa istanza SearXNG, per esempi https://searx.example.com. I cerche derven la soa pagina /search.',
+    'alert.error.searxng_url' => 'Mett denter l\'URL de la toa istanza SearXNG, che la comincia con http:// o https://, per cercà con SearXNG.',
+    'alert.error.searxng_url_in_use' => 'SearXNG l\'è el tò motor de cerca, inscì el sò URL el po\' minga vess voeuj. Sciern prima un alter motor.',
 
     'settings.language' => 'Lengov',
 

@@ -1369,6 +1369,19 @@ select:-webkit-autofill:focus {
 		opacity: 0.4;
 	}
 }
+.provider-extra {
+	margin-top: 25px;
+	&[hidden] {
+		display: none;
+	}
+	.provider-extra-help {
+		position: static;
+		margin: 10px 0 0;
+		font-size: 12px;
+		line-height: 1.5;
+		color: #8a8a94;
+	}
+}
 #config-buttons:focus-within {
 	a:focus {
 		outline: 0;

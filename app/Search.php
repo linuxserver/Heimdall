@@ -52,6 +52,16 @@ abstract class Search
             $all[$key]['type'] = 'standard';
         }
 
+        // SearXNG is self-hosted, so its address is whatever the user set.
+        if (isset($all['searxng'])) {
+            $base = self::searxngBaseUrl();
+            $all['searxng']['url'] = $base ? $base.'/search' : null;
+            $all['searxng']['home'] = $base;
+            if ($base) {
+                $all['searxng']['autocomplete'] = $base.'/autocompleter?q={query}';
+            }
+        }
+
         return $all;
     }
 
@@ -130,9 +140,9 @@ abstract class Search
             } else {
                 $pins[$tag] = $provider;
             }
-            self::saveUserSetting('search_provider_pins', json_encode((object) $pins));
+            Setting::storeForCurrentUser('search_provider_pins', json_encode((object) $pins));
         } else {
-            self::saveUserSetting('search_provider', $provider);
+            Setting::storeForCurrentUser('search_provider', $provider);
         }
 
         return self::pinnedProvider($tag);
@@ -148,16 +158,32 @@ abstract class Search
         return is_array($pins) ? $pins : [];
     }
 
-    private static function saveUserSetting(string $key, string $value): void
+    /**
+     * The user's SearXNG instance, without a trailing slash, or null when it
+     * is not set.
+     */
+    public static function searxngBaseUrl(): ?string
     {
-        $setting = Setting::where('key', $key)->first();
-        $user = User::currentUser();
-        if (! $setting || ! $user) {
-            return;
+        return self::normalizeSearxngUrl((string) Setting::fetch('searxng_url'));
+    }
+
+    /**
+     * Tidy a SearXNG address: trim it, drop a trailing slash or /search, and
+     * accept only http(s) URLs. Returns null for anything else.
+     */
+    public static function normalizeSearxngUrl(?string $url): ?string
+    {
+        $url = trim((string) $url);
+        $url = preg_replace('#/+$#', '', $url);
+        $url = preg_replace('#/search$#i', '', $url);
+
+        if ($url === '' || filter_var($url, FILTER_VALIDATE_URL) === false) {
+            return null;
         }
 
-        $user->settings()->detach($setting->id);
-        $user->settings()->save($setting, ['uservalue' => $value]);
+        $scheme = strtolower((string) parse_url($url, PHP_URL_SCHEME));
+
+        return in_array($scheme, ['http', 'https'], true) ? $url : null;
     }
 
     /**
@@ -181,7 +207,10 @@ abstract class Search
 
         if ((bool) $search_provider) {
             if ((bool) $user_search_provider) {
-                $providers = self::providers();
+                // A self-hosted provider without an address can't search yet
+                $providers = self::providers()->reject(
+                    fn ($provider, $key) => $key === 'searxng' && empty($provider['url'])
+                );
                 $providerCount = count($providers);
 
                 // If there's only one provider, use its key instead of the user's setting

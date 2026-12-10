@@ -145,6 +145,7 @@ class SettingsSeeder extends Seeder
             'qwant' => 'app.options.qwant',
             'bing' => 'app.options.bing',
             'startpage' => 'app.options.startpage',
+            'searxng' => 'app.options.searxng',
         ]);
 
         if (! $setting = Setting::find(4)) {
@@ -410,6 +411,20 @@ class SettingsSeeder extends Seeder
             $setting->type = 'text';
             $setting->label = 'app.settings.search_provider_pins';
             $setting->value = '{}';
+            $setting->save();
+        }
+
+        if (! $setting = Setting::find(19)) {
+            $setting = new Setting;
+            $setting->id = 19;
+            $setting->group_id = 3;
+            $setting->key = 'searxng_url';
+            $setting->type = 'text';
+            $setting->label = 'app.settings.searxng_url';
+            $setting->value = '';
+            $setting->save();
+        } else {
+            $setting->label = 'app.settings.searxng_url';
             $setting->save();
         }
     }
