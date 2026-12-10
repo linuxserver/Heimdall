@@ -3,6 +3,7 @@
 import "./globals";
 import "./jquery-ui.min";
 import "./app";
+import "./searchProviderPicker";
 import "./keyBindings";
 import "./quicklauncher";
 import "./itemExport";
