@@ -15,7 +15,6 @@ use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
-use Illuminate\Support\Str;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
@@ -53,9 +52,15 @@ class AppServiceProvider extends ServiceProvider
 
         // User specific settings need to go here as session isn't available at this point in the app
         view()->composer('*', function ($view) {
-            if (isset($_SERVER['HTTP_AUTHORIZATION']) && ! empty($_SERVER['HTTP_AUTHORIZATION'])) {
-                list($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']) =
-                explode(':', base64_decode(substr($_SERVER['HTTP_AUTHORIZATION'], 6)));
+            // Only a Basic header carries credentials; anything else (a Bearer
+            // token, say) is ignored. Split at the first colon only, as RFC 7617
+            // allows colons in the password.
+            $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
+            if (stripos($authorization, 'Basic ') === 0) {
+                $decoded = base64_decode(trim(substr($authorization, 6)));
+                if ($decoded !== false && str_contains($decoded, ':')) {
+                    [$_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']] = explode(':', $decoded, 2);
+                }
             }
             if (! \Auth::check()) {
                 if (isset($_SERVER['PHP_AUTH_USER']) && isset($_SERVER['PHP_AUTH_PW'])
@@ -117,13 +122,19 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Log in with HTTP Basic credentials, rate limited like the login form.
+     * Log in with HTTP Basic credentials, allowing 5 attempts per user per minute.
      *
      * The view composer runs for every rendered view, so without a limit any
-     * page would accept unlimited password guesses. This uses the same budget
-     * as LoginController (5 failures per username and IP per minute) under its
-     * own key, so a proxy that forwards someone else's Basic credentials
-     * cannot lock that user out of the login form.
+     * page would accept unlimited password guesses.
+     *
+     * The budget is per user, not per IP: the default trusted proxies cover the
+     * private ranges a Docker port mapping puts every client in, so the client
+     * IP comes from X-Forwarded-For and an attacker could claim a new one on
+     * each guess. Keying on the user the name resolves to also stops spellings
+     * the database treats as equal (MySQL ignores trailing spaces) from getting
+     * separate budgets. The cost is that anyone can use up a user's Basic
+     * attempts for a minute; the login form has its own counter and is not
+     * affected.
      */
     private function attemptBasicAuth(string $username, string $password): void
     {
@@ -135,20 +146,22 @@ class AppServiceProvider extends ServiceProvider
         }
         $request->attributes->set('heimdall.basic_auth_attempted', true);
 
-        $throttleKey = 'basic|'.Str::transliterate(Str::lower($username).'|'.$request->ip());
+        $user = User::where('username', $username)->first();
+        if (! $user) {
+            return;
+        }
 
-        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+        // Count the attempt before checking the password. Checking first would
+        // let simultaneous requests all pass the limit while bcrypt runs.
+        $throttleKey = 'basic-auth|'.$user->getKey();
+        if (RateLimiter::hit($throttleKey, 60) > 5) {
             return;
         }
 
         if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
             RateLimiter::clear($throttleKey);
             session(['current_user' => \Auth::user()]);
-
-            return;
         }
-
-        RateLimiter::hit($throttleKey, 60);
     }
 
     /**
