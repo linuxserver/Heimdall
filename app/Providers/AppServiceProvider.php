@@ -12,8 +12,10 @@ use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
+use Illuminate\Support\Str;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
@@ -58,14 +60,7 @@ class AppServiceProvider extends ServiceProvider
             if (! \Auth::check()) {
                 if (isset($_SERVER['PHP_AUTH_USER']) && isset($_SERVER['PHP_AUTH_PW'])
                         && ! empty($_SERVER['PHP_AUTH_USER']) && ! empty($_SERVER['PHP_AUTH_PW'])) {
-                    $credentials = ['username' => $_SERVER['PHP_AUTH_USER'], 'password' => $_SERVER['PHP_AUTH_PW']];
-
-                    if (\Auth::attempt($credentials, true)) {
-                        // Authentication passed...
-                        $user = \Auth::user();
-                        //\Session::put('current_user', $user);
-                        session(['current_user' => $user]);
-                    }
+                    $this->attemptBasicAuth($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']);
                 } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
                     $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
                     if ($user) {
@@ -119,6 +114,41 @@ class AppServiceProvider extends ServiceProvider
         if (env('APP_URL') != 'http://localhost') {
             \URL::forceRootUrl(env('APP_URL'));
         }
+    }
+
+    /**
+     * Log in with HTTP Basic credentials, rate limited like the login form.
+     *
+     * The view composer runs for every rendered view, so without a limit any
+     * page would accept unlimited password guesses. This uses the same budget
+     * as LoginController (5 failures per username and IP per minute) under its
+     * own key, so a proxy that forwards someone else's Basic credentials
+     * cannot lock that user out of the login form.
+     */
+    private function attemptBasicAuth(string $username, string $password): void
+    {
+        // A page renders several views; try the credentials once per request
+        // so a single wrong guess is not counted once per view.
+        $request = request();
+        if ($request->attributes->get('heimdall.basic_auth_attempted')) {
+            return;
+        }
+        $request->attributes->set('heimdall.basic_auth_attempted', true);
+
+        $throttleKey = 'basic|'.Str::transliterate(Str::lower($username).'|'.$request->ip());
+
+        if (RateLimiter::tooManyAttempts($throttleKey, 5)) {
+            return;
+        }
+
+        if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
+            RateLimiter::clear($throttleKey);
+            session(['current_user' => \Auth::user()]);
+
+            return;
+        }
+
+        RateLimiter::hit($throttleKey, 60);
     }
 
     /**
