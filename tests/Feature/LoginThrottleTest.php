@@ -1,0 +1,61 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Tests\TestCase;
+
+/**
+ * The login form allows 5 password attempts per user per minute, however the
+ * client presents its IP.
+ */
+class LoginThrottleTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const PASSWORD = 'S3cretPass!';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+
+        $user = User::find(1);
+        $user->password = Hash::make(self::PASSWORD);
+        $user->save();
+    }
+
+    private function postLogin(string $password, string $forwardedFor): void
+    {
+        $this->withHeaders(['X-Forwarded-For' => $forwardedFor])
+            ->post('/login', ['password' => $password]);
+    }
+
+    public function test_a_new_forwarded_ip_per_guess_does_not_reset_the_limit(): void
+    {
+        // Requests from a trusted proxy range (here 127.0.0.1) take their
+        // client IP from X-Forwarded-For, which the attacker controls.
+        for ($i = 1; $i <= 5; $i++) {
+            $this->postLogin('guess'.$i, '203.0.113.'.$i);
+        }
+
+        $this->postLogin(self::PASSWORD, '203.0.113.99');
+
+        $this->assertGuest();
+        $this->assertStringContainsString('Too many login attempts', session('errors')->first('username'));
+    }
+
+    public function test_correct_password_is_accepted_within_the_limit(): void
+    {
+        for ($i = 1; $i <= 4; $i++) {
+            $this->postLogin('guess'.$i, '203.0.113.'.$i);
+        }
+
+        $this->postLogin(self::PASSWORD, '203.0.113.99');
+
+        $this->assertAuthenticated();
+    }
+}

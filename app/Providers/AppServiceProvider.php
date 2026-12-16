@@ -8,17 +8,16 @@ use App\Jobs\UpdateApps;
 use App\Setting;
 use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
-use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
+use App\Services\LoginAttempts;
 use Spatie\Html\Html;
 
 class AppServiceProvider extends ServiceProvider
@@ -116,17 +115,13 @@ class AppServiceProvider extends ServiceProvider
     }
 
     /**
-     * Log in with HTTP Basic credentials, allowing 5 attempts per user per minute.
+     * Log in with HTTP Basic credentials, within the LoginAttempts budget.
      *
      * The view composer runs for every rendered view, so without a limit any
-     * page would accept unlimited password guesses.
-     *
-     * The budget is per user, not per IP: the default trusted proxies cover the
-     * private ranges a Docker port mapping puts every client in, so the client
-     * IP comes from X-Forwarded-For, which the attacker controls. Keying on the
-     * resolved user also covers spellings MySQL treats as equal (trailing
-     * spaces). Anyone can use up a user's Basic attempts for a minute; the login
-     * form keeps its own counter.
+     * page would accept unlimited password guesses. The key is the resolved
+     * user, which also covers spellings MySQL treats as equal (trailing
+     * spaces). Anyone can use up a user's Basic attempts for a minute; the
+     * login form keeps its own counter.
      */
     private function attemptBasicAuth(string $username, string $password): void
     {
@@ -143,24 +138,13 @@ class AppServiceProvider extends ServiceProvider
             return;
         }
 
-        // Count the attempt before checking the password. Checking first would
-        // let simultaneous requests all pass the limit while bcrypt runs.
-        // The file cache store increments by read-then-write, so parallel
-        // requests could also lose counts; a lock makes the hit atomic. If
-        // the lock cannot be had in time, refuse the attempt.
         $throttleKey = 'basic-auth|'.$user->getKey();
-        try {
-            $hits = Cache::lock($throttleKey.'|lock', 5)
-                ->block(3, fn () => RateLimiter::hit($throttleKey, 60));
-        } catch (LockTimeoutException) {
-            return;
-        }
-        if ($hits > 5) {
+        if (! LoginAttempts::allow($throttleKey)) {
             return;
         }
 
         if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
-            RateLimiter::clear($throttleKey);
+            LoginAttempts::clear($throttleKey);
             session(['current_user' => \Auth::user()]);
         }
     }

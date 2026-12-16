@@ -3,6 +3,7 @@
 namespace App\Http\Controllers\Auth;
 
 use App\Http\Controllers\Controller;
+use App\Services\LoginAttempts;
 use App\User;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Contracts\View\Factory;
@@ -13,6 +14,7 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -67,10 +69,8 @@ class LoginController extends Controller
         //die(print_r($request->all()));
         $this->validateLogin($request);
 
-        // If the class is using the ThrottlesLogins trait, we can automatically throttle
-        // the login attempts for this application. We'll key this by the username and
-        // the IP address of the client making these requests into this application.
-        if ($this->hasTooManyLoginAttempts($request)) {
+        // Counted before the password is checked; sendLoginResponse() clears it.
+        if (! LoginAttempts::allow($this->throttleKey($request))) {
             $this->fireLockoutEvent($request);
 
             return $this->sendLockoutResponse($request);
@@ -80,12 +80,16 @@ class LoginController extends Controller
             return $this->sendLoginResponse($request);
         }
 
-        // If the login attempt was unsuccessful we will increment the number of attempts
-        // to login and redirect the user back to the login form. Of course, when this
-        // user surpasses their maximum number of attempts they will get locked out.
-        $this->incrementLoginAttempts($request);
-
         return $this->sendFailedLoginResponse($request);
+    }
+
+    /**
+     * Key the login throttle by user only. The trait's username|ip key reset
+     * whenever the client sent a new X-Forwarded-For (see LoginAttempts).
+     */
+    protected function throttleKey(Request $request): string
+    {
+        return 'login-form|'.Str::lower($request->input($this->username()));
     }
 
     public function index()
