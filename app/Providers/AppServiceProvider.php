@@ -8,6 +8,7 @@ use App\Jobs\UpdateApps;
 use App\Setting;
 use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
+use Illuminate\Contracts\Cache\LockTimeoutException;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
@@ -57,7 +58,7 @@ class AppServiceProvider extends ServiceProvider
                 // ignoring other schemes and keeping colons in the password.
                 $basicUser = request()->getUser();
                 $basicPassword = request()->getPassword();
-                if (! empty($basicUser) && ! empty($basicPassword)) {
+                if (($basicUser ?? '') !== '' && ($basicPassword ?? '') !== '') {
                     $this->attemptBasicAuth($basicUser, $basicPassword);
                 } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
                     $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
@@ -144,8 +145,17 @@ class AppServiceProvider extends ServiceProvider
 
         // Count the attempt before checking the password. Checking first would
         // let simultaneous requests all pass the limit while bcrypt runs.
+        // The file cache store increments by read-then-write, so parallel
+        // requests could also lose counts; a lock makes the hit atomic. If
+        // the lock cannot be had in time, refuse the attempt.
         $throttleKey = 'basic-auth|'.$user->getKey();
-        if (RateLimiter::hit($throttleKey, 60) > 5) {
+        try {
+            $hits = Cache::lock($throttleKey.'|lock', 5)
+                ->block(3, fn () => RateLimiter::hit($throttleKey, 60));
+        } catch (LockTimeoutException) {
+            return;
+        }
+        if ($hits > 5) {
             return;
         }
 
