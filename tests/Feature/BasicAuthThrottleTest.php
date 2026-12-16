@@ -11,15 +11,15 @@ use Tests\TestCase;
  * HTTP Basic credentials are checked by a view composer on every rendered
  * page. They must be throttled like the login form, otherwise any page is an
  * unlimited password-guessing endpoint.
- *
- * The composer reads $_SERVER directly, so the credentials are set there
- * rather than through request headers.
  */
 class BasicAuthThrottleTest extends TestCase
 {
     use RefreshDatabase;
 
-    private const PASSWORD = 'S3cretPass!';
+    // The colon checks the header is split at the first colon only.
+    private const PASSWORD = 'S3cret:Pass!';
+
+    private string $username;
 
     protected function setUp(): void
     {
@@ -30,21 +30,16 @@ class BasicAuthThrottleTest extends TestCase
         $user = User::find(1);
         $user->password = Hash::make(self::PASSWORD);
         $user->save();
-    }
 
-    protected function tearDown(): void
-    {
-        unset($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW'], $_SERVER['HTTP_AUTHORIZATION']);
-
-        parent::tearDown();
+        $this->username = $user->username;
     }
 
     private function getWithBasicAuth(string $password, array $headers = []): void
     {
-        $_SERVER['PHP_AUTH_USER'] = User::find(1)->username;
-        $_SERVER['PHP_AUTH_PW'] = $password;
-
-        $this->withHeaders($headers)->get('/login')->assertStatus(200);
+        $this->withBasicAuth($this->username, $password)
+            ->withHeaders($headers)
+            ->get('/login')
+            ->assertStatus(200);
     }
 
     public function test_correct_basic_credentials_log_in(): void
@@ -63,11 +58,14 @@ class BasicAuthThrottleTest extends TestCase
 
     public function test_correct_password_is_refused_after_five_wrong_guesses(): void
     {
+        // Requests from a trusted proxy range (here 127.0.0.1) take their
+        // client IP from X-Forwarded-For, which the attacker controls, so a
+        // new value per guess must not reset the limit.
         for ($i = 1; $i <= 5; $i++) {
-            $this->getWithBasicAuth('guess'.$i);
+            $this->getWithBasicAuth('guess'.$i, ['X-Forwarded-For' => '203.0.113.'.$i]);
         }
 
-        $this->getWithBasicAuth(self::PASSWORD);
+        $this->getWithBasicAuth(self::PASSWORD, ['X-Forwarded-For' => '203.0.113.99']);
 
         $this->assertGuest();
     }
@@ -85,37 +83,11 @@ class BasicAuthThrottleTest extends TestCase
         $this->assertAuthenticated();
     }
 
-    public function test_a_new_forwarded_ip_per_guess_does_not_reset_the_limit(): void
-    {
-        // Requests from a trusted proxy range (here 127.0.0.1) take their
-        // client IP from X-Forwarded-For, which the attacker controls.
-        for ($i = 1; $i <= 5; $i++) {
-            $this->getWithBasicAuth('guess'.$i, ['X-Forwarded-For' => '203.0.113.'.$i]);
-        }
-
-        $this->getWithBasicAuth(self::PASSWORD, ['X-Forwarded-For' => '203.0.113.99']);
-
-        $this->assertGuest();
-    }
-
-    public function test_basic_header_password_may_contain_a_colon(): void
-    {
-        $user = User::find(1);
-        $user->password = Hash::make('pa:ss:word');
-        $user->save();
-
-        $_SERVER['HTTP_AUTHORIZATION'] = 'Basic '.base64_encode($user->username.':pa:ss:word');
-
-        $this->get('/login')->assertStatus(200);
-
-        $this->assertAuthenticated();
-    }
-
     public function test_non_basic_authorization_header_is_ignored(): void
     {
-        $_SERVER['HTTP_AUTHORIZATION'] = 'Bearer abc.def';
-
-        $this->get('/login')->assertStatus(200);
+        $this->withHeaders(['Authorization' => 'Bearer abc.def'])
+            ->get('/login')
+            ->assertStatus(200);
 
         $this->assertGuest();
     }

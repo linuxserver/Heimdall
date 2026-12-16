@@ -52,20 +52,13 @@ class AppServiceProvider extends ServiceProvider
 
         // User specific settings need to go here as session isn't available at this point in the app
         view()->composer('*', function ($view) {
-            // Only a Basic header carries credentials; anything else (a Bearer
-            // token, say) is ignored. Split at the first colon only, as RFC 7617
-            // allows colons in the password.
-            $authorization = $_SERVER['HTTP_AUTHORIZATION'] ?? '';
-            if (stripos($authorization, 'Basic ') === 0) {
-                $decoded = base64_decode(trim(substr($authorization, 6)));
-                if ($decoded !== false && str_contains($decoded, ':')) {
-                    [$_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']] = explode(':', $decoded, 2);
-                }
-            }
             if (! \Auth::check()) {
-                if (isset($_SERVER['PHP_AUTH_USER']) && isset($_SERVER['PHP_AUTH_PW'])
-                        && ! empty($_SERVER['PHP_AUTH_USER']) && ! empty($_SERVER['PHP_AUTH_PW'])) {
-                    $this->attemptBasicAuth($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']);
+                // Symfony parses the Basic header (and Apache's REDIRECT_ copy),
+                // ignoring other schemes and keeping colons in the password.
+                $basicUser = request()->getUser();
+                $basicPassword = request()->getPassword();
+                if (! empty($basicUser) && ! empty($basicPassword)) {
+                    $this->attemptBasicAuth($basicUser, $basicPassword);
                 } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
                     $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
                     if ($user) {
@@ -129,12 +122,10 @@ class AppServiceProvider extends ServiceProvider
      *
      * The budget is per user, not per IP: the default trusted proxies cover the
      * private ranges a Docker port mapping puts every client in, so the client
-     * IP comes from X-Forwarded-For and an attacker could claim a new one on
-     * each guess. Keying on the user the name resolves to also stops spellings
-     * the database treats as equal (MySQL ignores trailing spaces) from getting
-     * separate budgets. The cost is that anyone can use up a user's Basic
-     * attempts for a minute; the login form has its own counter and is not
-     * affected.
+     * IP comes from X-Forwarded-For, which the attacker controls. Keying on the
+     * resolved user also covers spellings MySQL treats as equal (trailing
+     * spaces). Anyone can use up a user's Basic attempts for a minute; the login
+     * form keeps its own counter.
      */
     private function attemptBasicAuth(string $username, string $password): void
     {
