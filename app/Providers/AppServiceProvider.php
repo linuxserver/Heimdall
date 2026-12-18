@@ -120,8 +120,8 @@ class AppServiceProvider extends ServiceProvider
      * The view composer runs for every rendered view, so without a limit any
      * page would accept unlimited password guesses. The key is the resolved
      * user, which also covers spellings MySQL treats as equal (trailing
-     * spaces). Anyone can use up a user's Basic attempts for a minute; the
-     * login form keeps its own counter.
+     * spaces). Anyone can use up a user's Basic attempts for a minute, and
+     * the login form's separate per-user counter just as easily.
      */
     private function attemptBasicAuth(string $username, string $password): void
     {
