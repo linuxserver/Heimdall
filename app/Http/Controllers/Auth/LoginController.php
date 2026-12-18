@@ -84,12 +84,16 @@ class LoginController extends Controller
     }
 
     /**
-     * Key the login throttle by user only. The trait's username|ip key reset
-     * whenever the client sent a new X-Forwarded-For (see LoginAttempts).
+     * Keyed per user, not per IP; see LoginAttempts.
      */
     protected function throttleKey(Request $request): string
     {
         return 'login-form|'.Str::lower($request->input($this->username()));
+    }
+
+    protected function clearLoginAttempts(Request $request): void
+    {
+        LoginAttempts::clear($this->throttleKey($request));
     }
 
     public function index()

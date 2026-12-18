@@ -2,14 +2,15 @@
 
 namespace Tests\Feature;
 
+use App\Services\LoginAttempts;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * The login form allows 5 password attempts per user per minute, however the
- * client presents its IP.
+ * The login form allows LoginAttempts::MAX password attempts per user per
+ * minute, however the client presents its IP.
  */
 class LoginThrottleTest extends TestCase
 {
@@ -38,7 +39,7 @@ class LoginThrottleTest extends TestCase
     {
         // Requests from a trusted proxy range (here 127.0.0.1) take their
         // client IP from X-Forwarded-For, which the attacker controls.
-        for ($i = 1; $i <= 5; $i++) {
+        for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
             $this->postLogin('guess'.$i, '203.0.113.'.$i);
         }
 
@@ -50,7 +51,7 @@ class LoginThrottleTest extends TestCase
 
     public function test_correct_password_is_accepted_within_the_limit(): void
     {
-        for ($i = 1; $i <= 4; $i++) {
+        for ($i = 1; $i < LoginAttempts::MAX; $i++) {
             $this->postLogin('guess'.$i, '203.0.113.'.$i);
         }
 
