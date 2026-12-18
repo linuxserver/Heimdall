@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Services\LoginAttempts;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
@@ -56,12 +57,12 @@ class BasicAuthThrottleTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_correct_password_is_refused_after_five_wrong_guesses(): void
+    public function test_correct_password_is_refused_once_the_limit_is_used_up(): void
     {
         // Requests from a trusted proxy range (here 127.0.0.1) take their
         // client IP from X-Forwarded-For, which the attacker controls, so a
         // new value per guess must not reset the limit.
-        for ($i = 1; $i <= 5; $i++) {
+        for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
             $this->getWithBasicAuth('guess'.$i, ['X-Forwarded-For' => '203.0.113.'.$i]);
         }
 
@@ -73,8 +74,8 @@ class BasicAuthThrottleTest extends TestCase
     public function test_each_request_counts_as_one_attempt(): void
     {
         // A page renders several views. If each one re-tried the credentials,
-        // four wrong requests would already exhaust the limit.
-        for ($i = 1; $i <= 4; $i++) {
+        // MAX - 1 wrong requests would already exhaust the limit.
+        for ($i = 1; $i < LoginAttempts::MAX; $i++) {
             $this->getWithBasicAuth('guess'.$i);
         }
 
