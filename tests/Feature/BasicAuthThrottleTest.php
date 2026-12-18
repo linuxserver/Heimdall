@@ -83,6 +83,17 @@ class BasicAuthThrottleTest extends TestCase
         $this->assertAuthenticated();
     }
 
+    public function test_php_auth_request_headers_are_ignored(): void
+    {
+        // Symfony maps these client headers onto the Basic credentials too;
+        // only the Authorization header or the server may supply them.
+        $this->withHeaders(['Php-Auth-User' => $this->username, 'Php-Auth-Pw' => self::PASSWORD])
+            ->get('/login')
+            ->assertStatus(200);
+
+        $this->assertGuest();
+    }
+
     public function test_non_basic_authorization_header_is_ignored(): void
     {
         $this->withHeaders(['Authorization' => 'Bearer abc.def'])

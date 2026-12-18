@@ -9,6 +9,7 @@ use App\Setting;
 use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -19,6 +20,7 @@ use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
 use App\Services\LoginAttempts;
 use Spatie\Html\Html;
+use Symfony\Component\HttpFoundation\ServerBag;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -54,10 +56,16 @@ class AppServiceProvider extends ServiceProvider
         view()->composer('*', function ($view) {
             if (! \Auth::check()) {
                 // Symfony parses the Basic header (and Apache's REDIRECT_ copy),
-                // ignoring other schemes and keeping colons in the password.
-                $basicUser = request()->getUser();
-                $basicPassword = request()->getPassword();
-                if (($basicUser ?? '') !== '' && ($basicPassword ?? '') !== '') {
+                // ignoring other schemes and keeping colons in the password. It
+                // would also take a client's own Php-Auth-User/Php-Auth-Pw
+                // headers as the credentials, so those are dropped first.
+                $auth = (new ServerBag(Arr::except(
+                    request()->server->all(),
+                    ['HTTP_PHP_AUTH_USER', 'HTTP_PHP_AUTH_PW']
+                )))->getHeaders();
+                $basicUser = (string) ($auth['PHP_AUTH_USER'] ?? '');
+                $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
+                if ($basicUser !== '' && $basicPassword !== '') {
                     $this->attemptBasicAuth($basicUser, $basicPassword);
                 } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
                     $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
