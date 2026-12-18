@@ -6,6 +6,7 @@ use App\Services\LoginAttempts;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\RateLimiter;
 use Tests\TestCase;
 
 /**
@@ -58,6 +59,7 @@ class LoginThrottleTest extends TestCase
         $this->postLogin(self::PASSWORD, '203.0.113.99');
 
         $this->assertAuthenticated();
+        $this->assertSame(0, RateLimiter::attempts('login-form|1'));
     }
 
     public function test_a_user_whose_name_differs_only_in_case_has_its_own_limit(): void
