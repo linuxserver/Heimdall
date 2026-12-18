@@ -77,6 +77,7 @@ Route::get('get_stats/{id}', [ItemController::class,'getStats'])->name('get_stat
 Route::get('/search', [SearchController::class,'index'])->name('search');
 Route::get('/search/items', [SearchController::class,'items'])->name('search.items');
 Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete');
+Route::post('/search/pin', [SearchController::class,'pin'])->name('search.pin');
 
 Route::get('view/{name_view}', function ($name_view) {
     return view('SupportedApps::'.$name_view)->render();

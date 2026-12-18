@@ -971,16 +971,148 @@ div.create {
 		  text-transform: uppercase;
 		  background: $app-red;
 	  }
-	  select {
-		padding: 0 10px;
-		background: #f5f5f5;
-		border: none;
-		border-right: 1px solid #ddd;
-		border-top-left-radius: 5px;
-		border-bottom-left-radius: 5px;
+	  // The plain select stays in the form for submitting and the tile
+	  // filter; the .provider-picker menu drives it.
+	  select.provider-native {
+		position: absolute;
+		width: 1px;
+		height: 1px;
+		opacity: 0;
+		pointer-events: none;
 	  }
-	  // When select exists, remove input's left border radius
-	  select ~ input[name="q"] {
+	  .provider-picker {
+		position: relative;
+		flex: 0 0 auto;
+		display: flex;
+	  }
+	  .provider-toggle {
+		position: static;
+		display: flex;
+		align-items: center;
+		gap: 10px;
+		min-width: 130px;
+		padding: 0 14px 0 16px;
+		border: none;
+		border-right: 1px solid #e3e3e3;
+		border-radius: 5px 0 0 5px;
+		background: #f5f5f7;
+		color: $app-text;
+		font-size: 14px;
+		font-weight: 500;
+		line-height: 1;
+		text-transform: none;
+		cursor: pointer;
+		transition: background 0.2s;
+		&:hover, &:focus-visible {
+			background: #ececf0;
+			outline: none;
+		}
+		.provider-current {
+			flex: 1;
+			text-align: left;
+			white-space: nowrap;
+		}
+		.provider-caret {
+			width: 7px;
+			height: 7px;
+			border-right: 2px solid currentColor;
+			border-bottom: 2px solid currentColor;
+			transform: translateY(-2px) rotate(45deg);
+			opacity: 0.6;
+			transition: transform 0.2s;
+		}
+	  }
+	  .provider-picker.open .provider-caret {
+		transform: translateY(2px) rotate(-135deg);
+	  }
+	  .provider-menu {
+		display: none;
+		position: absolute;
+		top: calc(100% + 8px);
+		left: 0;
+		min-width: 250px;
+		margin: 0;
+		padding: 6px;
+		list-style: none;
+		background: white;
+		border-radius: 8px;
+		box-shadow: 0 10px 30px rgba(0,0,0,0.25), 0 0 0 1px rgba(0,0,0,0.05);
+		text-align: left;
+		z-index: 1001;
+		li[role=option] {
+			display: flex;
+			align-items: center;
+			justify-content: space-between;
+			gap: 10px;
+			padding: 9px 8px 9px 12px;
+			border-radius: 6px;
+			color: $app-text;
+			font-size: 14px;
+			cursor: pointer;
+			outline: none;
+			&:hover, &:focus {
+				background: #f2f2f5;
+			}
+			&.selected {
+				font-weight: 600;
+				.provider-name::before {
+					content: "";
+					display: inline-block;
+					width: 6px;
+					height: 6px;
+					margin: 0 8px 2px -2px;
+					border-radius: 50%;
+					background: $app-red;
+				}
+			}
+			&.pinning .provider-pin {
+				opacity: 0.4;
+			}
+		}
+		.provider-pin {
+			position: static;
+			display: flex;
+			align-items: center;
+			justify-content: center;
+			width: 28px;
+			height: 28px;
+			padding: 0;
+			border: none;
+			border-radius: 50%;
+			background: transparent;
+			color: #b9b9c3;
+			font-size: 13px;
+			line-height: 1;
+			cursor: pointer;
+			transform: rotate(45deg);
+			transition: color 0.2s, background 0.2s, transform 0.2s;
+			&:hover {
+				color: $app-text;
+				background: #e6e6eb;
+			}
+		}
+		li.pinned .provider-pin {
+			color: $app-red;
+			transform: rotate(0deg);
+		}
+		.provider-menu-hint {
+			padding: 6px 12px 8px;
+			margin-bottom: 4px;
+			border-bottom: 1px solid #efeff2;
+			color: #9a9aa5;
+			font-size: 11px;
+			text-transform: uppercase;
+			letter-spacing: 0.04em;
+			white-space: nowrap;
+			svg, i {
+				margin-right: 4px;
+			}
+		}
+	  }
+	  .provider-picker.open .provider-menu {
+		display: block;
+	  }
+	  select ~ input[name="q"], .provider-picker ~ input[name="q"] {
 		  border-top-left-radius: 0;
 		  border-bottom-left-radius: 0;
 	  }
@@ -1235,6 +1367,19 @@ select:-webkit-autofill:focus {
 	}
 	.item:not(:focus-within) {
 		opacity: 0.4;
+	}
+}
+.provider-extra {
+	margin-top: 25px;
+	&[hidden] {
+		display: none;
+	}
+	.provider-extra-help {
+		position: static;
+		margin: 10px 0 0;
+		font-size: 12px;
+		line-height: 1.5;
+		color: #8a8a94;
 	}
 }
 #config-buttons:focus-within {

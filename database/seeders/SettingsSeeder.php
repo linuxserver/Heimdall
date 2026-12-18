@@ -145,6 +145,7 @@ class SettingsSeeder extends Seeder
             'qwant' => 'app.options.qwant',
             'bing' => 'app.options.bing',
             'startpage' => 'app.options.startpage',
+            'searxng' => 'app.options.searxng',
         ]);
 
         if (! $setting = Setting::find(4)) {
@@ -376,6 +377,54 @@ class SettingsSeeder extends Seeder
             $setting->save();
         } else {
             $setting->label = 'app.settings.skip_tls_verification';
+            $setting->save();
+        }
+
+        $pin_scope_options = json_encode([
+            'global' => 'app.settings.search_pin_scope.global',
+            'folder' => 'app.settings.search_pin_scope.folder',
+        ]);
+
+        if (! $setting = Setting::find(17)) {
+            $setting = new Setting;
+            $setting->id = 17;
+            $setting->group_id = 3;
+            $setting->key = 'search_pin_scope';
+            $setting->type = 'select';
+            $setting->options = $pin_scope_options;
+            $setting->label = 'app.settings.search_pin_scope';
+            $setting->value = 'global';
+            $setting->save();
+        } else {
+            $setting->options = $pin_scope_options;
+            $setting->label = 'app.settings.search_pin_scope';
+            $setting->save();
+        }
+
+        // Per-folder pinned search providers, as JSON keyed by tag id. Group 0
+        // keeps it off the settings page: it is set from the search dropdown.
+        if (! $setting = Setting::find(18)) {
+            $setting = new Setting;
+            $setting->id = 18;
+            $setting->group_id = 0;
+            $setting->key = 'search_provider_pins';
+            $setting->type = 'text';
+            $setting->label = 'app.settings.search_provider_pins';
+            $setting->value = '{}';
+            $setting->save();
+        }
+
+        if (! $setting = Setting::find(19)) {
+            $setting = new Setting;
+            $setting->id = 19;
+            $setting->group_id = 3;
+            $setting->key = 'searxng_url';
+            $setting->type = 'text';
+            $setting->label = 'app.settings.searxng_url';
+            $setting->value = '';
+            $setting->save();
+        } else {
+            $setting->label = 'app.settings.searxng_url';
             $setting->save();
         }
     }

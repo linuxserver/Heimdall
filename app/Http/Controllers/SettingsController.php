@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers;
 
+use App\Search;
 use App\Setting;
 use App\SettingGroup;
 use Exception;
@@ -105,6 +106,12 @@ class SettingsController extends Controller
                 $setting_value = $data->value;
             }
 
+            if ($error = $this->checkSearxng($setting, $request, $setting_value)) {
+                return redirect()->route('settings.edit', $setting->id)
+                    ->withInput()
+                    ->with(['errors' => collect([$error])]);
+            }
+
             $user->settings()->detach($setting->id);
             $user->settings()->save($setting, ['uservalue' => $setting_value]);
 
@@ -118,6 +125,42 @@ class SettingsController extends Controller
                     'errors' => collect([__('app.alert.error.' . $e->getMessage())]),
                 ]);
         }
+    }
+
+    /**
+     * SearXNG is self-hosted, so it can only be the search provider once its
+     * address is known. Choosing it saves the URL given alongside; the URL
+     * setting itself is tidied, and can't be emptied while SearXNG is in use.
+     *
+     * @return string|null an error to show, or null when the value is fine
+     */
+    private function checkSearxng(Setting $setting, Request $request, &$value): ?string
+    {
+        if ($setting->key === 'search_provider' && $value === 'searxng') {
+            $url = Search::normalizeSearxngUrl(
+                $request->has('searxng_url') ? $request->input('searxng_url') : Setting::fetch('searxng_url')
+            );
+            if ($url === null) {
+                return __('app.alert.error.searxng_url');
+            }
+            Setting::storeForCurrentUser('searxng_url', $url);
+        }
+
+        if ($setting->key === 'searxng_url') {
+            if (trim((string) $value) === '') {
+                if (Setting::fetch('search_provider') === 'searxng') {
+                    return __('app.alert.error.searxng_url_in_use');
+                }
+                $value = '';
+            } else {
+                $value = Search::normalizeSearxngUrl($value);
+                if ($value === null) {
+                    return __('app.alert.error.searxng_url');
+                }
+            }
+        }
+
+        return null;
     }
 
     public function clear(int $id): RedirectResponse

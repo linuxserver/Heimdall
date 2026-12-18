@@ -1170,15 +1170,146 @@ a.settinglink {
   text-transform: uppercase;
   background: #d64d55;
 }
-.searchform select {
-  padding: 0 10px;
-  background: #f5f5f5;
-  border: none;
-  border-right: 1px solid #ddd;
-  border-top-left-radius: 5px;
-  border-bottom-left-radius: 5px;
+.searchform select.provider-native {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  opacity: 0;
+  pointer-events: none;
 }
-.searchform select ~ input[name=q] {
+.searchform .provider-picker {
+  position: relative;
+  flex: 0 0 auto;
+  display: flex;
+}
+.searchform .provider-toggle {
+  position: static;
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  min-width: 130px;
+  padding: 0 14px 0 16px;
+  border: none;
+  border-right: 1px solid #e3e3e3;
+  border-radius: 5px 0 0 5px;
+  background: #f5f5f7;
+  color: #2f313a;
+  font-size: 14px;
+  font-weight: 500;
+  line-height: 1;
+  text-transform: none;
+  cursor: pointer;
+  transition: background 0.2s;
+}
+.searchform .provider-toggle:hover, .searchform .provider-toggle:focus-visible {
+  background: #ececf0;
+  outline: none;
+}
+.searchform .provider-toggle .provider-current {
+  flex: 1;
+  text-align: left;
+  white-space: nowrap;
+}
+.searchform .provider-toggle .provider-caret {
+  width: 7px;
+  height: 7px;
+  border-right: 2px solid currentColor;
+  border-bottom: 2px solid currentColor;
+  transform: translateY(-2px) rotate(45deg);
+  opacity: 0.6;
+  transition: transform 0.2s;
+}
+.searchform .provider-picker.open .provider-caret {
+  transform: translateY(2px) rotate(-135deg);
+}
+.searchform .provider-menu {
+  display: none;
+  position: absolute;
+  top: calc(100% + 8px);
+  left: 0;
+  min-width: 250px;
+  margin: 0;
+  padding: 6px;
+  list-style: none;
+  background: white;
+  border-radius: 8px;
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25), 0 0 0 1px rgba(0, 0, 0, 0.05);
+  text-align: left;
+  z-index: 1001;
+}
+.searchform .provider-menu li[role=option] {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 10px;
+  padding: 9px 8px 9px 12px;
+  border-radius: 6px;
+  color: #2f313a;
+  font-size: 14px;
+  cursor: pointer;
+  outline: none;
+}
+.searchform .provider-menu li[role=option]:hover, .searchform .provider-menu li[role=option]:focus {
+  background: #f2f2f5;
+}
+.searchform .provider-menu li[role=option].selected {
+  font-weight: 600;
+}
+.searchform .provider-menu li[role=option].selected .provider-name::before {
+  content: "";
+  display: inline-block;
+  width: 6px;
+  height: 6px;
+  margin: 0 8px 2px -2px;
+  border-radius: 50%;
+  background: #d64d55;
+}
+.searchform .provider-menu li[role=option].pinning .provider-pin {
+  opacity: 0.4;
+}
+.searchform .provider-menu .provider-pin {
+  position: static;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  width: 28px;
+  height: 28px;
+  padding: 0;
+  border: none;
+  border-radius: 50%;
+  background: transparent;
+  color: #b9b9c3;
+  font-size: 13px;
+  line-height: 1;
+  cursor: pointer;
+  transform: rotate(45deg);
+  transition: color 0.2s, background 0.2s, transform 0.2s;
+}
+.searchform .provider-menu .provider-pin:hover {
+  color: #2f313a;
+  background: #e6e6eb;
+}
+.searchform .provider-menu li.pinned .provider-pin {
+  color: #d64d55;
+  transform: rotate(0deg);
+}
+.searchform .provider-menu .provider-menu-hint {
+  padding: 6px 12px 8px;
+  margin-bottom: 4px;
+  border-bottom: 1px solid #efeff2;
+  color: #9a9aa5;
+  font-size: 11px;
+  text-transform: uppercase;
+  letter-spacing: 0.04em;
+  white-space: nowrap;
+}
+.searchform .provider-menu .provider-menu-hint svg, .searchform .provider-menu .provider-menu-hint i {
+  margin-right: 4px;
+}
+.searchform .provider-picker.open .provider-menu {
+  display: block;
+}
+.searchform select ~ input[name=q], .searchform .provider-picker ~ input[name=q] {
   border-top-left-radius: 0;
   border-bottom-left-radius: 0;
 }
@@ -1407,6 +1538,20 @@ select:-webkit-autofill:focus {
 }
 #sortable:focus-within .item:not(:focus-within) {
   opacity: 0.4;
+}
+
+.provider-extra {
+  margin-top: 25px;
+}
+.provider-extra[hidden] {
+  display: none;
+}
+.provider-extra .provider-extra-help {
+  position: static;
+  margin: 10px 0 0;
+  font-size: 12px;
+  line-height: 1.5;
+  color: #8a8a94;
 }
 
 #config-buttons:focus-within a:focus {
