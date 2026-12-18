@@ -59,4 +59,23 @@ class LoginThrottleTest extends TestCase
 
         $this->assertAuthenticated();
     }
+
+    public function test_a_user_whose_name_differs_only_in_case_has_its_own_limit(): void
+    {
+        // SQLite's unique index on username is case-sensitive, so both exist.
+        $other = new User;
+        $other->username = strtoupper(User::find(1)->username);
+        $other->email = 'other@example.com';
+        $other->password = Hash::make(self::PASSWORD);
+        $other->save();
+
+        for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
+            $this->postLogin('guess'.$i, '203.0.113.'.$i);
+        }
+
+        $this->withSession(['current_user' => $other]);
+        $this->postLogin(self::PASSWORD, '203.0.113.99');
+
+        $this->assertAuthenticatedAs($other);
+    }
 }

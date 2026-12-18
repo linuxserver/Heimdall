@@ -14,7 +14,6 @@ use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Session;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -84,11 +83,12 @@ class LoginController extends Controller
     }
 
     /**
-     * Keyed per user, not per IP; see LoginAttempts.
+     * Keyed per user, not per IP; see LoginAttempts. The id, like the
+     * Basic-auth key, so case variants or a long username cannot change it.
      */
     protected function throttleKey(Request $request): string
     {
-        return 'login-form|'.Str::lower($request->input($this->username()));
+        return 'login-form|'.User::currentUser()->getKey();
     }
 
     protected function clearLoginAttempts(Request $request): void
