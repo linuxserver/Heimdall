@@ -1,3 +1,5 @@
+import createModal from "./modal";
+
 const IMPORT_API_URL = "api/item";
 const APP_LOAD_URL = "appload";
 
@@ -73,7 +75,8 @@ const mergeItemWithAppDetails = (item, appDetails) => ({
 
   website: appDetails.website,
 
-  icon: appDetails.iconview,
+  // A zip import has already stored the item's own icon
+  icon: item.icon ? item.icon : appDetails.iconview,
   config: item.description ? JSON.parse(item.description) : null,
 });
 
@@ -142,47 +145,175 @@ const importItems = (items) => {
  */
 const readJSON = (file) =>
   new Promise((resolve, reject) => {
-    try {
-      const reader = new FileReader();
+    const reader = new FileReader();
 
-      reader.onload = (event) => {
-        const contents = event.target.result;
-        resolve(JSON.parse(contents));
-      };
+    reader.onload = (event) => {
+      try {
+        resolve(JSON.parse(event.target.result));
+      } catch (e) {
+        reject(new Error("Unable to read file"));
+      }
+    };
+    reader.onerror = () => reject(new Error("Unable to read file"));
 
-      reader.readAsText(file);
-    } catch (e) {
-      reject(new Error("Unable to read file"));
-    }
+    reader.readAsText(file);
   });
 
 /**
+ * Zip backups start with the "PK\x03\x04" signature, whatever their name.
  *
  * @param {Blob} file
+ * @returns {Promise<boolean>}
  */
-const openFileForImport = (file) => {
-  clearStatus();
+const isZip = (file) =>
+  file
+    .slice(0, 4)
+    .arrayBuffer()
+    .then((buffer) => {
+      const bytes = new Uint8Array(buffer);
+      return (
+        bytes[0] === 0x50 &&
+        bytes[1] === 0x4b &&
+        bytes[2] === 0x03 &&
+        bytes[3] === 0x04
+      );
+    });
 
-  return readJSON(file)
-    .catch((error) => {
-      // eslint-disable-next-line no-console
-      console.error(error);
-    })
-    .then(importItems);
+/**
+ * Send a backup zip to the server: with preview it only reports what the zip
+ * holds, otherwise it stores the icons and returns the items to create.
+ *
+ * @param {string} url
+ * @param {Blob} file
+ * @param {boolean} preview
+ */
+const postBackup = (url, file, preview) => {
+  const body = new FormData();
+  body.append("backup", file);
+  body.append("_token", getCSRFToken());
+  if (preview) body.append("preview", "1");
+
+  return fetch(url, {
+    method: "POST",
+    body,
+    headers: { Accept: "application/json" },
+  }).then((response) =>
+    response
+      .json()
+      .catch(() => ({}))
+      .then((data) => {
+        if (!response.ok) {
+          throw new Error(data.message || "");
+        }
+        return data;
+      })
+  );
 };
 
 const fileInput = document.querySelector("input[name='import']");
 const importButtons = document.querySelectorAll(".import-button");
+const importModalElement = document.querySelector("#import-modal");
 
-if (fileInput && importButtons) {
+if (fileInput && importModalElement) {
+  const modal = createModal(importModalElement);
+  const { dataset } = importModalElement;
+  const field = (name) =>
+    importModalElement.querySelector(`[data-field="${name}"]`);
+  const confirmButton = importModalElement.querySelector("[data-confirm]");
+
+  // What the confirm button will import: a function returning the items
+  let pending = null;
+
+  const showError = (message) => {
+    field("loading").hidden = true;
+    field("counts").hidden = true;
+    field("note").hidden = true;
+    field("error").textContent = message;
+    field("error").hidden = false;
+    confirmButton.disabled = true;
+  };
+
+  const showCounts = (items, icons) => {
+    field("loading").hidden = true;
+    field("items").textContent = items;
+    field("icons").textContent = icons;
+    field("icons-row").hidden = icons === null;
+    field("counts").hidden = false;
+    confirmButton.disabled = items === 0;
+    confirmButton.focus();
+  };
+
+  const inspect = (file) => {
+    pending = null;
+    field("name").textContent = file.name;
+    field("kind").textContent = "";
+    field("loading").hidden = false;
+    field("counts").hidden = true;
+    field("note").hidden = true;
+    field("error").hidden = true;
+    confirmButton.disabled = true;
+    modal.open();
+
+    isZip(file).then((zip) => {
+      if (zip) {
+        field("kind").textContent = dataset.labelZip;
+        postBackup(dataset.backupUrl, file, true)
+          .then((data) => {
+            showCounts(data.items, data.icons);
+            pending = () =>
+              postBackup(dataset.backupUrl, file, false).then(
+                (result) => result.items
+              );
+          })
+          .catch((error) => showError(error.message || dataset.errorZip));
+        return;
+      }
+
+      readJSON(file)
+        .then((items) => {
+          if (!Array.isArray(items)) throw new Error("Not a list");
+          field("kind").textContent = dataset.labelJson;
+          showCounts(items.length, null);
+          field("note").textContent = dataset.noIcons;
+          field("note").hidden = false;
+          // Icon paths only mean something next to the zip's icon files
+          pending = () =>
+            Promise.resolve(items.map(({ icon, ...item }) => item));
+        })
+        .catch(() => {
+          field("kind").textContent = dataset.labelUnknown;
+          showError(
+            /\.json$/i.test(file.name) ? dataset.errorJson : dataset.errorType
+          );
+        });
+    });
+  };
+
+  confirmButton.addEventListener("click", () => {
+    if (!pending) return;
+    const run = pending;
+    pending = null;
+    modal.close();
+    clearStatus();
+    run()
+      .then(importItems)
+      .catch((error) => {
+        const line = document.createElement("li");
+        line.className = "fail";
+        line.textContent = error.message || dataset.errorZip;
+        document.querySelector(".import-status").appendChild(line);
+      });
+  });
+
+  fileInput.addEventListener("change", () => {
+    if (fileInput.files[0]) inspect(fileInput.files[0]);
+  });
+
   importButtons.forEach((importButton) => {
     importButton.addEventListener("click", () => {
       const file = fileInput.files[0];
-      if (!file) {
-        return;
-      }
-      openFileForImport(file);
+      if (file) inspect(file);
+      else fileInput.click();
     });
   });
-  fileInput.addEventListener("change", openFileForImport, false);
 }
