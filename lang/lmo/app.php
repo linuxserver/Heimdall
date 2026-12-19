@@ -67,6 +67,7 @@ return [
     'settings.custom_css' => 'CSS personal',
 
     'settings.custom_js' => 'JavaScript personal',
+    'settings.breadcrumbs' => 'Mostra el percors',
 
     'options.none' => '- catad no foeura -',
 
@@ -161,6 +162,11 @@ return [
     'apps.show_deleted' => 'Fa vidé i aplicazzion scassade',
 
     'dashboard' => 'Home dashboard',
+    'breadcrumb.label' => 'Percors',
+    'breadcrumb.home' => 'Ca',
+    'breadcrumb.new' => 'Noeuv',
+    'breadcrumb.edit' => 'Modifega',
+    'breadcrumb.trash' => 'Rud',
 
     'user.user_list' => 'Utent',
 
