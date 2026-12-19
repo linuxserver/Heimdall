@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Ver',
   'settings.custom_css' => 'CSS customizado',
   'settings.custom_js' => 'JavaScript personalizado',
+  'settings.breadcrumbs' => 'Mostrar trilho de navegação',
   'options.none' => '- não definido -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

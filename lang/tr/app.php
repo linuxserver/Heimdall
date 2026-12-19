@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Görüntüle',
   'settings.custom_css' => 'Özel CSS',
   'settings.custom_js' => 'Özel JavaScript',
+  'settings.breadcrumbs' => 'İçerik yolunu göster',
   'options.none' => '- ayarlanmadı -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

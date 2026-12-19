@@ -34,6 +34,7 @@ return array (
   'settings.tags' => 'Tags',
   'settings.categories' => 'Categories',
   'settings.skip_tls_verification' => 'Skip TLS Verification (for self-signed certificates)',
+  'settings.breadcrumbs' => 'Show breadcrumbs',
   'options.none' => '- not set -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

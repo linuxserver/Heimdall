@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Megtekintés',
   'settings.custom_css' => 'Egyéni CSS',
   'settings.custom_js' => 'Egyéni JavaScript',
+  'settings.breadcrumbs' => 'Morzsamenü megjelenítése',
   'options.none' => '- nincs beállítva -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

@@ -34,6 +34,7 @@ return array (
   'settings.tags' => '태그',
   'settings.categories' => '카테고리',
   'settings.skip_tls_verification' => 'TLS 인증서 확인 건너뛰기(자체 서명 인증서용)',
+  'settings.breadcrumbs' => '탐색 경로 표시',
   'options.none' => '- 구성되지 않음 -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

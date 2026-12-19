@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Visa',
   'settings.custom_css' => 'Anpassad CSS',
   'settings.custom_js' => 'Anpassad JavaScript',
+  'settings.breadcrumbs' => 'Visa brödsmulor',
   'options.none' => '- inte valt -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

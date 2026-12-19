@@ -34,6 +34,7 @@ return array (
   'settings.tags' => 'Teqlər',
   'settings.categories' => 'Kateqoriyalar',
   'settings.skip_tls_verification' => 'TLS yoxlamasını keç (özünüimzalı sertifikatlar üçün)',
+  'settings.breadcrumbs' => 'Naviqasiya yolunu göstər',
   'options.none' => '- təyin edilməyib -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

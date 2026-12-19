@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Προβολή',
   'settings.custom_css' => 'Προσαρμοσμένο CSS',
   'settings.custom_js' => 'Προσαρμοσμένη JavaScript',
+  'settings.breadcrumbs' => 'Εμφάνιση διαδρομής πλοήγησης',
   'options.none' => '- μη ορισμένο -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

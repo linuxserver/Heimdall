@@ -32,6 +32,7 @@ return array (
   'settings.folders' => 'Carpetas',
   'settings.tags' => 'Etiquetas',
   'settings.categories' => 'Categorías',
+  'settings.breadcrumbs' => 'Mostrar ruta de navegación',
   'options.none' => '- no establecido -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

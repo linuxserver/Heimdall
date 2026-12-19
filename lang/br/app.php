@@ -38,6 +38,7 @@ return [
     'settings.value' => 'Valor',
     'settings.edit' => 'Editar',
     'settings.view' => 'Ver',
+    'settings.breadcrumbs' => 'Mostrar trilha de navegação',
 
     'options.none' => '- não configurado -',
     'options.google' => 'Google',

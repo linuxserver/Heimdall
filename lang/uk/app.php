@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Перегляд',
   'settings.custom_css' => 'Кастомний CSS',
   'settings.custom_js' => 'Кастомний JavaScript',
+  'settings.breadcrumbs' => 'Показувати навігаційний ланцюжок',
   'options.none' => '- не задано -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

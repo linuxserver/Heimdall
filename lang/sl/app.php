@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Poglej',
   'settings.custom_css' => 'CSS po meri',
   'settings.custom_js' => 'JavaScript po meri',
+  'settings.breadcrumbs' => 'Prikaži drobtinice',
   'options.none' => '- ni nastavljeno -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

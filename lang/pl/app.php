@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Widok',
   'settings.custom_css' => 'niestandardowe CSS',
   'settings.custom_js' => 'Niestandardowy JavaScript',
+  'settings.breadcrumbs' => 'Pokaż ścieżkę nawigacji',
   'options.none' => '- not set -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

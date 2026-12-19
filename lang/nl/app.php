@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Weergeven',
   'settings.custom_css' => 'Aangepaste CSS',
   'settings.custom_js' => 'Aangepast JavaScript',
+  'settings.breadcrumbs' => 'Kruimelpad tonen',
   'options.none' => '- niet ingesteld -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

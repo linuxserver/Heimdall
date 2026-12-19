@@ -34,6 +34,7 @@ return array (
   'settings.tags' => 'Tags',
   'settings.categories' => 'Kategorien',
   'settings.skip_tls_verification' => 'TLS-Überprüfung überspringen (selbstsignierte Zertifikate)',
+  'settings.breadcrumbs' => 'Navigationspfad anzeigen',
   'options.none' => '- nicht festgelegt -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Vue',
   'settings.custom_css' => 'CSS personnalisé',
   'settings.custom_js' => 'JavaScript personnalisé',
+  'settings.breadcrumbs' => 'Afficher le fil d\'Ariane',
   'options.none' => '- non défini -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

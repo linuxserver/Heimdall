@@ -32,6 +32,7 @@ return array (
   'settings.folders' => 'Fascikle',
   'settings.tags' => 'Oznake',
   'settings.categories' => 'Kategorije',
+  'settings.breadcrumbs' => 'Prikaži putanju navigacije',
   'options.none' => '- nepodešeno -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

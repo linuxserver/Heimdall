@@ -28,6 +28,7 @@ return array (
   'settings.view' => '查看',
   'settings.custom_css' => '自定义 CSS',
   'settings.custom_js' => '自定义 JavaScript',
+  'settings.breadcrumbs' => '顯示導覽路徑',
   'options.none' => '- 未设置 -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Mostra',
   'settings.custom_css' => 'CSS personalizzato',
   'settings.custom_js' => 'JavaScript personalizzato',
+  'settings.breadcrumbs' => 'Mostra percorso di navigazione',
   'options.none' => '- non impostato -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Náhled',
   'settings.custom_css' => 'Vlastní CSS',
   'settings.custom_js' => 'Vlastní JavaScript',
+  'settings.breadcrumbs' => 'Zobrazit drobečkovou navigaci',
   'options.none' => '- nenastaveno -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

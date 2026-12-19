@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Näkymä',
   'settings.custom_css' => 'Mukautettu CSS',
   'settings.custom_js' => 'Mukautettu JavaScript',
+  'settings.breadcrumbs' => 'Näytä murupolku',
   'options.none' => '- ei asetettu -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

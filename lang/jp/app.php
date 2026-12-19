@@ -28,6 +28,7 @@ return array (
   'settings.view' => '観る',
   'settings.custom_css' => 'カスタム CSS',
   'settings.custom_js' => 'カスタム JavaScript',
+  'settings.breadcrumbs' => 'パンくずリストを表示',
   'options.none' => '- 設定されていません -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

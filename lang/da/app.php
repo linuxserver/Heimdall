@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Vis',
   'settings.custom_css' => 'Brugerdefineret CSS',
   'settings.custom_js' => 'Brugerdefineret JavaScript',
+  'settings.breadcrumbs' => 'Vis brødkrummer',
   'options.none' => '- ikke indstillet -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',

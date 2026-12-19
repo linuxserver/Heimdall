@@ -28,6 +28,7 @@ return array (
   'settings.view' => 'Просмотр',
   'settings.custom_css' => 'Пользовательский CSS',
   'settings.custom_js' => 'Пользовательский JavaScript',
+  'settings.breadcrumbs' => 'Показывать навигационную цепочку',
   'options.none' => '- не установлено -',
   'options.google' => 'Google',
   'options.ddg' => 'DuckDuckGo',
