@@ -152,3 +152,23 @@ function isImage(string $file, string $extension): bool
     $size = @getimagesize($tempFileName);
     return is_array($size) && str_starts_with($size['mime'], 'image');
 }
+
+/**
+ * Whether the current visitor gets the admin controls (reordering, pinning,
+ * settings). Always true unless roles mode is on, where it takes the admin
+ * role from the proxy's header. A request without the header holds no roles,
+ * which fails closed.
+ */
+function adminControlsEnabled(): bool
+{
+    if (! config('app.auth_roles_enable')) {
+        return true;
+    }
+
+    $roles = $_SERVER[config('app.auth_roles_http_header')] ?? '';
+
+    return in_array(
+        config('app.auth_roles_admin'),
+        explode(config('app.auth_roles_delimiter'), $roles)
+    );
+}
