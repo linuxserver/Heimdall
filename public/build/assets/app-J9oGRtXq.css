@@ -1,3 +1,4 @@
+@charset "UTF-8";
 /*! normalize.css v3.0.3 | MIT License | github.com/necolas/normalize.css */
 html {
   font-family: sans-serif;
@@ -416,6 +417,64 @@ body {
 #app #sortable.categories .category > .title a {
   color: white;
   text-decoration: none;
+}
+
+.breadcrumbs {
+  align-self: flex-start;
+  margin: 15px 20px 0;
+  max-width: calc(100% - 40px);
+  padding: 8px 14px;
+  background: rgba(0, 0, 0, 0.45);
+  backdrop-filter: blur(8px);
+  border-radius: 6px;
+  font-size: 13px;
+  color: white;
+  position: relative;
+  z-index: 2;
+}
+.breadcrumbs ol {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  list-style: none;
+  margin: 0;
+  padding: 0;
+}
+.breadcrumbs li {
+  display: flex;
+  align-items: center;
+  min-width: 0;
+}
+.breadcrumbs li + li::before {
+  content: "›";
+  margin: 0 8px;
+  opacity: 0.6;
+}
+.breadcrumbs a, .breadcrumbs .current {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  color: white;
+  text-decoration: none;
+  white-space: nowrap;
+}
+.breadcrumbs a {
+  opacity: 0.75;
+  transition: opacity 0.2s;
+}
+.breadcrumbs a:hover, .breadcrumbs a:focus {
+  opacity: 1;
+  text-decoration: underline;
+}
+.breadcrumbs .current {
+  font-weight: 600;
+}
+.breadcrumbs .current span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.breadcrumbs svg, .breadcrumbs i {
+  font-size: 12px;
 }
 
 #config-buttons {
