@@ -202,6 +202,9 @@ body {
 	position: fixed;
 	bottom: 0;
 	right: 0;
+	// Above the tiles, so a button's tooltip is never drawn under a tile's
+	// link arrow (tiles sit in their own stacking contexts up to z-index 3).
+	z-index: 10;
 	display:flex;
 	flex-direction: column;
 	a {
