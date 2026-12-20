@@ -136,21 +136,26 @@ function isImage(string $file, string $extension): bool
     }
 
     $tempFileName = @tempnam("/tmp", "image-check-");
-    $handle = fopen($tempFileName, "w");
 
-    fwrite($handle, $file);
-    fclose($handle);
+    try {
+        $handle = fopen($tempFileName, "w");
 
-    if ($extension === 'svg') {
-        $sanitizer = new Sanitizer();
-        $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
-        file_put_contents($tempFileName, $sanitizedSvg);
+        fwrite($handle, $file);
+        fclose($handle);
 
-        return 'image/svg+xml' === mime_content_type($tempFileName);
+        if ($extension === 'svg') {
+            $sanitizer = new Sanitizer();
+            $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
+            file_put_contents($tempFileName, $sanitizedSvg);
+
+            return 'image/svg+xml' === mime_content_type($tempFileName);
+        }
+
+        $size = @getimagesize($tempFileName);
+        return is_array($size) && str_starts_with($size['mime'], 'image');
+    } finally {
+        @unlink($tempFileName);
     }
-
-    $size = @getimagesize($tempFileName);
-    return is_array($size) && str_starts_with($size['mime'], 'image');
 }
 
 /**
