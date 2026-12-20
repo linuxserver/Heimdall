@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Item;
 use App\ItemTag;
+use App\Services\ItemBackup;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
@@ -48,6 +49,32 @@ class ItemBackupTest extends TestCase
     private function exportJson(array $items): string
     {
         return json_encode($items);
+    }
+
+    /**
+     * A small zip whose icons are each as large as one icon may be.
+     */
+    private function largeIconsUpload(int $apps, int $icons): UploadedFile
+    {
+        // A real PNG padded with zeros, so it compresses to almost nothing
+        $icon = tempnam(sys_get_temp_dir(), 'heimdall-test-');
+        file_put_contents($icon, str_pad($this->png, ItemBackup::MAX_ICON_BYTES, "\0"));
+
+        $path = tempnam(sys_get_temp_dir(), 'heimdall-test-');
+        $zip = new ZipArchive;
+        $zip->open($path, ZipArchive::OVERWRITE);
+        $items = [];
+        for ($i = 0; $i < $apps; $i++) {
+            $items[] = ['title' => "App $i", 'url' => "http://app$i", 'icon' => 'icons/'.($i % $icons).'.png'];
+        }
+        $zip->addFromString('HeimdallExport.json', $this->exportJson($items));
+        for ($i = 0; $i < $icons; $i++) {
+            $zip->addFile($icon, "icons/$i.png");
+        }
+        $zip->close();
+        unlink($icon);
+
+        return new UploadedFile($path, 'HeimdallExport.zip', 'application/zip', null, true);
     }
 
     public function test_the_zip_export_holds_the_data_and_the_icons(): void
@@ -166,6 +193,98 @@ class ItemBackupTest extends TestCase
 
         $noData = $this->zipUpload(['readme.txt' => 'hello']);
         $this->post(route('items.import.backup'), ['backup' => $noData])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('app.backup.error_no_data'));
+    }
+
+    public function test_a_backup_with_too_much_data_is_refused(): void
+    {
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson([
+                ['title' => str_repeat('a', ItemBackup::MAX_JSON_BYTES), 'url' => 'http://a', 'icon' => 'icons/a.png'],
+            ]),
+            'icons/a.png' => $this->png,
+        ]);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('app.backup.error_too_large'));
+
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_a_backup_with_too_many_entries_is_refused(): void
+    {
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson(array_fill(0, ItemBackup::MAX_ITEMS + 1, [])),
+        ]);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('app.backup.error_too_large'));
+    }
+
+    public function test_a_backup_whose_icons_add_up_to_too_much_is_refused(): void
+    {
+        $count = intdiv(ItemBackup::MAX_TOTAL_ICON_BYTES, ItemBackup::MAX_ICON_BYTES) + 1;
+        $upload = $this->largeIconsUpload($count, $count);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
+            ->assertStatus(422)
+            ->assertJsonPath('message', __('app.backup.error_too_large'));
+
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_an_icon_larger_than_the_zip_says_is_dropped(): void
+    {
+        // Its size is what counts towards the limits, so it has to be true
+        $icon = str_pad($this->png, 5000, "\0");
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson([
+                ['title' => 'Plex', 'url' => 'http://plex', 'icon' => 'icons/plex.png'],
+            ]),
+            'icons/plex.png' => $icon,
+        ]);
+        $path = $upload->getRealPath();
+        file_put_contents($path, str_replace(pack('V', 5000), pack('V', 10), file_get_contents($path)));
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
+            ->assertOk()
+            ->assertJsonPath('icons', 0);
+
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_an_icon_shared_by_many_apps_counts_once_towards_the_limit(): void
+    {
+        $apps = intdiv(ItemBackup::MAX_TOTAL_ICON_BYTES, ItemBackup::MAX_ICON_BYTES) + 1;
+        $upload = $this->largeIconsUpload($apps, 1);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload, 'preview' => 1])
+            ->assertOk()
+            ->assertExactJson(['items' => $apps, 'icons' => 1]);
+    }
+
+    public function test_entries_that_are_not_apps_are_skipped(): void
+    {
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson(['a', 1, null, ['title' => 'Plex', 'url' => 'http://plex']]),
+        ]);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
+            ->assertOk()
+            ->assertExactJson([
+                'items' => [['title' => 'Plex', 'url' => 'http://plex', 'icon' => null]],
+                'icons' => 0,
+            ]);
+    }
+
+    public function test_a_list_without_any_apps_is_refused(): void
+    {
+        $upload = $this->zipUpload(['HeimdallExport.json' => $this->exportJson(['a', 1])]);
+
+        $this->post(route('items.import.backup'), ['backup' => $upload])
             ->assertStatus(422)
             ->assertJsonPath('message', __('app.backup.error_no_data'));
     }

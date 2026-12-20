@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Bu dosya geçerli bir Heimdall .json dışa aktarımı değil.',
   'backup.error_not_zip' => 'Bu dosya geçerli bir .zip yedeği değil.',
   'backup.error_no_data' => 'Bu zip dosyasında uygulama içeren bir HeimdallExport.json yok.',
+  'backup.error_too_large' => 'Bu yedek içe aktarılamayacak kadar büyük.',
   'apps.view_trash' => 'Çöpü görüntüle',
   'apps.add_application' => 'Uygulama ekle',
   'apps.application_name' => 'Uygulama adı',

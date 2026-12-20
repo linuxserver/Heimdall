@@ -94,6 +94,7 @@ return [
     'backup.error_json' => 'Este arquivo não é uma exportação .json válida do Heimdall.',
     'backup.error_not_zip' => 'Este arquivo não é um backup .zip válido.',
     'backup.error_no_data' => 'Este zip não tem um HeimdallExport.json com aplicativos.',
+    'backup.error_too_large' => 'Este backup é grande demais para importar.',
     'apps.view_trash' => 'Ver lixo',
     'apps.add_application' => 'Adicionar aplicativo',
     'apps.application_name' => 'Nome do aplicativo',

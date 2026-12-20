@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Ta datoteka ni veljaven izvoz .json iz Heimdalla.',
   'backup.error_not_zip' => 'Ta datoteka ni veljavna varnostna kopija .zip.',
   'backup.error_no_data' => 'Ta zip ne vsebuje datoteke HeimdallExport.json z aplikacijami.',
+  'backup.error_too_large' => 'Ta varnostna kopija je prevelika za uvoz.',
   'apps.view_trash' => 'Poglej smeti',
   'apps.add_application' => 'Dodaj aplikacijo',
   'apps.application_name' => 'Ime aplikacije',

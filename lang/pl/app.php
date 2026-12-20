@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Ten plik nie jest prawidłowym eksportem .json z Heimdalla.',
   'backup.error_not_zip' => 'Ten plik nie jest prawidłową kopią zapasową .zip.',
   'backup.error_no_data' => 'Ten plik zip nie zawiera pliku HeimdallExport.json z aplikacjami.',
+  'backup.error_too_large' => 'Ta kopia zapasowa jest zbyt duża, aby ją zaimportować.',
   'apps.view_trash' => 'Widok kosza',
   'apps.add_application' => 'Dodaj Aplikacje',
   'apps.application_name' => 'Nazwa Aplikacji',

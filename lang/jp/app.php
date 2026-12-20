@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'このファイルは有効な Heimdall の .json エクスポートではありません。',
   'backup.error_not_zip' => 'このファイルは有効な .zip バックアップではありません。',
   'backup.error_no_data' => 'この zip にはアプリを含む HeimdallExport.json がありません。',
+  'backup.error_too_large' => 'このバックアップは大きすぎるためインポートできません。',
   'apps.view_trash' => 'ゴミ箱を表示',
   'apps.add_application' => 'アプリケーションを追加',
   'apps.application_name' => 'アプリケーション名',

@@ -77,6 +77,7 @@ return array (
   'backup.error_json' => '이 파일은 올바른 Heimdall .json 내보내기가 아닙니다.',
   'backup.error_not_zip' => '이 파일은 올바른 .zip 백업이 아닙니다.',
   'backup.error_no_data' => '이 zip에는 앱이 담긴 HeimdallExport.json이 없습니다.',
+  'backup.error_too_large' => '이 백업은 너무 커서 가져올 수 없습니다.',
   'apps.view_trash' => '휴지통 보기',
   'apps.add_application' => '앱 추가',
   'apps.application_name' => '앱 이름',

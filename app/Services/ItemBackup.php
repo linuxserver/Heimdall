@@ -18,13 +18,24 @@ class ItemBackup
 {
     public const JSON_NAME = 'HeimdallExport.json';
 
-    public const ICON_EXTENSIONS = ['png', 'jpg', 'jpeg', 'gif', 'svg', 'webp', 'ico', 'bmp'];
-
     /** Largest single icon read out of an uploaded zip. */
     public const MAX_ICON_BYTES = 5 * 1024 * 1024;
 
     /** Most icons read out of one uploaded zip. */
     public const MAX_ICONS = 2000;
+
+    /**
+     * Largest HeimdallExport.json read out of an uploaded zip, and most entries
+     * in it. A typical app takes under 1 KB. Decoded JSON can take far more
+     * memory than its size, so these keep even a hostile file within PHP's
+     * default 128 MB.
+     */
+    public const MAX_JSON_BYTES = 1024 * 1024;
+
+    public const MAX_ITEMS = 5000;
+
+    /** Most icon data read out of one uploaded zip, all icons together. */
+    public const MAX_TOTAL_ICON_BYTES = 100 * 1024 * 1024;
 
     /**
      * The exported item rows. With icons, each row also names the icon's path
@@ -99,7 +110,8 @@ class ItemBackup
      * never extracted to disk by name: each must be an image of an allowed
      * type, SVGs are sanitized, and when $store is true they are saved under
      * a name made from their contents. Items whose icon is missing or not
-     * valid come back without one.
+     * valid come back without one. A zip over the size limits is refused
+     * before anything is saved.
      *
      * @return array{items: array<int, array>, icons: int}
      */
@@ -111,30 +123,19 @@ class ItemBackup
         }
 
         try {
-            $json = $zip->getFromName(self::JSON_NAME);
-            $items = $json === false ? null : json_decode($json, true);
-            if (! is_array($items) || ! array_is_list($items)) {
-                throw new RuntimeException(__('app.backup.error_no_data'));
-            }
+            $items = self::readItems($zip);
 
             $stored = [];
-            foreach ($items as $index => $item) {
-                $icon = is_array($item) ? ($item['icon'] ?? null) : null;
-                $items[$index]['icon'] = null;
-
-                if (! is_string($icon) || ! self::safeZipIconPath($icon)) {
-                    continue;
-                }
-
-                if (! array_key_exists($icon, $stored)) {
-                    $stored[$icon] = count($stored) < self::MAX_ICONS
-                        ? self::importIcon($zip, $icon, $store)
-                        : null;
-                }
-                $items[$index]['icon'] = $stored[$icon];
+            foreach (self::iconsToRead($zip, $items) as $name => $size) {
+                $stored[$name] = self::importIcon($zip, $name, $size, $store);
             }
         } finally {
             $zip->close();
+        }
+
+        foreach ($items as $index => $item) {
+            $icon = $item['icon'] ?? null;
+            $items[$index]['icon'] = is_string($icon) ? ($stored[$icon] ?? null) : null;
         }
 
         return [
@@ -144,18 +145,78 @@ class ItemBackup
     }
 
     /**
+     * The apps listed in the zip's JSON. Entries that are not apps are skipped.
+     *
+     * @return array<int, array>
+     */
+    private static function readItems(ZipArchive $zip): array
+    {
+        $stat = $zip->statName(self::JSON_NAME);
+        if ($stat !== false && $stat['size'] > self::MAX_JSON_BYTES) {
+            throw new RuntimeException(__('app.backup.error_too_large'));
+        }
+
+        $json = $stat === false ? false : $zip->getFromName(self::JSON_NAME, self::MAX_JSON_BYTES);
+        $entries = $json === false ? null : json_decode($json, true);
+        if (! is_array($entries) || ! array_is_list($entries)) {
+            throw new RuntimeException(__('app.backup.error_no_data'));
+        }
+        if (count($entries) > self::MAX_ITEMS) {
+            throw new RuntimeException(__('app.backup.error_too_large'));
+        }
+
+        $items = array_values(array_filter($entries, 'is_array'));
+        if ($items === [] && $entries !== []) {
+            throw new RuntimeException(__('app.backup.error_no_data'));
+        }
+
+        return $items;
+    }
+
+    /**
+     * The icons the items use, as zip path => size, each listed once. Sizes are
+     * checked here, before any icon is read: one that is too large on its own
+     * is left out, and too much icon data in total refuses the whole zip.
+     *
+     * @return array<string, int>
+     */
+    private static function iconsToRead(ZipArchive $zip, array $items): array
+    {
+        $names = collect($items)
+            ->pluck('icon')
+            ->filter(fn ($icon) => is_string($icon) && self::safeZipIconPath($icon))
+            ->unique()
+            ->take(self::MAX_ICONS);
+
+        $total = 0;
+        $icons = [];
+        foreach ($names as $name) {
+            $stat = $zip->statName($name);
+            if ($stat === false || $stat['size'] > self::MAX_ICON_BYTES) {
+                continue;
+            }
+
+            $total += $stat['size'];
+            if ($total > self::MAX_TOTAL_ICON_BYTES) {
+                throw new RuntimeException(__('app.backup.error_too_large'));
+            }
+            $icons[$name] = $stat['size'];
+        }
+
+        return $icons;
+    }
+
+    /**
+     * Never reads past $size, the size the zip gives for the icon: a zip that
+     * understates it gets a cut-off icon, not a way around the limits.
+     *
      * @return string|null the stored path (or, when not storing, the path it
      *                     would get), or null when the entry is not a valid icon
      */
-    private static function importIcon(ZipArchive $zip, string $name, bool $store): ?string
+    private static function importIcon(ZipArchive $zip, string $name, int $size, bool $store): ?string
     {
-        $stat = $zip->statName($name);
-        if ($stat === false || $stat['size'] > self::MAX_ICON_BYTES) {
-            return null;
-        }
-
-        $contents = $zip->getFromName($name);
-        if ($contents === false || strlen($contents) > self::MAX_ICON_BYTES) {
+        $contents = $size > 0 ? $zip->getFromName($name, $size) : false;
+        if ($contents === false) {
             return null;
         }
 
@@ -204,12 +265,11 @@ class ItemBackup
     }
 
     /**
-     * Only plain icons/<file>.<image extension> entries are read.
+     * Only plain icons/<file> entries are read; isImage() checks the type.
      */
     private static function safeZipIconPath(string $name): bool
     {
-        return (bool) preg_match('#^icons/[A-Za-z0-9._-]+$#', $name)
-            && ! str_contains($name, '..')
-            && in_array(strtolower(pathinfo($name, PATHINFO_EXTENSION)), self::ICON_EXTENSIONS, true);
+        return preg_match('#^icons/[A-Za-z0-9._-]+$#D', $name) === 1
+            && ! str_contains($name, '..');
     }
 }

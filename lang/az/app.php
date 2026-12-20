@@ -77,6 +77,7 @@ return array (
   'backup.error_json' => 'Bu fayl düzgün Heimdall .json ixracı deyil.',
   'backup.error_not_zip' => 'Bu fayl düzgün .zip ehtiyat nüsxəsi deyil.',
   'backup.error_no_data' => 'Bu zip faylında tətbiqləri olan HeimdallExport.json yoxdur.',
+  'backup.error_too_large' => 'Bu ehtiyat nüsxə idxal üçün çox böyükdür.',
   'apps.view_trash' => 'Zibil qutusuna bax',
   'apps.add_application' => 'Tətbiq əlavə et',
   'apps.application_name' => 'Tətbiqin adı',

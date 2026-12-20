@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Tento soubor není platný export .json z Heimdallu.',
   'backup.error_not_zip' => 'Tento soubor není platná záloha .zip.',
   'backup.error_no_data' => 'Tento zip neobsahuje HeimdallExport.json s aplikacemi.',
+  'backup.error_too_large' => 'Tato záloha je příliš velká na import.',
   'apps.view_trash' => 'Zobrazit koš',
   'apps.add_application' => 'Přidat aplikaci',
   'apps.application_name' => 'Název aplikace',

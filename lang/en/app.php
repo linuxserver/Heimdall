@@ -77,6 +77,7 @@ return array (
   'backup.error_json' => 'This file is not a valid Heimdall .json export.',
   'backup.error_not_zip' => 'This file is not a valid .zip backup.',
   'backup.error_no_data' => 'This zip has no HeimdallExport.json with apps in it.',
+  'backup.error_too_large' => 'This backup is too large to import.',
   'apps.view_trash' => 'View trash',
   'apps.add_application' => 'Add application',
   'apps.application_name' => 'Application name',

@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => '此檔案不是有效的 Heimdall .json 匯出。',
   'backup.error_not_zip' => '此檔案不是有效的 .zip 備份。',
   'backup.error_no_data' => '此 zip 中沒有包含應用程式的 HeimdallExport.json。',
+  'backup.error_too_large' => '此備份太大，無法匯入。',
   'apps.view_trash' => '查看垃圾箱',
   'apps.add_application' => '添加应用',
   'apps.application_name' => '应用名称',

@@ -131,6 +131,7 @@ return [
     'backup.error_json' => 'Quell file chi l\'è minga un\'esportazzion .json de Heimdall valida.',
     'backup.error_not_zip' => 'Quell file chi l\'è minga un backup .zip valid.',
     'backup.error_no_data' => 'Quell zip chi el gh\'ha minga un HeimdallExport.json con dent i aplicazzion.',
+    'backup.error_too_large' => 'Quell backup chi l\'è tropp grand per importall.',
 
     'apps.view_trash' => 'Varda el ruf',
 

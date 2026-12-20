@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Tämä tiedosto ei ole kelvollinen Heimdallin .json-vienti.',
   'backup.error_not_zip' => 'Tämä tiedosto ei ole kelvollinen .zip-varmuuskopio.',
   'backup.error_no_data' => 'Tässä zip-tiedostossa ei ole HeimdallExport.json-tiedostoa sovelluksineen.',
+  'backup.error_too_large' => 'Tämä varmuuskopio on liian suuri tuotavaksi.',
   'apps.view_trash' => 'Näytä roskakori',
   'apps.add_application' => 'Lisää sovellus',
   'apps.application_name' => 'Sovelluksen nimi',

@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Dit bestand is geen geldige Heimdall-.json-export.',
   'backup.error_not_zip' => 'Dit bestand is geen geldige .zip-back-up.',
   'backup.error_no_data' => 'Deze zip bevat geen HeimdallExport.json met applicaties.',
+  'backup.error_too_large' => 'Deze back-up is te groot om te importeren.',
   'apps.view_trash' => 'Prullenbak weergeven',
   'apps.add_application' => 'Applicatie toevoegen',
   'apps.application_name' => 'Applicatienaam',

@@ -75,6 +75,7 @@ return array (
   'backup.error_json' => 'Este archivo no es una exportación .json válida de Heimdall.',
   'backup.error_not_zip' => 'Este archivo no es una copia de seguridad .zip válida.',
   'backup.error_no_data' => 'Este zip no contiene un HeimdallExport.json con aplicaciones.',
+  'backup.error_too_large' => 'Esta copia de seguridad es demasiado grande para importarla.',
   'apps.view_trash' => 'Vista de la papelera de reciclaje',
   'apps.add_application' => 'Agregar aplicación',
   'apps.application_name' => 'Nombre de la aplicación',

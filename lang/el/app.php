@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Αυτό το αρχείο δεν είναι έγκυρη εξαγωγή .json του Heimdall.',
   'backup.error_not_zip' => 'Αυτό το αρχείο δεν είναι έγκυρο αντίγραφο ασφαλείας .zip.',
   'backup.error_no_data' => 'Αυτό το zip δεν περιέχει HeimdallExport.json με εφαρμογές.',
+  'backup.error_too_large' => 'Αυτό το αντίγραφο ασφαλείας είναι πολύ μεγάλο για εισαγωγή.',
   'apps.view_trash' => 'Εμφάνιση Απορριμμάτων',
   'apps.add_application' => 'Προσθήκη εφαρμογής',
   'apps.application_name' => 'Όνομα Εφαρμογής',

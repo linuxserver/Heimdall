@@ -77,6 +77,7 @@ return array (
   'backup.error_json' => 'Diese Datei ist kein gültiger Heimdall-.json-Export.',
   'backup.error_not_zip' => 'Diese Datei ist keine gültige .zip-Sicherung.',
   'backup.error_no_data' => 'Diese ZIP-Datei enthält keine HeimdallExport.json mit Anwendungen.',
+  'backup.error_too_large' => 'Diese Sicherung ist zu groß für den Import.',
   'apps.view_trash' => 'Ansicht Papierkorb',
   'apps.add_application' => 'Anwendung hinzufügen',
   'apps.application_name' => 'Anwendungsname',

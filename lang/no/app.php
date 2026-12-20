@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Denne filen er ikke en gyldig Heimdall .json-eksport.',
   'backup.error_not_zip' => 'Denne filen er ikke en gyldig .zip-sikkerhetskopi.',
   'backup.error_no_data' => 'Denne zip-filen har ingen HeimdallExport.json med applikasjoner.',
+  'backup.error_too_large' => 'Denne sikkerhetskopien er for stor til å importeres.',
   'apps.view_trash' => 'Vis papirkurven',
   'apps.add_application' => 'Legg til en applikasjon',
   'apps.application_name' => 'Applikasjonsnavn',

@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Цей файл не є коректним експортом .json з Heimdall.',
   'backup.error_not_zip' => 'Цей файл не є коректною резервною копією .zip.',
   'backup.error_no_data' => 'У цьому zip-архіві немає HeimdallExport.json з додатками.',
+  'backup.error_too_large' => 'Ця резервна копія завелика для імпорту.',
   'apps.view_trash' => 'Показати кошик',
   'apps.add_application' => 'Дотати додаток',
   'apps.application_name' => 'Ім\'я додатку',

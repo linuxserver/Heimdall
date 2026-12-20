@@ -71,6 +71,7 @@ return array (
   'backup.error_json' => 'Ez a fájl nem érvényes Heimdall .json export.',
   'backup.error_not_zip' => 'Ez a fájl nem érvényes .zip biztonsági mentés.',
   'backup.error_no_data' => 'Ez a zip nem tartalmaz alkalmazásokat tartalmazó HeimdallExport.json fájlt.',
+  'backup.error_too_large' => 'Ez a biztonsági mentés túl nagy az importáláshoz.',
   'apps.view_trash' => 'Törölt elemek megtekintése',
   'apps.add_application' => 'Alkalmazás hozzáadása',
   'apps.application_name' => 'Alkalmazás neve',
