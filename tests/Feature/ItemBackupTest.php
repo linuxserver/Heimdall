@@ -77,6 +77,21 @@ class ItemBackupTest extends TestCase
         return new UploadedFile($path, 'HeimdallExport.zip', 'application/zip', null, true);
     }
 
+    /**
+     * Export everything and import that same zip.
+     *
+     * @return array<string, string|null> item title => stored icon path
+     */
+    private function exportAndImport(): array
+    {
+        $zip = $this->get(route('items.export.backup'))->assertOk()->getFile()->getPathname();
+        $upload = new UploadedFile($zip, 'HeimdallExport.zip', 'application/zip', null, true);
+
+        return collect($this->post(route('items.import.backup'), ['backup' => $upload])->assertOk()->json('items'))
+            ->pluck('icon', 'title')
+            ->all();
+    }
+
     public function test_the_zip_export_holds_the_data_and_the_icons(): void
     {
         Storage::disk('public')->put('icons/plex.png', $this->png);
@@ -287,6 +302,31 @@ class ItemBackupTest extends TestCase
         $this->post(route('items.import.backup'), ['backup' => $upload])
             ->assertStatus(422)
             ->assertJsonPath('message', __('app.backup.error_no_data'));
+    }
+
+    public function test_different_icons_with_the_same_file_name_survive_a_round_trip(): void
+    {
+        $otherPng = $this->png.'other';
+        Storage::disk('public')->put('supportedapps/x.png', $this->png);
+        Storage::disk('public')->put('icons/x.png', $otherPng);
+        Item::factory()->create(['title' => 'Old', 'icon' => 'supportedapps/x.png']);
+        Item::factory()->create(['title' => 'New', 'icon' => 'icons/x.png']);
+
+        $icons = $this->exportAndImport();
+
+        $this->assertSame($this->png, Storage::disk('public')->get($icons['Old']));
+        $this->assertSame($otherPng, Storage::disk('public')->get($icons['New']));
+    }
+
+    public function test_an_icon_with_spaces_in_its_name_survives_a_round_trip(): void
+    {
+        Storage::disk('public')->put('icons/my icon.png', $this->png);
+        Item::factory()->create(['title' => 'Spaces', 'icon' => 'icons/my icon.png']);
+
+        $icons = $this->exportAndImport();
+
+        $this->assertNotNull($icons['Spaces']);
+        $this->assertSame($this->png, Storage::disk('public')->get($icons['Spaces']));
     }
 
     public function test_the_pages_offer_the_modals(): void

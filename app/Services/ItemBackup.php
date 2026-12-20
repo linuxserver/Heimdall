@@ -38,43 +38,45 @@ class ItemBackup
     public const MAX_TOTAL_ICON_BYTES = 100 * 1024 * 1024;
 
     /**
-     * The exported item rows. With icons, each row also names the icon's path
-     * inside the zip (or null when the item has no stored icon).
+     * The exported item rows.
      */
-    public static function rows(bool $withIcons = false): Collection
+    public static function rows(): Collection
+    {
+        return self::items()->map(fn (Item $item) => self::row($item));
+    }
+
+    private static function items(): Collection
     {
         return Item::with('parents')
             ->where('deleted_at', null)
             ->where('type', '0')
             ->orderBy('order', 'asc')
-            ->get()
-            ->map(function (Item $item) use ($withIcons) {
-                $row = [
-                    'title' => $item->title,
-                    'colour' => $item->colour,
-                    'url' => $item->url,
-                    'description' => $item->description,
-                    'appid' => $item->appid,
-                    'appdescription' => $item->appdescription,
-                    'pinned' => $item->pinned,
-                    'pinned_order' => $item->order,
-                    'tags' => $item->parents
-                        ->where('id', '!=', 0)
-                        ->pluck('title')
-                        ->values()
-                        ->all(),
-                ];
+            ->get();
+    }
 
-                if ($withIcons) {
-                    $row['icon'] = self::storedIcon($item->icon) ? self::zipIconPath($item->icon) : null;
-                }
-
-                return $row;
-            });
+    private static function row(Item $item): array
+    {
+        return [
+            'title' => $item->title,
+            'colour' => $item->colour,
+            'url' => $item->url,
+            'description' => $item->description,
+            'appid' => $item->appid,
+            'appdescription' => $item->appdescription,
+            'pinned' => $item->pinned,
+            'pinned_order' => $item->order,
+            'tags' => $item->parents
+                ->where('id', '!=', 0)
+                ->pluck('title')
+                ->values()
+                ->all(),
+        ];
     }
 
     /**
      * Write a zip with the item JSON and every stored icon the items use.
+     * Each row also names its icon's path inside the zip, or null when the
+     * item has no stored icon.
      *
      * @return string the path of the temporary zip file
      */
@@ -86,21 +88,25 @@ class ItemBackup
             throw new RuntimeException('Could not create the export zip.');
         }
 
-        $rows = self::rows(true);
+        $zipPaths = [];
+        $rows = self::items()->map(function (Item $item) use (&$zipPaths) {
+            $stored = self::storedIcon($item->icon);
+            if ($stored !== null) {
+                $zipPaths[$stored] ??= self::zipIconPath($stored, $zipPaths);
+            }
+
+            return self::row($item) + ['icon' => $stored === null ? null : $zipPaths[$stored]];
+        });
+
         $zip->addFromString(self::JSON_NAME, json_encode($rows->values(), JSON_PRETTY_PRINT | JSON_UNESCAPED_SLASHES));
+        foreach ($zipPaths as $stored => $inZip) {
+            $zip->addFile(Storage::disk('public')->path($stored), $inZip);
+        }
 
-        $added = [];
-        Item::where('type', '0')->whereNotNull('icon')->pluck('icon')->unique()
-            ->each(function ($icon) use ($zip, &$added) {
-                $stored = self::storedIcon($icon);
-                $inZip = self::zipIconPath($icon);
-                if ($stored && ! isset($added[$inZip])) {
-                    $zip->addFromString($inZip, Storage::disk('public')->get($stored));
-                    $added[$inZip] = true;
-                }
-            });
-
-        $zip->close();
+        // The icon files are only read here, so this is where a bad one shows up
+        if (! $zip->close()) {
+            throw new RuntimeException('Could not write the export zip.');
+        }
 
         return $path;
     }
@@ -251,7 +257,7 @@ class ItemBackup
 
         // Older items point at supportedapps/, which is served from icons/
         foreach ([$icon, str_replace('supportedapps', 'icons', $icon)] as $candidate) {
-            if (Storage::disk('public')->exists($candidate)) {
+            if (Storage::disk('public')->fileExists($candidate)) {
                 return $candidate;
             }
         }
@@ -259,9 +265,22 @@ class ItemBackup
         return null;
     }
 
-    private static function zipIconPath(string $icon): string
+    /**
+     * Where a stored icon goes in the zip: icons/ plus its own file name, kept
+     * to the characters safeZipIconPath() accepts, and numbered when a
+     * different icon already has that name.
+     *
+     * @param  array<string, string>  $taken  stored path => path in the zip
+     */
+    private static function zipIconPath(string $stored, array $taken): string
     {
-        return 'icons/'.basename($icon);
+        $name = preg_replace('/[^A-Za-z0-9._-]+/', '_', basename($stored));
+        $path = 'icons/'.$name;
+        for ($i = 2; in_array($path, $taken, true); $i++) {
+            $path = "icons/$i-$name";
+        }
+
+        return $path;
     }
 
     /**
