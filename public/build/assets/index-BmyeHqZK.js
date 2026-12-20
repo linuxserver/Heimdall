@@ -5171,6 +5171,7 @@ if (fileInput && importModalElement) {
 	const field = (name) => importModalElement.querySelector(`[data-field="${name}"]`);
 	const confirmButton = importModalElement.querySelector("[data-confirm]");
 	let pending = null;
+	let inspections = 0;
 	const showError = (message) => {
 		field("loading").hidden = true;
 		field("counts").hidden = true;
@@ -5189,6 +5190,9 @@ if (fileInput && importModalElement) {
 		confirmButton.focus();
 	};
 	const inspect = (file) => {
+		inspections += 1;
+		const inspection = inspections;
+		const isStale = () => inspection !== inspections;
 		pending = null;
 		field("name").textContent = file.name;
 		field("kind").textContent = "";
@@ -5199,16 +5203,23 @@ if (fileInput && importModalElement) {
 		confirmButton.disabled = true;
 		modal.open();
 		isZip(file).then((zip) => {
+			if (isStale()) return;
 			if (zip) {
 				field("kind").textContent = dataset.labelZip;
 				postBackup(dataset.backupUrl, file, true).then((data) => {
+					if (isStale()) return;
 					showCounts(data.items, data.icons);
 					pending = () => postBackup(dataset.backupUrl, file, false).then((result) => result.items);
-				}).catch((error) => showError(error.message || dataset.errorZip));
+				}).catch((error) => {
+					if (!isStale()) showError(error.message || dataset.errorZip);
+				});
 				return;
 			}
-			readJSON(file).then((items) => {
-				if (!Array.isArray(items)) throw new Error("Not a list");
+			readJSON(file).then((entries) => {
+				if (isStale()) return;
+				if (!Array.isArray(entries)) throw new Error("Not a list");
+				const items = entries.filter((entry) => entry !== null && typeof entry === "object");
+				if (entries.length && !items.length) throw new Error("No apps");
 				field("kind").textContent = dataset.labelJson;
 				showCounts(items.length, null);
 				field("note").textContent = dataset.noIcons;
@@ -5218,6 +5229,7 @@ if (fileInput && importModalElement) {
 					return _objectWithoutProperties(_ref, _excluded);
 				}));
 			}).catch(() => {
+				if (isStale()) return;
 				field("kind").textContent = dataset.labelUnknown;
 				showError(/\.json$/i.test(file.name) ? dataset.errorJson : dataset.errorType);
 			});
