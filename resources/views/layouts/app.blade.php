@@ -69,6 +69,9 @@
                             <a href="{{ route('items.index', []) }}">Items</a></li>
                     </ul>
                 </header>
+                @if(\App\Setting::fetch('breadcrumbs'))
+                @include('partials.breadcrumbs')
+                @endif
                 <main id="main">
                     @if ($message = Session::get('success'))
                     <div class="message-container">
