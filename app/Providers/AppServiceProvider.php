@@ -9,6 +9,7 @@ use App\Setting;
 use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
+use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
@@ -17,7 +18,9 @@ use Illuminate\Support\ServiceProvider;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
+use App\Services\LoginAttempts;
 use Spatie\Html\Html;
+use Symfony\Component\HttpFoundation\ServerBag;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -51,21 +54,19 @@ class AppServiceProvider extends ServiceProvider
 
         // User specific settings need to go here as session isn't available at this point in the app
         view()->composer('*', function ($view) {
-            if (isset($_SERVER['HTTP_AUTHORIZATION']) && ! empty($_SERVER['HTTP_AUTHORIZATION'])) {
-                list($_SERVER['PHP_AUTH_USER'], $_SERVER['PHP_AUTH_PW']) =
-                explode(':', base64_decode(substr($_SERVER['HTTP_AUTHORIZATION'], 6)));
-            }
             if (! \Auth::check()) {
-                if (isset($_SERVER['PHP_AUTH_USER']) && isset($_SERVER['PHP_AUTH_PW'])
-                        && ! empty($_SERVER['PHP_AUTH_USER']) && ! empty($_SERVER['PHP_AUTH_PW'])) {
-                    $credentials = ['username' => $_SERVER['PHP_AUTH_USER'], 'password' => $_SERVER['PHP_AUTH_PW']];
-
-                    if (\Auth::attempt($credentials, true)) {
-                        // Authentication passed...
-                        $user = \Auth::user();
-                        //\Session::put('current_user', $user);
-                        session(['current_user' => $user]);
-                    }
+                // Symfony parses the Basic header (and Apache's REDIRECT_ copy),
+                // ignoring other schemes and keeping colons in the password. It
+                // would also take a client's own Php-Auth-User/Php-Auth-Pw
+                // headers as the credentials, so those are dropped first.
+                $auth = (new ServerBag(Arr::except(
+                    request()->server->all(),
+                    ['HTTP_PHP_AUTH_USER', 'HTTP_PHP_AUTH_PW']
+                )))->getHeaders();
+                $basicUser = (string) ($auth['PHP_AUTH_USER'] ?? '');
+                $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
+                if ($basicUser !== '' && $basicPassword !== '') {
+                    $this->attemptBasicAuth($basicUser, $basicPassword);
                 } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
                     $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
                     if ($user) {
@@ -109,6 +110,41 @@ class AppServiceProvider extends ServiceProvider
 
         if (env('APP_URL') != 'http://localhost') {
             \URL::forceRootUrl(env('APP_URL'));
+        }
+    }
+
+    /**
+     * Log in with HTTP Basic credentials, within the LoginAttempts budget.
+     *
+     * The view composer runs for every rendered view, so without a limit any
+     * page would accept unlimited password guesses. The key is the resolved
+     * user, which also covers spellings MySQL treats as equal (trailing
+     * spaces). Anyone can use up a user's Basic attempts for a minute, and
+     * the login form's separate per-user counter just as easily.
+     */
+    private function attemptBasicAuth(string $username, string $password): void
+    {
+        // A page renders several views; try the credentials once per request
+        // so a single wrong guess is not counted once per view.
+        $request = request();
+        if ($request->attributes->get('heimdall.basic_auth_attempted')) {
+            return;
+        }
+        $request->attributes->set('heimdall.basic_auth_attempted', true);
+
+        $user = User::where('username', $username)->first();
+        if (! $user) {
+            return;
+        }
+
+        $throttleKey = 'basic-auth|'.$user->getKey();
+        if (! LoginAttempts::allow($throttleKey)) {
+            return;
+        }
+
+        if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
+            LoginAttempts::clear($throttleKey);
+            session(['current_user' => \Auth::user()]);
         }
     }
 

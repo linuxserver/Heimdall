@@ -30,4 +30,18 @@ class IsImageTest extends TestCase
 
         $this->assertFalse($actual);
     }
+
+    public function test_leaves_no_temporary_files_behind(): void
+    {
+        $png = file_get_contents(__DIR__ . '/fixtures/heimdall-icon-small.png');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><rect width="1" height="1"/></svg>';
+        $before = glob('/tmp/image-check-*');
+
+        $this->assertTrue(isImage($png, 'png'));
+        $this->assertTrue(isImage($svg, 'svg'));
+        $this->assertFalse(isImage('<?php ?>', 'png'));
+        $this->assertFalse(isImage('not xml', 'svg'));
+
+        $this->assertSame($before, glob('/tmp/image-check-*'));
+    }
 }
