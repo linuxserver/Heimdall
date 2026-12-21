@@ -18,7 +18,36 @@ class SearchController extends Controller
     {
         parent::__construct();
         // The item list exposes the user's apps, so it gets the dashboard gate
-        $this->middleware('allowed')->only('items');
+        $this->middleware('allowed')->only('items', 'pin');
+    }
+
+    /**
+     * Pin a search provider as the favourite, for every folder or for the
+     * given folder depending on the search_pin_scope setting.
+     */
+    public function pin(Request $request): JsonResponse
+    {
+        if (! adminControlsEnabled()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'provider' => 'required|string|max:255',
+            'tag' => 'nullable|integer|min:0',
+        ]);
+
+        if (Search::providerDetails($validated['provider']) === false) {
+            abort(422, 'Invalid provider');
+        }
+
+        $tag = (int) ($validated['tag'] ?? 0);
+        $pinned = Search::pin($validated['provider'], $tag);
+
+        return response()->json([
+            'pinned' => $pinned,
+            'scope' => Search::pinScope(),
+            'tag' => $tag,
+        ]);
     }
 
     /**

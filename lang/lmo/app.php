@@ -45,6 +45,14 @@ return [
     'settings.homepage_search' => 'Ricerca in l\'home page',
 
     'settings.search_provider' => 'Provider de default',
+    'settings.search_pin_scope' => 'El motor de cerca tacaa su el val per',
+    'settings.search_pin_scope.global' => 'Tucc i cartell',
+    'settings.search_pin_scope.folder' => 'Ogni cartella per cunt so',
+    'settings.search_provider_pins' => 'Motor de cerca tacaa su per cartella',
+    'search.pin' => 'Taca su come preferii',
+    'search.pin_provider' => 'Taca su :provider come preferii',
+    'search.pin_hint_global' => 'Taca su un preferii per tucc i cartell',
+    'search.pin_hint_folder' => 'Taca su un preferii per questa cartella',
 
     'settings.language' => 'Lengov',
 

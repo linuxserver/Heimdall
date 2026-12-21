@@ -237,8 +237,9 @@ $.when($.ready).then(() => {
     })
     .on("change", "select[name=provider]", function () {
       const items = $("#sortable").find(".item-container");
+      const $submit = $("#search-container button[type=submit]");
       if ($(this).val() === "tiles") {
-        $("#search-container button").hide();
+        $submit.hide();
         const search = $("#search-container input[name=q]").val();
         if (search.length > 0) {
           items.hide();
@@ -252,7 +253,7 @@ $.when($.ready).then(() => {
           items.show();
         }
       } else {
-        $("#search-container button").show();
+        $submit.show();
         items.show();
         hideAutocomplete();
       }
