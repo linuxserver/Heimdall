@@ -195,11 +195,16 @@ class Setting extends Model
                 } elseif ($this->key === 'default_tag') {
                     $options = ['' => 'app.options.none'] + self::defaultTagOptions();
                 }
+                // After a failed save, show what was submitted
+                $current = old('value', $this->value);
                 $value = '<select name="value" class="form-control">';
                 foreach ($options as $key => $opt) {
-                    $value .= '<option value="' . $key . '" ' . (($this->value == $key) ? 'selected' : '') . '>' . __($opt) . '</option>';
+                    $value .= '<option value="' . $key . '" ' . (($current == $key) ? 'selected' : '') . '>' . __($opt) . '</option>';
                 }
                 $value .= '</select>';
+                if ($this->key === 'search_provider') {
+                    $value .= self::searxngUrlField($current === 'searxng');
+                }
                 break;
             case 'textarea':
                 $value = '<textarea name="value" class="form-control" cols="44" rows="15">' . htmlspecialchars($this->value, ENT_QUOTES, 'UTF-8') . '</textarea>';
@@ -212,6 +217,18 @@ class Setting extends Model
         return $value;
     }
     
+    /**
+     * The SearXNG instance URL, asked for on the search provider page and
+     * shown only while SearXNG is the chosen provider.
+     */
+    private static function searxngUrlField(bool $visible): string
+    {
+        return view('partials.searxng-url-field', [
+            'visible' => $visible,
+            'url' => old('searxng_url', (string) self::fetch('searxng_url')),
+        ])->render();
+    }
+
     public function group(): BelongsTo
     {
         return $this->belongsTo(\App\SettingGroup::class, 'group_id');
@@ -302,6 +319,21 @@ class Setting extends Model
     public static function user()
     {
         return User::currentUser();
+    }
+
+    /**
+     * Save a per-user value for a setting, the way the settings page does.
+     */
+    public static function storeForCurrentUser(string $key, string $value): void
+    {
+        $setting = self::where('key', $key)->first();
+        $user = self::user();
+        if (! $setting || ! $user) {
+            return;
+        }
+
+        $user->settings()->detach($setting->id);
+        $user->settings()->save($setting, ['uservalue' => $value]);
     }
 
     /**

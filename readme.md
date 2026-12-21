@@ -70,6 +70,11 @@ Consider contributing to https://github.com/linuxserver/Heimdall/discussions/cat
 
 The item at the top of the list `Tiles` allows you to search for apps on your dashboard by name, this can be helpful when you have lots of icons.
 
+Click the pin next to a provider in the dropdown to make it your favourite. Under Settings > Miscellaneous, "Pinned search provider applies to" decides whether that favourite is shared by every folder or kept for each folder separately, so a Media tag could default to one provider and the Home dashboard to another. Clicking the pin of the current favourite in a folder removes it, and that folder goes back to the default provider.
+
+### SearXNG
+To search with your own [SearXNG](https://github.com/searxng/searxng) instance, choose SearXNG as the default search provider under Settings > Miscellaneous and enter the instance's URL, for example `https://searx.example.com`. Searches open `<your URL>/search?q=...`. Until a URL is set, SearXNG doesn't appear in the search dropdown.
+
 ## New background image not being set
 If you are using the docker image or a default php install you may find images over 2MB won't get set as the background image, you just need to change the `upload_max_filesize` in the php.ini.
 

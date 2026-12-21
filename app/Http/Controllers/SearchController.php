@@ -18,7 +18,36 @@ class SearchController extends Controller
     {
         parent::__construct();
         // The item list exposes the user's apps, so it gets the dashboard gate
-        $this->middleware('allowed')->only('items');
+        $this->middleware('allowed')->only('items', 'pin');
+    }
+
+    /**
+     * Pin a search provider as the favourite, for every folder or for the
+     * given folder depending on the search_pin_scope setting.
+     */
+    public function pin(Request $request): JsonResponse
+    {
+        if (! adminControlsEnabled()) {
+            abort(403);
+        }
+
+        $validated = $request->validate([
+            'provider' => 'required|string|max:255',
+            'tag' => 'nullable|integer|min:0',
+        ]);
+
+        if (Search::providerDetails($validated['provider']) === false) {
+            abort(422, 'Invalid provider');
+        }
+
+        $tag = (int) ($validated['tag'] ?? 0);
+        $pinned = Search::pin($validated['provider'], $tag);
+
+        return response()->json([
+            'pinned' => $pinned,
+            'scope' => Search::pinScope(),
+            'tag' => $tag,
+        ]);
     }
 
     /**
@@ -38,9 +67,14 @@ class SearchController extends Controller
             abort(404, 'Invalid provider');
         }
 
+        // A self-hosted provider (SearXNG) that has no address yet
+        if ($provider->type == 'standard' && empty($provider->url)) {
+            abort(404, 'This search provider has no URL set');
+        }
+
         // If the query is empty, redirect to the provider's base URL
         if (!$query || trim($query) === '') {
-            return redirect($provider->url);
+            return redirect($provider->home ?? $provider->url);
         }
 
         if ($provider->type == 'standard') {
@@ -78,7 +112,8 @@ class SearchController extends Controller
             $details = $provider && $provider !== 'tiles' && $provider !== 'none'
                 ? Search::providerDetails($provider)
                 : false;
-            if ($details) {
+            // SearXNG without an address can't take the search yet
+            if ($details && ($details->type !== 'standard' || ! empty($details->url))) {
                 $fallback = ['provider' => $provider, 'name' => $details->name, 'url' => url('search')];
             }
         }
