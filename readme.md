@@ -58,6 +58,9 @@ To update your instance, simply clone this repository or download the zip/tar fi
 ## Quick launcher
 Press `Cmd+K` (`Ctrl+K` on Windows and Linux) on any page to open a quick launcher that finds any of your apps, pinned or not. Use the arrow keys and `Enter` to open one, or `Esc` to close it. Apps you open most recently are listed first (this history is kept in your browser, so it isn't shared between devices). If a default search provider is set for the homepage search, the launcher offers a web search for anything it can't find. On touch devices a search button in the bottom left corner opens it.
 
+## Backup and restore
+On the Settings page, Export asks what to export: data only, as `HeimdallExport.json` (your apps, their tags, and whether and where they are pinned), or data and icons, as `HeimdallExport.zip` (the same data plus every icon your apps use). Import, next to it, accepts either file and shows what it found before anything is imported.
+
 ## Search Providers
 v2.3.0 added the ability for users to customise the search options.
 

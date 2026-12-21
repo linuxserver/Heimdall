@@ -136,19 +136,44 @@ function isImage(string $file, string $extension): bool
     }
 
     $tempFileName = @tempnam("/tmp", "image-check-");
-    $handle = fopen($tempFileName, "w");
 
-    fwrite($handle, $file);
-    fclose($handle);
+    try {
+        $handle = fopen($tempFileName, "w");
 
-    if ($extension === 'svg') {
-        $sanitizer = new Sanitizer();
-        $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
-        file_put_contents($tempFileName, $sanitizedSvg);
+        fwrite($handle, $file);
+        fclose($handle);
 
-        return 'image/svg+xml' === mime_content_type($tempFileName);
+        if ($extension === 'svg') {
+            $sanitizer = new Sanitizer();
+            $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
+            file_put_contents($tempFileName, $sanitizedSvg);
+
+            return 'image/svg+xml' === mime_content_type($tempFileName);
+        }
+
+        $size = @getimagesize($tempFileName);
+        return is_array($size) && str_starts_with($size['mime'], 'image');
+    } finally {
+        @unlink($tempFileName);
+    }
+}
+
+/**
+ * Whether the current visitor gets the admin controls (reordering, pinning,
+ * settings). Always true unless roles mode is on, where it takes the admin
+ * role from the proxy's header. A request without the header holds no roles,
+ * which fails closed.
+ */
+function adminControlsEnabled(): bool
+{
+    if (! config('app.auth_roles_enable')) {
+        return true;
     }
 
-    $size = @getimagesize($tempFileName);
-    return is_array($size) && str_starts_with($size['mime'], 'image');
+    $roles = $_SERVER[config('app.auth_roles_http_header')] ?? '';
+
+    return in_array(
+        config('app.auth_roles_admin'),
+        explode(config('app.auth_roles_delimiter'), $roles)
+    );
 }

@@ -2,6 +2,7 @@
 
 use App\Application;
 use App\Http\Controllers\Auth\LoginController;
+use App\Http\Controllers\BackupController;
 use App\Http\Controllers\HealthController;
 use App\Http\Controllers\HomeController;
 use App\Http\Controllers\ImportController;
@@ -108,5 +109,7 @@ Route::get('/home', [HomeController::class,'index'])->name('home');
 
 Route::resource('api/item', ItemRestController::class);
 Route::get('import', ImportController::class)->name('items.import');
+Route::post('import/backup', [BackupController::class, 'import'])->name('items.import.backup');
+Route::get('export/backup', [BackupController::class, 'export'])->name('items.export.backup');
 
 Route::get('/health', HealthController::class)->name('health');

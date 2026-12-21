@@ -58,6 +58,7 @@
             </table>
         </section>
     @endforeach
+    @include('partials.export-modal')
     @else
     <section class="module-container">
         <header>
