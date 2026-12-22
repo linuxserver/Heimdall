@@ -309,6 +309,34 @@ class RolesAdminRoutesTest extends TestCase
         $this->send('GET', 'settings')->assertStatus(200);
     }
 
+    public static function blankDelimiters(): array
+    {
+        return [
+            'empty' => [''],
+            'null' => [null],
+        ];
+    }
+
+    /**
+     * explode() refuses an empty delimiter, so a blank AUTH_ROLES_DELIMITER
+     * falls back to the default comma instead of failing every request.
+     */
+    #[DataProvider('blankDelimiters')]
+    public function test_a_blank_delimiter_setting_falls_back_to_a_comma(?string $delimiter): void
+    {
+        $plex = $this->addItemForRole('Plex', 'media');
+        $this->actingWithRoles('media,admin');
+        config(['app.auth_roles_delimiter' => $delimiter]);
+
+        $this->send('GET', 'settings')->assertStatus(200);
+
+        $this->actingWithRoles('media,guest');
+        config(['app.auth_roles_delimiter' => $delimiter]);
+
+        $this->send('GET', 'settings')->assertStatus(403);
+        $this->send('GET', 'search/items')->assertStatus(200)->assertJsonFragment(['title' => $plex->title]);
+    }
+
     public function test_appload_does_not_hand_a_non_admin_role_an_items_config(): void
     {
         $this->addEnhancedApp();

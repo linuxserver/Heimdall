@@ -161,16 +161,17 @@ function isImage(string $file, string $extension): bool
 
 /**
  * The roles the proxy forwarded with the request in the AUTH_ROLES_HEADER
- * header, split on AUTH_ROLES_DELIMITER. Entries are trimmed so "media, admin"
- * holds "admin", and blank ones are dropped: a request without the header
- * holds no roles, never the empty-string role.
+ * header, split on AUTH_ROLES_DELIMITER (a comma when that is blank). Entries
+ * are trimmed so "media, admin" holds "admin", and blank ones are dropped: a
+ * request without the header holds no roles, never the empty-string role.
  *
  * @return list<string>
  */
 function requestRoles(Request $request): array
 {
+    $delimiter = (string) config('app.auth_roles_delimiter');
     $header = (string) $request->header(config('app.auth_roles_header'), '');
-    $roles = array_map('trim', explode(config('app.auth_roles_delimiter'), $header));
+    $roles = array_map('trim', explode($delimiter === '' ? ',' : $delimiter, $header));
 
     return array_values(array_filter($roles, fn (string $role) => $role !== ''));
 }
