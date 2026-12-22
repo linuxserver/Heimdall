@@ -15,8 +15,7 @@ class UserController extends Controller
     public function __construct()
     {
         parent::__construct();
-        $this->middleware('allowed')->except(['selectUser']);
-        $this->middleware('admin')->except(['selectUser']);
+        $this->middleware(['allowed', 'admin'])->except(['selectUser']);
     }
 
     /**

@@ -17,8 +17,7 @@ class BackupController extends Controller
     public function __construct()
     {
         parent::__construct();
-        $this->middleware('allowed');
-        $this->middleware('admin');
+        $this->middleware(['allowed', 'admin']);
     }
 
     /**
