@@ -53,6 +53,7 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
+ * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
  * @method static Builder|Item whereRole($value)
@@ -148,6 +149,20 @@ class Item extends Model
         }
 
         return $query->whereIn('role', requestRoles($request));
+    }
+
+    /**
+     * Scope a query of tags to those holding a pinned item the roles
+     * forwarded with the request give access to, so a visitor is not shown
+     * tags that would be empty for them. Does nothing unless roles mode is on.
+     */
+    public function scopeWithTilesFor(Builder $query, Request $request): Builder
+    {
+        if (! config('app.auth_roles_enable')) {
+            return $query;
+        }
+
+        return $query->whereHas('children', fn (Builder $query) => $query->forRoles($request)->pinned());
     }
 
     public static function checkConfig($config)

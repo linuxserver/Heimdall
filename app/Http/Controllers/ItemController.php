@@ -54,9 +54,7 @@ class ItemController extends Controller
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
             $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
-            $data['taglist'] = Item::taglist()
-                ->when($roles_enabled, fn ($query) => $query->whereHas('children', $visible))
-                ->orderBy('order', 'asc')->get();
+            $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
             $data['apps'] = Item::whereHas('parents', function ($query) {
                 $query->where('id', 0);

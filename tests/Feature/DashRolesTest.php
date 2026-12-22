@@ -278,6 +278,40 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Monitoring');
     }
 
+    public function test_tag_page_tag_list_leaves_out_tags_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $office = $this->addTag('Office');
+        $this->addItemForRole('Internal Wiki', 'staff', $office->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+
+        $this->enableRolesMode();
+        $response = $this->get('tag/office', $this->rolesHeaders('staff'));
+
+        $response->assertStatus(200);
+        $response->assertSee('data-tag="tag-office"', false);
+        $response->assertDontSee('data-tag="tag-infrastructure"', false);
+        $response->assertDontSee('Infrastructure');
+    }
+
+    public function test_with_roles_disabled_the_tag_page_lists_every_tag(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $office = $this->addTag('Office');
+        $this->addItemForRole('Internal Wiki', 'staff', $office->id);
+        $this->addTag('Empty Tag');
+
+        $response = $this->get('tag/office');
+
+        $response->assertStatus(200);
+        $response->assertSee('data-tag="tag-office"', false);
+        $response->assertSee('Empty Tag');
+    }
+
     public function test_a_visitor_without_roles_does_not_get_items_with_a_blank_role(): void
     {
         $this->seed();
