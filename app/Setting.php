@@ -164,13 +164,13 @@ class Setting extends Model
                 }
                 $value .= '<input type="file" name="value" class="form-control" />';
                 if (isset($this->value) && !empty($this->value)) {
-                    $value .= '<a class="settinglink" href="' .
-                        route('settings.clear', $this->id) .
-                        '" title="' .
+                    // Submits the clear form settings/edit.blade.php puts
+                    // after the edit form, as forms cannot nest.
+                    $value .= '<button type="submit" form="setting-clear" class="link settinglink" title="' .
                         __('app.settings.remove') .
                         '">' .
                         __('app.settings.reset') .
-                        '</a>';
+                        '</button>';
                 }
     
                 break;

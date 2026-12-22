@@ -3,20 +3,20 @@
 namespace Tests\Feature;
 
 use App\Item;
-use Illuminate\Foundation\Http\Middleware\PreventRequestForgery;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\ChecksCsrfTokens;
 use Tests\TestCase;
 
 /**
  * The AJAX routes the item form, the importer and the dashboard post to
  * (order, appload, test_config) need a CSRF token like every other POST.
  *
- * Laravel's request-forgery middleware lets everything through while unit
- * tests run, so these tests swap in a copy that does check.
+ * ChecksCsrfTokens turns the check on, which Laravel skips in tests.
  */
 class CsrfAjaxRoutesTest extends TestCase
 {
+    use ChecksCsrfTokens;
     use RefreshDatabase;
 
     private const TOKEN = 'csrf-ajax-routes-test-token';
@@ -27,13 +27,7 @@ class CsrfAjaxRoutesTest extends TestCase
 
         $this->seed();
 
-        $this->app->bind(PreventRequestForgery::class, fn ($app) => new class($app, $app['encrypter']) extends PreventRequestForgery
-        {
-            protected function runningUnitTests()
-            {
-                return false;
-            }
-        });
+        $this->checkCsrfTokens();
     }
 
     /**

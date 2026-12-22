@@ -73,7 +73,7 @@ Route::middleware('allowed')->group(function () {
 
     // Everything that reads or changes items, tags, users or settings.
     Route::middleware('admin')->group(function () {
-        Route::get('check_app_list', [ItemController::class,'checkAppList'])->name('applist');
+        Route::post('check_app_list', [ItemController::class,'checkAppList'])->name('applist');
 
         /**
          * Tag Routes
@@ -81,8 +81,8 @@ Route::middleware('allowed')->group(function () {
         Route::resource('tags', TagController::class)->except('show');
 
         Route::name('tags.')->prefix('tag')->group(function () {
-            Route::get('/add/{tag}/{item}', [TagController::class, 'add'])->name('add');
-            Route::get('/restore/{id}', [TagController::class, 'restore'])->name('restore');
+            Route::post('/add/{tag}/{item}', [TagController::class, 'add'])->name('add');
+            Route::post('/restore/{id}', [TagController::class, 'restore'])->name('restore');
         });
 
         /**
@@ -95,10 +95,10 @@ Route::middleware('allowed')->group(function () {
         Route::resource('items', ItemController::class);
 
         Route::name('items.')->prefix('items')->group(function () {
-            Route::get('/pin/{id}', [ItemController::class, 'pin'])->name('pin');
-            Route::get('/restore/{id}', [ItemController::class, 'restore'])->name('restore');
-            Route::get('/unpin/{id}', [ItemController::class, 'unpin'])->name('unpin');
-            Route::get('/pintoggle/{id}/{ajax?}/{tag?}', [ItemController::class, 'pinToggle'])->name('pintoggle');
+            Route::post('/pin/{id}', [ItemController::class, 'pin'])->name('pin');
+            Route::post('/restore/{id}', [ItemController::class, 'restore'])->name('restore');
+            Route::post('/unpin/{id}', [ItemController::class, 'unpin'])->name('unpin');
+            Route::post('/pintoggle/{id}/{ajax?}/{tag?}', [ItemController::class, 'pinToggle'])->name('pintoggle');
         });
 
         Route::post('order', [ItemController::class,'setOrder'])->name('items.order');
@@ -118,7 +118,7 @@ Route::middleware('allowed')->group(function () {
         Route::name('settings.')->prefix('settings')->group(function () {
             Route::get('/', [SettingsController::class,'index'])->name('index');
             Route::get('edit/{id}', [SettingsController::class,'edit'])->name('edit');
-            Route::get('clear/{id}', [SettingsController::class,'clear'])->name('clear');
+            Route::post('clear/{id}', [SettingsController::class,'clear'])->name('clear');
             Route::patch('edit/{id}', [SettingsController::class,'update']);
         });
 

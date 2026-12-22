@@ -334,7 +334,7 @@ class DashRolesTest extends TestCase
 
         // Pinning is an admin action, so the visitor holds the admin role.
         $this->enableRolesMode();
-        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', $this->rolesHeaders('admin,media'));
+        $response = $this->post('items/pintoggle/' . $pinned->id . '/true/0', [], $this->rolesHeaders('admin,media'));
 
         $response->assertStatus(200);
         $response->assertSee('Sonarr');

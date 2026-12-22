@@ -956,12 +956,15 @@ div.create {
 	  background: transparent;
   }
 
-  a.settinglink {
+  .settinglink {
 	  color: $app-text;
 	  font-size: 13px;
 	  margin: 15px 5px;
 	  display: inline-block;
 	  font-weight: 700;
+	  padding: 0;
+	  font-family: inherit;
+	  cursor: pointer;
   }
   .setting-view-image {
 	  margin-bottom: 20px;

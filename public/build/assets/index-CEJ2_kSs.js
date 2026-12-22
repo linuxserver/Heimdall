@@ -4650,9 +4650,7 @@ $.when($.ready).then(() => {
 	$("#pinlist").on("click", "a", function(e) {
 		e.preventDefault();
 		const current = $(this);
-		const id = current.data("id");
-		const tag = current.data("tag");
-		$.get(`${base}items/pintoggle/${id}/true/${tag}`, (data) => {
+		$.post(current.data("url"), (data) => {
 			const inner = $(data).filter("#sortable").html();
 			$("#sortable").html(inner);
 			current.toggleClass("active");

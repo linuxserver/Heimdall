@@ -12,11 +12,12 @@
 
                 </div>
                 <div class="module-actions">
-                    <a href="{{ route('applist', []) }}" class="button"><i class="fa fa-cloud-download"></i><span>{{ __('app.buttons.downloadapps') }}</span></a>
+                    <button type="submit" form="download-apps" class="button"><i class="fa fa-cloud-download"></i><span>{{ __('app.buttons.downloadapps') }}</span></button>
                     <a href="{{ route('items.create', []) }}" title="" class="button"><i class="fa fa-plus"></i><span>{{ __('app.buttons.add') }}</span></a>
                     <a href="{{ route('dash', []) }}" class="button"><i class="fa fa-ban"></i><span>{{ __('app.buttons.cancel') }}</span></a>
                 </div>
             </header>
+            {{ html()->form('POST', route('applist'))->id('download-apps')->open() }}{{ html()->form()->close() }}
 
             <table class="table table-hover">
                 <thead>

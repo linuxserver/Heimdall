@@ -54,7 +54,7 @@ $.when($.ready).then(() => {
             var tag = $( this ).data('id');
             var item = $( ui.draggable ).data('id');
 
-            $.get('tag/add/'+tag+'/'+item, function(data) {
+            $.post('tag/add/'+tag+'/'+item, function(data) {
                 if(data == 1) {
                     $( ui.draggable ).remove();
                 } else {
@@ -386,9 +386,7 @@ $.when($.ready).then(() => {
   $("#pinlist").on("click", "a", function (e) {
     e.preventDefault();
     const current = $(this);
-    const id = current.data("id");
-    const tag = current.data("tag");
-    $.get(`${base}items/pintoggle/${id}/true/${tag}`, (data) => {
+    $.post(current.data("url"), (data) => {
       const inner = $(data).filter("#sortable").html();
       $("#sortable").html(inner);
       current.toggleClass("active");

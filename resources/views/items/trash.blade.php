@@ -26,7 +26,11 @@
                             <tr>
                                 <td>{{ $app->title }}</td>
                                 <td>{{ __('app.url') }}</td>
-                                <td class="text-center"><a href="{!! route('items.restore', [$app->id]) !!}" title="{{ __('app.restore') }} {!! $app->title !!}"><i class="fas fa-undo"></i></a></td>
+                                <td class="text-center">
+                                        {{ html()->form('POST', route('items.restore', $app->id))->style('display:inline')->open() }}
+                                        <button type="submit" title="{{ __('app.restore') }} {{ $app->title }}"><i class="fas fa-undo"></i></button>
+                                        {{ html()->form()->close() }}
+                                </td>
                                 <td class="text-center">
                                         {{ html()->form('DELETE', route('items.destroy', $app->id))->style('display:inline')->open() }}
                                         <input type="hidden" name="force" value="1" />
