@@ -101,6 +101,7 @@ const fetchAppDetails = (appId) => {
     method: "POST",
     headers: {
       "Content-Type": "application/json",
+      "X-CSRF-TOKEN": getCSRFToken(),
     },
     body: JSON.stringify({ app: appId }),
   }).then((response) => {

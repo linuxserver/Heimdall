@@ -1,4 +1,17 @@
 /* eslint-disable func-names */
+// Send the CSRF token with every same-origin jQuery request, including the
+// $.post calls in the inline Blade scripts. This runs as a module script,
+// before any $(document).ready handler. Cross-origin requests (custom
+// JavaScript may make some) never get the token.
+const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+if (csrfMeta) {
+  $.ajaxPrefilter((options, originalOptions, jqXHR) => {
+    if (!options.crossDomain) {
+      jqXHR.setRequestHeader("X-CSRF-TOKEN", csrfMeta.content);
+    }
+  });
+}
+
 $.when($.ready).then(() => {
   const base = (document.querySelector("base") || {}).href;
 

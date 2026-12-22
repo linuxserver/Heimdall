@@ -18,14 +18,6 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo(fn () => route('login'));
 
-        $middleware->validateCsrfTokens(except: [
-            //
-            'order',
-            'appload',
-            'test_config',
-            //'get_stats'
-        ]);
-
         $middleware->append(\Illuminate\Foundation\Http\Middleware\CheckForMaintenanceMode::class);
 
         $middleware->throttleApi('60,1');

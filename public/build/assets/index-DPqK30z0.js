@@ -4417,6 +4417,10 @@ function _objectSpread2(e) {
 	return e;
 }
 // resources/assets/js/app.js
+var csrfMeta = document.querySelector("meta[name=\"csrf-token\"]");
+if (csrfMeta) $.ajaxPrefilter((options, originalOptions, jqXHR) => {
+	if (!options.crossDomain) jqXHR.setRequestHeader("X-CSRF-TOKEN", csrfMeta.content);
+});
 $.when($.ready).then(() => {
 	const base = (document.querySelector("base") || {}).href;
 	const itemID = $("form[data-item-id]").data("item-id");
@@ -5089,7 +5093,10 @@ var fetchAppDetails = (appId) => {
 	if (appId === null || appId === "null") return Promise.resolve({});
 	return fetch(APP_LOAD_URL, {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers: {
+			"Content-Type": "application/json",
+			"X-CSRF-TOKEN": getCSRFToken()
+		},
 		body: JSON.stringify({ app: appId })
 	}).then((response) => {
 		if (!response.ok) return Promise.reject(/* @__PURE__ */ new Error(`Failed to find app id: ${appId}`));
