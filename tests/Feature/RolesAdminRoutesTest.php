@@ -256,6 +256,32 @@ class RolesAdminRoutesTest extends TestCase
         $this->send($method, $uri, $data)->assertStatus(403);
     }
 
+    public static function blankAdminRoles(): array
+    {
+        return [
+            'empty' => [''],
+            'null' => [null],
+        ];
+    }
+
+    /**
+     * A blank AUTH_ROLES_ADMIN names no role, so nobody holds it: not a
+     * request without the header, and not one whose header has an empty entry.
+     */
+    #[DataProvider('blankAdminRoles')]
+    public function test_a_blank_admin_role_setting_lets_nobody_in(?string $admin): void
+    {
+        $this->actingWithRoles(null);
+        config(['app.auth_roles_admin' => $admin]);
+
+        $this->send('GET', 'settings')->assertStatus(403);
+
+        $this->actingWithRoles('media,');
+        config(['app.auth_roles_admin' => $admin]);
+
+        $this->send('GET', 'settings')->assertStatus(403);
+    }
+
     public function test_appload_does_not_hand_a_non_admin_role_an_items_config(): void
     {
         $this->addEnhancedApp();

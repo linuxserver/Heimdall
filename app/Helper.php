@@ -162,7 +162,8 @@ function isImage(string $file, string $extension): bool
  * Whether the current visitor gets the admin controls (reordering, pinning,
  * settings). Always true unless roles mode is on, where it takes the admin
  * role from the proxy's header. A request without the header holds no roles,
- * which fails closed.
+ * which fails closed, and so does an unset or blank AUTH_ROLES_ADMIN: the
+ * empty string explode() yields for a missing header must never match it.
  */
 function adminControlsEnabled(): bool
 {
@@ -170,10 +171,12 @@ function adminControlsEnabled(): bool
         return true;
     }
 
-    $roles = $_SERVER[config('app.auth_roles_http_header')] ?? '';
+    $admin = (string) config('app.auth_roles_admin');
+    if ($admin === '') {
+        return false;
+    }
 
-    return in_array(
-        config('app.auth_roles_admin'),
-        explode(config('app.auth_roles_delimiter'), $roles)
-    );
+    $roles = (string) ($_SERVER[config('app.auth_roles_http_header')] ?? '');
+
+    return in_array($admin, explode(config('app.auth_roles_delimiter'), $roles), true);
 }
