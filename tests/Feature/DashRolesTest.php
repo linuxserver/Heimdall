@@ -352,6 +352,23 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Infrastructure');
     }
 
+    public function test_tag_page_breadcrumbs_only_name_a_tag_with_tiles_for_the_visitor(): void
+    {
+        $this->seed();
+        Setting::where('key', 'breadcrumbs')->update(['value' => '1']);
+
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+        $crumb = '<span>Infrastructure</span>';
+
+        $this->enableRolesMode();
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertSee($crumb, false);
+        $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertSee($crumb, false);
+        $this->get('tag/infrastructure', $this->rolesHeaders('staff'))
+            ->assertStatus(200)
+            ->assertDontSee('Infrastructure');
+    }
+
     public function test_with_roles_disabled_the_tag_page_lists_every_tag(): void
     {
         $this->seed();
