@@ -12,12 +12,13 @@ if (csrfMeta) {
   });
 }
 
-// A dashboard left open past the session lifetime, or across a login in
-// another tab, holds a stale token, which a plain HTTP install refuses with
-// 419. Reload for a fresh one rather than leave a reorder or a pin looking
-// saved when it was not.
-const reloadOnExpiredToken = (jqXHR) => {
-  if (jqXHR.status === 419) {
+// A dashboard left open past the session lifetime, or across a login or
+// logout in another tab, gets its next change refused: 419 for the stale token
+// on plain HTTP, 401 over HTTPS (where the token is not needed) once the user
+// has to log in again, 403 once the visitor has lost the admin role. Reload
+// rather than leave a reorder or a pin looking saved when it was not.
+const reloadWhenRefused = (jqXHR) => {
+  if ([401, 403, 419].includes(jqXHR.status)) {
     window.location.reload();
   }
 };
@@ -90,7 +91,7 @@ $.when($.ready).then(() => {
         onEnd(evt) {
           // eslint-disable-next-line no-undef
           const order = Sortable.get(evt.to).toArray();
-          $.post(`${base}order`, { order }).fail(reloadOnExpiredToken);
+          $.post(`${base}order`, { order }).fail(reloadWhenRefused);
         },
       });
       // prevent Firefox drag behavior
@@ -401,7 +402,7 @@ $.when($.ready).then(() => {
       const inner = $(data).filter("#sortable").html();
       $("#sortable").html(inner);
       current.toggleClass("active");
-    }).fail(reloadOnExpiredToken);
+    }).fail(reloadWhenRefused);
   });
   $("#itemform").on("submit", () => {
     const passwordField = $('input[name="config[password]"]').first();
