@@ -52,6 +52,7 @@ return array (
   'buttons.downloadapps' => 'Update Apps List',
   'dash.pin_item' => 'Pin item to dashboard',
   'dash.no_apps' => 'There are currently no pinned applications, :link1 or :link2',
+  'dash.no_apps_visitor' => 'There are currently no pinned applications.',
   'dash.link1' => 'Add an application here',
   'dash.link2' => 'Pin an item to the dash',
   'dash.pinned_items' => 'Pinned Items',

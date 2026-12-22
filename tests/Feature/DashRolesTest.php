@@ -312,6 +312,31 @@ class DashRolesTest extends TestCase
         $response->assertSee('Empty Tag');
     }
 
+    public function test_the_empty_dash_does_not_link_a_non_admin_role_to_admin_pages(): void
+    {
+        $this->seed();
+
+        $this->addItemForRole('Unifi Controller', 'admin');
+
+        $response = $this->getDashAs('media');
+
+        $response->assertStatus(200);
+        $response->assertSee(__('app.dash.no_apps_visitor'));
+        $response->assertDontSee(route('items.create'), false);
+        $response->assertDontSee('id="pin-item"', false);
+    }
+
+    public function test_the_empty_dash_still_offers_the_admin_role_its_links(): void
+    {
+        $this->seed();
+
+        $response = $this->getDashAs('admin');
+
+        $response->assertStatus(200);
+        $response->assertSee(route('items.create'), false);
+        $response->assertSee('id="pin-item"', false);
+    }
+
     public function test_a_visitor_without_roles_does_not_get_items_with_a_blank_role(): void
     {
         $this->seed();
