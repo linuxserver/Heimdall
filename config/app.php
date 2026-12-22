@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Facade;
 
 return [
 
-    'version' => '2.8.7',
+    'version' => '2.8.8',
 
     'appsource' => env('APP_SOURCE', 'https://appslist.heimdall.site/'),
 
