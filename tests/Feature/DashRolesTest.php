@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Item;
+use App\ItemTag;
 use App\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\Feature\Concerns\InteractsWithRoles;
@@ -277,6 +278,35 @@ class DashRolesTest extends TestCase
         $response->assertSee('Office');
         $response->assertSee('Staff Rota');
         $response->assertDontSee('Infrastructure');
+    }
+
+    /**
+     * The seeder files every parentless row under the home tag when it first
+     * creates it, so an old install can have tags there. The tag's own role
+     * must not bring an empty folder back.
+     */
+    public function test_folders_mode_leaves_out_an_empty_folder_filed_under_the_home_tag(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $legacy = $this->addTag('Infrastructure', ['role' => 'staff']);
+        ItemTag::factory()->create(['item_id' => $legacy->id, 'tag_id' => 0]);
+        $this->addItemForRole('Monitoring', 'operations', $legacy->id);
+        $pinned = $this->addItemForRole('Staff Rota', 'staff');
+        $this->addItemForRole('Internal Wiki', 'staff');
+
+        $this->getDashAs('staff')
+            ->assertStatus(200)
+            ->assertSee('Internal Wiki')
+            ->assertDontSee('Infrastructure');
+        $this->post('items/pintoggle/'.$pinned->id.'/true/0', [], $this->rolesHeaders('staff,admin'))
+            ->assertStatus(200)
+            ->assertSee('Internal Wiki')
+            ->assertDontSee('Infrastructure');
+        // Tiles for the visitor bring it back, once.
+        $response = $this->getDashAs('staff,operations');
+        $this->assertSame(1, substr_count($response->getContent(), 'data-name="Infrastructure"'));
     }
 
     public function test_with_roles_disabled_folders_mode_shows_every_folder(): void

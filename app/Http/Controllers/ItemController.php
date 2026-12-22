@@ -45,7 +45,9 @@ class ItemController extends Controller
             $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
             $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
-            $data['apps'] = Item::whereHas('parents', function ($query) {
+            // Type 0 only: old installs can have tags filed under the home tag,
+            // and those are for the second half to decide on.
+            $data['apps'] = Item::where('type', 0)->whereHas('parents', function ($query) {
                 $query->where('id', 0);
             })->forRoles($request)->orWhere(function ($query) use ($request) {
                 $query->where('type', 1)->withTilesFor($request);
@@ -139,7 +141,8 @@ class ItemController extends Controller
                 $data['apps'] = $data['apps']->merge($tags);
             }
 
-            $apps = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
+            $apps = $item->children()->where('type', 0)->forRoles($request)
+                ->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
 
