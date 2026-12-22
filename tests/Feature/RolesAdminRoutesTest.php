@@ -364,6 +364,21 @@ class RolesAdminRoutesTest extends TestCase
         $this->send('GET', 'search/items')->assertStatus(200)->assertJsonFragment(['title' => $plex->title]);
     }
 
+    /**
+     * A blank AUTH_ROLES_HEADER names no header, so nobody holds a role. A
+     * null name must not read every header instead.
+     */
+    #[DataProvider('blankValues')]
+    public function test_a_blank_roles_header_setting_grants_no_roles(?string $header): void
+    {
+        $this->addItemForRole('Plex', 'media');
+        $this->actingWithRoles('media,admin');
+        config(['app.auth_roles_header' => $header]);
+
+        $this->send('GET', 'settings')->assertStatus(403);
+        $this->send('GET', '/')->assertStatus(200)->assertDontSee('Plex');
+    }
+
     public function test_appload_does_not_hand_a_non_admin_role_an_items_config(): void
     {
         $this->addEnhancedApp();

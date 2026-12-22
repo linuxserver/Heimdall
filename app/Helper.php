@@ -170,7 +170,8 @@ function isImage(string $file, string $extension): bool
 function requestRoles(Request $request): array
 {
     $delimiter = (string) config('app.auth_roles_delimiter');
-    $header = (string) $request->header(config('app.auth_roles_header'), '');
+    // A null name would make header() return every header as an array.
+    $header = (string) $request->header((string) config('app.auth_roles_header'), '');
     $roles = array_map('trim', explode($delimiter === '' ? ',' : $delimiter, $header));
 
     return array_values(array_filter($roles, fn (string $role) => $role !== ''));
