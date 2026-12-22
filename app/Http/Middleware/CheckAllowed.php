@@ -8,7 +8,6 @@ use Closure;
 use Illuminate\Auth\AuthenticationException;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Route;
 use Session;
 
 class CheckAllowed
@@ -20,19 +19,17 @@ class CheckAllowed
      */
     public function handle(Request $request, Closure $next): Response
     {
-        // Unnamed routes (the item form's config views) have no name to match.
-        $route = (string) Route::currentRouteName();
         $current_user = User::currentUser();
 
         // Non admin users can't access users management
-        if (str_is('users*', $route)) {
+        if ($request->routeIs('users*')) {
             if ($current_user->getId() !== 1) {
                 return redirect()->route('dash');
             }
         }
 
         // Public access to frontpage
-        if ($route === 'dash' || $route === 'tags.show') {
+        if ($request->routeIs('dash', 'tags.show')) {
             if ((bool)$current_user->public_front === true) {
                 return $next($request);
             }
