@@ -5,9 +5,12 @@ namespace Tests\Feature;
 use App\Application;
 use App\Item;
 use App\ItemTag;
+use App\Jobs\ProcessApps;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
@@ -66,6 +69,7 @@ class RolesAdminRoutesTest extends TestCase
 
         // Nothing here should reach the network or the apps list job.
         Bus::fake();
+        Http::fake();
 
         $this->tag = Item::factory()->create([
             'title' => 'Infrastructure',
@@ -144,6 +148,20 @@ class RolesAdminRoutesTest extends TestCase
         ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => 0]);
 
         return $item;
+    }
+
+    /**
+     * Every row a denied request could have changed, read past the model
+     * scopes so soft deletes and other users' rows count too.
+     */
+    private function storedState(): array
+    {
+        $state = [];
+        foreach (['items', 'item_tag', 'users', 'settings', 'setting_user', 'applications'] as $table) {
+            $state[$table] = DB::table($table)->get()->toArray();
+        }
+
+        return $state;
     }
 
     /**
@@ -245,16 +263,24 @@ class RolesAdminRoutesTest extends TestCase
     public function test_a_non_admin_role_gets_403_from_admin_routes(string $method, string $uri, array $data): void
     {
         $this->actingWithRoles('media');
+        $before = $this->storedState();
 
         $this->send($method, $uri, $data)->assertStatus(403);
+
+        $this->assertEquals($before, $this->storedState());
+        Bus::assertNotDispatched(ProcessApps::class);
     }
 
     #[DataProvider('adminRoutes')]
     public function test_a_request_without_the_roles_header_gets_403_from_admin_routes(string $method, string $uri, array $data): void
     {
         $this->actingWithRoles(null);
+        $before = $this->storedState();
 
         $this->send($method, $uri, $data)->assertStatus(403);
+
+        $this->assertEquals($before, $this->storedState());
+        Bus::assertNotDispatched(ProcessApps::class);
     }
 
     public static function blankAdminRoles(): array
@@ -435,6 +461,18 @@ class RolesAdminRoutesTest extends TestCase
     {
         $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
         $this->actingWithRoles(null);
+
+        $response = $this->send('GET', 'get_stats/{item}');
+
+        $response->assertExactJson(['status' => 'inactive', 'html' => '']);
+        $this->assertSame(0, RolesAdminRoutesStatApp::$calls);
+    }
+
+    public function test_get_stats_treats_an_item_without_a_role_as_missing(): void
+    {
+        // Roles mode leaves such an item off every dashboard, the admin's too.
+        $this->item->update(['class' => RolesAdminRoutesStatApp::class, 'role' => null]);
+        $this->actingWithRoles('admin,media');
 
         $response = $this->send('GET', 'get_stats/{item}');
 
