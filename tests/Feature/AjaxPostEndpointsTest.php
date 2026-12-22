@@ -8,7 +8,7 @@ use Tests\TestCase;
 
 /**
  * End-to-end coverage for the AJAX POST endpoints that the dashboard relies
- * on (the routes excluded from CSRF verification: order / appload).
+ * on (order / appload).
  *
  * CSRF itself is disabled while running unit tests, so these tests deliberately
  * do NOT assert "an un-tokened POST succeeds" (that would be meaningless).

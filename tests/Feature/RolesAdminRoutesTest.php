@@ -149,8 +149,6 @@ class RolesAdminRoutesTest extends TestCase
         $app->icon = 'roles-admin-routes-test.png';
         $app->enhanced = true;
         $app->save();
-
-        File::ensureDirectoryExists(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
     }
 
     /**
@@ -282,7 +280,7 @@ class RolesAdminRoutesTest extends TestCase
         $this->assertEquals($before, $this->storedState());
     }
 
-    public static function blankAdminRoles(): array
+    public static function blankValues(): array
     {
         return [
             'empty' => [''],
@@ -294,7 +292,7 @@ class RolesAdminRoutesTest extends TestCase
      * A blank AUTH_ROLES_ADMIN names no role, so nobody holds it: not a
      * request without the header, and not one whose header has an empty entry.
      */
-    #[DataProvider('blankAdminRoles')]
+    #[DataProvider('blankValues')]
     public function test_a_blank_admin_role_setting_lets_nobody_in(?string $admin): void
     {
         $this->actingWithRoles(null);
@@ -346,19 +344,11 @@ class RolesAdminRoutesTest extends TestCase
         $this->send('GET', 'settings')->assertStatus(200);
     }
 
-    public static function blankDelimiters(): array
-    {
-        return [
-            'empty' => [''],
-            'null' => [null],
-        ];
-    }
-
     /**
      * explode() refuses an empty delimiter, so a blank AUTH_ROLES_DELIMITER
      * falls back to the default comma instead of failing every request.
      */
-    #[DataProvider('blankDelimiters')]
+    #[DataProvider('blankValues')]
     public function test_a_blank_delimiter_setting_falls_back_to_a_comma(?string $delimiter): void
     {
         $plex = $this->addItemForRole('Plex', 'media');

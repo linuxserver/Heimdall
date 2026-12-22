@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use Illuminate\Routing\Route as RoutingRoute;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Str;
 use Tests\TestCase;
 
 /**
@@ -82,13 +83,7 @@ class RouteGateTest extends TestCase
 
     private function isVendorRoute(RoutingRoute $route): bool
     {
-        foreach (self::VENDOR_ROUTE_PREFIXES as $prefix) {
-            if (str_starts_with($route->uri(), $prefix)) {
-                return true;
-            }
-        }
-
-        return false;
+        return Str::startsWith($route->uri(), self::VENDOR_ROUTE_PREFIXES);
     }
 
     private function gatesOf(RoutingRoute $route): array
@@ -103,8 +98,9 @@ class RouteGateTest extends TestCase
         $ungated = [];
         foreach ($this->appRoutes() as $key => $route) {
             $expected = self::PUBLIC_ROUTES[$key] ?? self::GATES;
-            if ($this->gatesOf($route) !== $expected) {
-                $ungated[] = $key.' has ['.implode(', ', $this->gatesOf($route)).'], expected ['.implode(', ', $expected).']';
+            $gates = $this->gatesOf($route);
+            if ($gates !== $expected) {
+                $ungated[] = $key.' has ['.implode(', ', $gates).'], expected ['.implode(', ', $expected).']';
             }
         }
 
