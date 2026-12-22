@@ -171,7 +171,7 @@
             })
 
             function appload(appvalue) {
-                const itemId = $('input[name="item_id"]').val();
+                const itemId = $('input[name="app_id"]').val();
                 if(appvalue == 'null') {
                     $('#sapconfig').html('').hide();
                     $('#tile-preview .app-icon').attr('src', '/img/heimdall-icon-small.png');
@@ -196,7 +196,7 @@
                             $.get(base+'view/'+data.custom, function(getdata) {
                                 $('#sapconfig').html(getdata).show();
                                 // Populate fields in the loaded form with description data
-                                if (data.description) {
+                                if (data.appvalue) {
                                     const description = JSON.parse(data.appvalue);
                                     Object.keys(description).forEach(function(key) {
                                         const value = description[key];

@@ -119,6 +119,24 @@ class AjaxPostEndpointsTest extends TestCase
         $response->assertExactJson(['error' => 'Application not found.']);
     }
 
+    /**
+     * The edit form's script sends the item's id with appload. Without it
+     * the form is filled from the first item of that app instead.
+     */
+    public function test_the_edit_form_sends_its_own_item_id_with_appload(): void
+    {
+        $this->seed();
+        $item = Item::factory()->create();
+
+        $html = $this->get(route('items.edit', $item->id))->assertStatus(200)->getContent();
+
+        $this->assertSame(1, preg_match('/const itemId = \$\(\'input\[name="(\w+)"\]\'\)/', $html, $field));
+        $input = (new \DOMXPath(tap(new \DOMDocument, fn ($dom) => @$dom->loadHTML($html))))
+            ->query('//form[@id="itemform"]//input[@name="' . $field[1] . '"]');
+        $this->assertCount(1, $input);
+        $this->assertSame((string) $item->id, $input->item(0)->getAttribute('value'));
+    }
+
     public static function storedConfigs(): array
     {
         return [
