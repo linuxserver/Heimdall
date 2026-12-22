@@ -504,7 +504,7 @@ class ItemController extends Controller
             $item = Item::find($data['id']);
             if ($item) {
                 $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password;
+                $data['password'] = $itemConfig->password ?? null;
             }
         }
 
