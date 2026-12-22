@@ -203,7 +203,8 @@
                                         const field = $(`#sapconfig [name="config[${key}]"]`);
                                         if (field.length) {
                                             if (field.is(':checkbox')) {
-                                                field.prop('checked', value);
+                                                // An unticked box is stored as the string "0", which is truthy
+                                                field.prop('checked', Boolean(value) && value !== '0');
                                             } else {
                                                 field.val(value);
                                             }
