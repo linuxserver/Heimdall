@@ -12,6 +12,16 @@ if (csrfMeta) {
   });
 }
 
+// A dashboard left open past the session lifetime, or across a login in
+// another tab, holds a stale token, which a plain HTTP install refuses with
+// 419. Reload for a fresh one rather than leave a reorder or a pin looking
+// saved when it was not.
+const reloadOnExpiredToken = (jqXHR) => {
+  if (jqXHR.status === 419) {
+    window.location.reload();
+  }
+};
+
 $.when($.ready).then(() => {
   const base = (document.querySelector("base") || {}).href;
 
@@ -79,7 +89,8 @@ $.when($.ready).then(() => {
         ...(handle ? { handle } : {}),
         onEnd(evt) {
           // eslint-disable-next-line no-undef
-          $.post(`${base}order`, { order: Sortable.get(evt.to).toArray() });
+          const order = Sortable.get(evt.to).toArray();
+          $.post(`${base}order`, { order }).fail(reloadOnExpiredToken);
         },
       });
       // prevent Firefox drag behavior
@@ -390,7 +401,7 @@ $.when($.ready).then(() => {
       const inner = $(data).filter("#sortable").html();
       $("#sortable").html(inner);
       current.toggleClass("active");
-    });
+    }).fail(reloadOnExpiredToken);
   });
   $("#itemform").on("submit", () => {
     const passwordField = $('input[name="config[password]"]').first();

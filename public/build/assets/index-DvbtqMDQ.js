@@ -4421,6 +4421,9 @@ var csrfMeta = document.querySelector("meta[name=\"csrf-token\"]");
 if (csrfMeta) $.ajaxPrefilter((options, originalOptions, jqXHR) => {
 	if (!options.crossDomain) jqXHR.setRequestHeader("X-CSRF-TOKEN", csrfMeta.content);
 });
+var reloadOnExpiredToken = (jqXHR) => {
+	if (jqXHR.status === 419) window.location.reload();
+};
 $.when($.ready).then(() => {
 	const base = (document.querySelector("base") || {}).href;
 	const itemID = $("form[data-item-id]").data("item-id");
@@ -4455,7 +4458,8 @@ $.when($.ready).then(() => {
 				forceFallback: !isFirefox,
 				draggable
 			}, handle ? { handle } : {}), {}, { onEnd(evt) {
-				$.post(`${base}order`, { order: Sortable.get(evt.to).toArray() });
+				const order = Sortable.get(evt.to).toArray();
+				$.post(`${base}order`, { order }).fail(reloadOnExpiredToken);
 			} }));
 			if (isFirefox) instance.option("setData", (dataTransfer) => {
 				dataTransfer.setData("Text", "");
@@ -4654,7 +4658,7 @@ $.when($.ready).then(() => {
 			const inner = $(data).filter("#sortable").html();
 			$("#sortable").html(inner);
 			current.toggleClass("active");
-		});
+		}).fail(reloadOnExpiredToken);
 	});
 	$("#itemform").on("submit", () => {
 		const passwordField = $("input[name=\"config[password]\"]").first();
