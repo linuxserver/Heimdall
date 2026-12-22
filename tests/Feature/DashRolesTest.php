@@ -262,6 +262,32 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Infrastructure');
     }
 
+    public function test_folders_mode_leaves_out_folders_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $this->addItemForRole('Internal Wiki', 'staff', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+        $this->addItemForRole('Staff Rota', 'staff');
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Office');
+        $response->assertSee('Staff Rota');
+        $response->assertDontSee('Infrastructure');
+    }
+
+    public function test_with_roles_disabled_folders_mode_shows_every_folder(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+        $this->addTag('Empty Folder');
+
+        $this->get('/')->assertStatus(200)->assertSee('Empty Folder');
+    }
+
     public function test_tag_page_only_shows_items_the_visitor_has_a_role_for(): void
     {
         $this->seed();
@@ -356,6 +382,8 @@ class DashRolesTest extends TestCase
         $pinned = $this->addItemForRole('Plex', 'media');
         $this->addItemForRole('Sonarr', 'media');
         $this->addItemForRole('Unifi Controller', 'operations');
+        $this->addItemForRole('Internal Wiki', 'media', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
 
         // Pinning is an admin action, so the visitor holds the admin role.
         $this->enableRolesMode();
@@ -364,6 +392,8 @@ class DashRolesTest extends TestCase
         $response->assertStatus(200);
         $response->assertSee('Sonarr');
         $response->assertDontSee('Unifi Controller');
+        $response->assertSee('Office');
+        $response->assertDontSee('Infrastructure');
     }
 
     /**

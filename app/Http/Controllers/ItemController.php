@@ -47,7 +47,9 @@ class ItemController extends Controller
         } else {
             $data['apps'] = Item::whereHas('parents', function ($query) {
                 $query->where('id', 0);
-            })->forRoles($request)->orWhere('type', 1)->pinned()->orderBy('order', 'asc')->get();
+            })->forRoles($request)->orWhere(function ($query) use ($request) {
+                $query->where('type', 1)->withTilesFor($request);
+            })->pinned()->orderBy('order', 'asc')->get();
 
             $data['all_apps'] = Item::whereHas('parents', function ($query) {
                 $query->where('id', 0);
@@ -132,7 +134,8 @@ class ItemController extends Controller
             $data['apps'] = new Collection;
 
             if ((int)$tag === 0) {
-                $tags = Item::where('type', 1)->pinned()->orderBy('order', 'asc')->get();
+                $tags = Item::where('type', 1)->withTilesFor($request)
+                    ->pinned()->orderBy('order', 'asc')->get();
                 $data['apps'] = $data['apps']->merge($tags);
             }
 
