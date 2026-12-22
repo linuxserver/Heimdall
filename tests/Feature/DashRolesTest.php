@@ -3,9 +3,9 @@
 namespace Tests\Feature;
 
 use App\Item;
-use App\ItemTag;
 use App\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -18,64 +18,23 @@ use Tests\TestCase;
  */
 class DashRolesTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
-
-    private const ROLES_HEADER = 'X-Roles';
 
     /**
      * Helpers
      */
 
-    /**
-     * Turn on roles mode. Each request then sends the visitor's roles in
-     * the ROLES_HEADER header, as the proxy would.
-     */
-    private function actingWithRoles(): void
-    {
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_admin' => 'admin',
-            'app.auth_roles_delimiter' => ',',
-        ]);
-    }
-
     private function getDashAs(string $callerRoles)
     {
-        $this->actingWithRoles();
+        $this->enableRolesMode();
 
-        return $this->get('/', [self::ROLES_HEADER => $callerRoles]);
+        return $this->get('/', $this->rolesHeaders($callerRoles));
     }
 
     private function treatTagsAs(string $mode): void
     {
         Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
-    }
-
-    private function addTag(string $title, array $attributes = []): Item
-    {
-        return Item::factory()->create($attributes + [
-            'title' => $title,
-            'url' => strtolower($title),
-            'type' => 1,
-            'pinned' => 1,
-        ]);
-    }
-
-    private function addItemForRole(string $title, ?string $role, int $tagId = 0): Item
-    {
-        $item = Item::factory()->create([
-            'title' => $title,
-            'role' => $role,
-            'pinned' => 1,
-        ]);
-
-        ItemTag::factory()->create([
-            'item_id' => $item->id,
-            'tag_id' => $tagId,
-        ]);
-
-        return $item;
     }
 
     /**
@@ -311,8 +270,8 @@ class DashRolesTest extends TestCase
         $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
         $this->addItemForRole('Monitoring', 'operations', $tag->id);
 
-        $this->actingWithRoles();
-        $response = $this->get('tag/infrastructure', [self::ROLES_HEADER => 'staff']);
+        $this->enableRolesMode();
+        $response = $this->get('tag/infrastructure', $this->rolesHeaders('staff'));
 
         $response->assertStatus(200);
         $response->assertSee('Internal Wiki');
@@ -340,8 +299,8 @@ class DashRolesTest extends TestCase
         $this->addItemForRole('Unifi Controller', 'operations');
 
         // Pinning is an admin action, so the visitor holds the admin role.
-        $this->actingWithRoles();
-        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'admin,media']);
+        $this->enableRolesMode();
+        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', $this->rolesHeaders('admin,media'));
 
         $response->assertStatus(200);
         $response->assertSee('Sonarr');

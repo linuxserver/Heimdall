@@ -13,6 +13,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -42,9 +43,8 @@ class RolesAdminRoutesStatApp
  */
 class RolesAdminRoutesTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
-
-    private const ROLES_HEADER = 'X-Roles';
 
     private const SECRET = 'hunter2-api-key';
 
@@ -69,13 +69,8 @@ class RolesAdminRoutesTest extends TestCase
         Bus::fake();
         Http::fake();
 
-        $this->tag = Item::factory()->create([
-            'title' => 'Infrastructure',
-            'url' => 'infrastructure',
-            'type' => 1,
-            'pinned' => 1,
-        ]);
-        $this->item = $this->addItemForRole('Unifi Controller', 'admin', [
+        $this->tag = $this->addTag('Infrastructure');
+        $this->item = $this->addItemForRole('Unifi Controller', 'admin', attributes: [
             'description' => json_encode(['password' => self::SECRET]),
         ]);
     }
@@ -97,12 +92,7 @@ class RolesAdminRoutesTest extends TestCase
      */
     private function actingWithRoles(?string $roles): void
     {
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_admin' => 'admin',
-            'app.auth_roles_delimiter' => ',',
-        ]);
+        $this->enableRolesMode();
         $this->roles = $roles;
     }
 
@@ -117,24 +107,9 @@ class RolesAdminRoutesTest extends TestCase
             '{setting}' => 3,
             '{url}' => base64_encode('not a url'),
         ]);
-        if ($this->roles !== null) {
-            $headers[self::ROLES_HEADER] = $this->roles;
-        }
+        $headers += $this->rolesHeaders($this->roles);
 
         return $this->call($method, $uri, $data, [], [], $this->transformHeadersToServerVars($headers));
-    }
-
-    private function addItemForRole(string $title, ?string $role, array $attributes = []): Item
-    {
-        $item = Item::factory()->create($attributes + [
-            'title' => $title,
-            'role' => $role,
-            'pinned' => 1,
-        ]);
-
-        ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => 0]);
-
-        return $item;
     }
 
     /**
@@ -460,7 +435,7 @@ class RolesAdminRoutesTest extends TestCase
 
     public function test_get_stats_serves_an_item_of_the_visitors_role(): void
     {
-        $plex = $this->addItemForRole('Plex', 'media', ['class' => RolesAdminRoutesStatApp::class]);
+        $plex = $this->addItemForRole('Plex', 'media', attributes: ['class' => RolesAdminRoutesStatApp::class]);
         $this->actingWithRoles('media');
 
         $response = $this->send('GET', 'get_stats/'.$plex->id);

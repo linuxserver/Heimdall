@@ -7,6 +7,7 @@ use App\ItemTag;
 use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -14,6 +15,7 @@ use Tests\TestCase;
  */
 class SearchItemsTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
 
     private function addItem(array $attributes = []): Item
@@ -90,15 +92,11 @@ class SearchItemsTest extends TestCase
     public function test_roles_mode_only_lists_apps_for_the_callers_roles(): void
     {
         $this->seed();
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => 'X-Roles',
-            'app.auth_roles_delimiter' => ',',
-        ]);
+        $this->enableRolesMode();
         $this->addItem(['title' => 'For admins', 'role' => 'admin']);
         $this->addItem(['title' => 'For family', 'role' => 'family']);
 
-        $response = $this->getJson('/search/items', ['X-Roles' => 'family,guest']);
+        $response = $this->getJson('/search/items', $this->rolesHeaders('family,guest'));
 
         $this->assertSame(['For family'], $this->itemTitles($response));
     }
@@ -126,11 +124,7 @@ class SearchItemsTest extends TestCase
     public function test_roles_mode_lists_nothing_without_a_roles_header(): void
     {
         $this->seed();
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => 'X-Roles',
-            'app.auth_roles_delimiter' => ',',
-        ]);
+        $this->enableRolesMode();
         $this->addItem(['title' => 'For admins', 'role' => 'admin']);
         $this->addItem(['title' => 'No role', 'role' => '']);
 
