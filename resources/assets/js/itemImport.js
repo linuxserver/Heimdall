@@ -56,10 +56,8 @@ const postToApi = (data, csrfToken) =>
  *
  * @returns {string}
  */
-const getCSRFToken = () => {
-  const tokenSelector = 'input[name="_token"]';
-  return document.querySelector(tokenSelector).value;
-};
+const getCSRFToken = () =>
+  document.querySelector('meta[name="csrf-token"]').content;
 
 /**
  *

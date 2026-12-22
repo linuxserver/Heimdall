@@ -5060,9 +5060,7 @@ var postToApi = (data, csrfToken) => fetch(IMPORT_API_URL, {
 *
 * @returns {string}
 */
-var getCSRFToken = () => {
-	return document.querySelector("input[name=\"_token\"]").value;
-};
+var getCSRFToken = () => document.querySelector("meta[name=\"csrf-token\"]").content;
 /**
 *
 * @param {object} item
