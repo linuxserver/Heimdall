@@ -518,6 +518,37 @@ class RolesAdminRoutesTest extends TestCase
         $this->assertSame($this->item->description, $response->json('appvalue'));
     }
 
+    public static function editedItems(): array
+    {
+        $class = Application::classFromName(self::ENHANCED_APP_NAME);
+
+        return [
+            'saved for this app' => [['appid' => self::ENHANCED_APP_ID, 'class' => $class], true],
+            'saved for this app before app ids' => [['appid' => null, 'class' => $class], true],
+            'lost its class' => [['appid' => null, 'class' => null], true],
+            'saved for another app' => [
+                ['appid' => 'another-app', 'class' => Application::classFromName('Another App')],
+                false,
+            ],
+        ];
+    }
+
+    #[DataProvider('editedItems')]
+    public function test_appload_returns_an_edited_items_config_only_for_its_own_app(array $attributes, bool $own): void
+    {
+        $this->addEnhancedApp();
+        $this->item->update($attributes);
+
+        $response = $this->send('POST', 'appload', [
+            'app' => self::ENHANCED_APP_ID,
+            'item_id' => $this->item->id,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertNotNull($response->json('custom'));
+        $this->assertSame($own ? $this->item->description : null, $response->json('appvalue'));
+    }
+
     public function test_the_admin_role_can_delete_an_item(): void
     {
         $this->actingWithRoles('admin');

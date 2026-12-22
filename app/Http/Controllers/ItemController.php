@@ -464,6 +464,15 @@ class ItemController extends Controller
         if ((bool)$app->enhanced === true) {
             $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
 
+            // An edited item's config belongs to the app it was saved for, so
+            // its keys and addresses are not filled in for a different one. An
+            // item that lost its class still gets its config back.
+            if ($itemId && $item && $item->class &&
+                $item->appid !== $appid && $item->class !== $app->class
+            ) {
+                $item = null;
+            }
+
             if ($item) {
                 $output['custom'] = className($appdetails->name) . '.config';
                 $output['appvalue'] = $item->description;
