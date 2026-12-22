@@ -90,7 +90,11 @@ class RolesAdminRoutesTest extends TestCase
      * Helpers
      */
 
-    private function enableRoles(): void
+    /**
+     * Turn on roles mode and present every following request as coming from
+     * a visitor holding $roles, or with no roles header at all for null.
+     */
+    private function actingWithRoles(?string $roles): void
     {
         config([
             'app.auth_roles_enable' => true,
@@ -99,15 +103,6 @@ class RolesAdminRoutesTest extends TestCase
             'app.auth_roles_admin' => 'admin',
             'app.auth_roles_delimiter' => ',',
         ]);
-    }
-
-    /**
-     * Turn on roles mode and present every following request as coming from
-     * a visitor holding $roles, or with no roles header at all for null.
-     */
-    private function actingWithRoles(?string $roles): void
-    {
-        $this->enableRoles();
         $this->roles = $roles;
 
         // Under php-fpm the proxy's header lands in $_SERVER, which is where
@@ -120,7 +115,7 @@ class RolesAdminRoutesTest extends TestCase
         }
     }
 
-    private function send(string $method, string $uri, array $data = []): TestResponse
+    private function send(string $method, string $uri, array $data = [], array $headers = []): TestResponse
     {
         $uri = strtr($uri, [
             '{item}' => $this->item->id,
@@ -131,7 +126,9 @@ class RolesAdminRoutesTest extends TestCase
             '{setting}' => 3,
             '{url}' => base64_encode('not a url'),
         ]);
-        $headers = $this->roles === null ? [] : [self::ROLES_HEADER => $this->roles];
+        if ($this->roles !== null) {
+            $headers[self::ROLES_HEADER] = $this->roles;
+        }
 
         return $this->call($method, $uri, $data, [], [], $this->transformHeadersToServerVars($headers));
     }
@@ -307,10 +304,7 @@ class RolesAdminRoutesTest extends TestCase
     {
         $this->actingWithRoles('media');
 
-        $response = $this->call('GET', 'api/item', [], [], [], $this->transformHeadersToServerVars([
-            self::ROLES_HEADER => 'media',
-            'Accept' => 'application/json',
-        ]));
+        $response = $this->send('GET', 'api/item', [], ['Accept' => 'application/json']);
 
         $response->assertStatus(403);
         $response->assertJsonStructure(['message']);
