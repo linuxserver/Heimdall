@@ -12,12 +12,6 @@ use Illuminate\Http\Request;
 
 class TagController extends Controller
 {
-    public function __construct()
-    {
-        $this->middleware('allowed');
-        $this->middleware('admin')->except(['show']);
-    }
-
     /**
      * Display a listing of the resource.
      *

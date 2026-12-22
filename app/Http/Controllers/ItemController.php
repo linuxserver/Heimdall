@@ -25,14 +25,6 @@ use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware('allowed');
-        // Everything else here reads or changes items, so it is admin only.
-        $this->middleware('admin')->except(['dash', 'getStats']);
-    }
-
     /**
      * Display a listing of the resource on the dashboard.
      */

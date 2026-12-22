@@ -20,7 +20,8 @@ class CheckAllowed
      */
     public function handle(Request $request, Closure $next): Response
     {
-        $route = Route::currentRouteName();
+        // Unnamed routes (the item form's config views) have no name to match.
+        $route = (string) Route::currentRouteName();
         $current_user = User::currentUser();
 
         // Non admin users can't access users management

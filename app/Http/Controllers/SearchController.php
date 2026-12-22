@@ -14,13 +14,6 @@ use Illuminate\Support\Facades\Http;
 
 class SearchController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        // The item list exposes the user's apps, so it gets the dashboard gate
-        $this->middleware('allowed')->only('items');
-    }
-
     /**
      * @return Application|RedirectResponse|Redirector|mixed|void
      */

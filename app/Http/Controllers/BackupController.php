@@ -14,12 +14,6 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class BackupController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware(['allowed', 'admin']);
-    }
-
     /**
      * Download the items and their icons as a zip.
      */

@@ -6,6 +6,7 @@ use App\Application;
 use App\Item;
 use App\ItemTag;
 use App\Jobs\ProcessApps;
+use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\DB;
@@ -243,6 +244,24 @@ class RolesAdminRoutesTest extends TestCase
 
         $this->assertEquals($before, $this->storedState());
         Bus::assertNotDispatched(ProcessApps::class);
+    }
+
+    /**
+     * The admin routes sit behind the dashboard gate as well, so with roles
+     * mode off a password-protected user has to log in first.
+     */
+    #[DataProvider('adminRoutes')]
+    public function test_admin_routes_send_a_logged_out_visitor_to_the_login_page(string $method, string $uri, array $data): void
+    {
+        $user = User::find(1);
+        $user->update(['password' => bcrypt('secret')]);
+        // The session user was cached while booting, before the password was set
+        $this->withSession(['current_user' => $user->fresh()]);
+        $before = $this->storedState();
+
+        $this->send($method, $uri, $data)->assertRedirect(route('login'));
+
+        $this->assertEquals($before, $this->storedState());
     }
 
     public static function blankAdminRoles(): array
