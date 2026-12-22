@@ -214,7 +214,12 @@
                         } else {
                             $('#sapconfig').html('').hide();
                         }
-                    }, "json");
+                    }, "json").fail(function (response) {
+                        // Saving would be refused as well, so say so rather than leave the select looking dead.
+                        if (response.status === 401 || response.status === 419) {
+                            alert('Your session has expired. Reload the page and try again.');
+                        }
+                    });
                 }
 
             }
