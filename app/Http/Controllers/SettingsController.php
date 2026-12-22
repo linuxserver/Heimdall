@@ -12,12 +12,6 @@ use Illuminate\Http\Request;
 
 class SettingsController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware('allowed');
-    }
-
     public function index(): View
     {
         $settings = SettingGroup::with([

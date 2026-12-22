@@ -1,5 +1,6 @@
 <?php
 
+use Illuminate\Http\Request;
 use Illuminate\Support\Str;
 use enshrined\svgSanitize\Sanitizer;
 
@@ -159,21 +160,39 @@ function isImage(string $file, string $extension): bool
 }
 
 /**
- * Whether the current visitor gets the admin controls (reordering, pinning,
- * settings). Always true unless roles mode is on, where it takes the admin
- * role from the proxy's header. A request without the header holds no roles,
- * which fails closed.
+ * The roles the proxy forwarded with the request in the AUTH_ROLES_HEADER
+ * header, split on AUTH_ROLES_DELIMITER (a comma when that is blank). Entries
+ * are trimmed so "media, admin" holds "admin", and blank ones are dropped: a
+ * request without the header holds no roles, never the empty-string role.
+ *
+ * @return list<string>
  */
-function adminControlsEnabled(): bool
+function requestRoles(Request $request): array
+{
+    $delimiter = (string) config('app.auth_roles_delimiter');
+    // A null name would make header() return every header as an array.
+    $header = (string) $request->header((string) config('app.auth_roles_header'), '');
+    $roles = array_map('trim', explode($delimiter === '' ? ',' : $delimiter, $header));
+
+    return array_values(array_filter($roles, fn (string $role) => $role !== ''));
+}
+
+/**
+ * Whether the visitor gets the admin controls (reordering, pinning,
+ * settings). Always true unless roles mode is on, where it needs the admin
+ * role among requestRoles(). A request without the header holds no roles,
+ * which fails closed, and so does an unset or blank AUTH_ROLES_ADMIN.
+ */
+function adminControlsEnabled(?Request $request = null): bool
 {
     if (! config('app.auth_roles_enable')) {
         return true;
     }
 
-    $roles = $_SERVER[config('app.auth_roles_http_header')] ?? '';
+    $admin = trim((string) config('app.auth_roles_admin'));
+    if ($admin === '') {
+        return false;
+    }
 
-    return in_array(
-        config('app.auth_roles_admin'),
-        explode(config('app.auth_roles_delimiter'), $roles)
-    );
+    return in_array($admin, requestRoles($request ?? request()), true);
 }

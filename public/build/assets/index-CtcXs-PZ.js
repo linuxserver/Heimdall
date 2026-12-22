@@ -4417,6 +4417,17 @@ function _objectSpread2(e) {
 	return e;
 }
 // resources/assets/js/app.js
+var csrfMeta = document.querySelector("meta[name=\"csrf-token\"]");
+if (csrfMeta) $.ajaxPrefilter((options, originalOptions, jqXHR) => {
+	if (!options.crossDomain) jqXHR.setRequestHeader("X-CSRF-TOKEN", csrfMeta.content);
+});
+var reloadWhenRefused = (jqXHR) => {
+	if ([
+		401,
+		403,
+		419
+	].includes(jqXHR.status)) window.location.reload();
+};
 $.when($.ready).then(() => {
 	const base = (document.querySelector("base") || {}).href;
 	const itemID = $("form[data-item-id]").data("item-id");
@@ -4451,7 +4462,8 @@ $.when($.ready).then(() => {
 				forceFallback: !isFirefox,
 				draggable
 			}, handle ? { handle } : {}), {}, { onEnd(evt) {
-				$.post(`${base}order`, { order: Sortable.get(evt.to).toArray() });
+				const order = Sortable.get(evt.to).toArray();
+				$.post(`${base}order`, { order }).fail(reloadWhenRefused);
 			} }));
 			if (isFirefox) instance.option("setData", (dataTransfer) => {
 				dataTransfer.setData("Text", "");
@@ -4646,13 +4658,11 @@ $.when($.ready).then(() => {
 	$("#pinlist").on("click", "a", function(e) {
 		e.preventDefault();
 		const current = $(this);
-		const id = current.data("id");
-		const tag = current.data("tag");
-		$.get(`${base}items/pintoggle/${id}/true/${tag}`, (data) => {
+		$.post(current.data("url"), (data) => {
 			const inner = $(data).filter("#sortable").html();
 			$("#sortable").html(inner);
 			current.toggleClass("active");
-		});
+		}).fail(reloadWhenRefused);
 	});
 	$("#itemform").on("submit", () => {
 		const passwordField = $("input[name=\"config[password]\"]").first();
@@ -5040,6 +5050,9 @@ function clearStatus() {
 	statusContainer.innerHTML = "";
 }
 /**
+* Rejects when the server refuses the item, which fetch() does not do on its
+* own. Asking for JSON makes a failed validation answer 422 instead of a
+* redirect that fetch() would follow to a 200.
 *
 * @param {object} data
 * @param {string} csrfToken
@@ -5049,18 +5062,20 @@ var postToApi = (data, csrfToken) => fetch(IMPORT_API_URL, {
 	cache: "no-cache",
 	redirect: "follow",
 	headers: {
+		Accept: "application/json",
 		"Content-Type": "application/json",
 		"X-CSRF-TOKEN": csrfToken
 	},
 	body: JSON.stringify(data)
+}).then((response) => {
+	if (!response.ok) throw new Error(`Failed to create item: ${data.title}`);
+	return response;
 });
 /**
 *
 * @returns {string}
 */
-var getCSRFToken = () => {
-	return document.querySelector("input[name=\"_token\"]").value;
-};
+var getCSRFToken = () => document.querySelector("meta[name=\"csrf-token\"]").content;
 /**
 *
 * @param {object} item
@@ -5089,7 +5104,10 @@ var fetchAppDetails = (appId) => {
 	if (appId === null || appId === "null") return Promise.resolve({});
 	return fetch(APP_LOAD_URL, {
 		method: "POST",
-		headers: { "Content-Type": "application/json" },
+		headers: {
+			"Content-Type": "application/json",
+			"X-CSRF-TOKEN": getCSRFToken()
+		},
 		body: JSON.stringify({ app: appId })
 	}).then((response) => {
 		if (!response.ok) return Promise.reject(/* @__PURE__ */ new Error(`Failed to find app id: ${appId}`));

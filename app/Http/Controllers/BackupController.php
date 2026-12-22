@@ -14,19 +14,11 @@ use Symfony\Component\HttpFoundation\BinaryFileResponse;
  */
 class BackupController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware('allowed');
-    }
-
     /**
      * Download the items and their icons as a zip.
      */
     public function export(): BinaryFileResponse
     {
-        $this->authorizeAdmin();
-
         return response()
             ->download(ItemBackup::createZip(), 'HeimdallExport.zip', ['Content-Type' => 'application/zip'])
             ->deleteFileAfterSend();
@@ -39,8 +31,6 @@ class BackupController extends Controller
      */
     public function import(Request $request): JsonResponse
     {
-        $this->authorizeAdmin();
-
         $request->validate([
             'backup' => 'required|file|max:102400',
         ]);
@@ -55,12 +45,5 @@ class BackupController extends Controller
             'items' => $request->boolean('preview') ? count($result['items']) : $result['items'],
             'icons' => $result['icons'],
         ]);
-    }
-
-    private function authorizeAdmin(): void
-    {
-        if (! adminControlsEnabled()) {
-            abort(403);
-        }
     }
 }

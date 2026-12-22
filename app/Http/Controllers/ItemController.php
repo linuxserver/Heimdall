@@ -25,12 +25,6 @@ use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware('allowed');
-    }
-
     /**
      * Display a listing of the resource on the dashboard.
      */
@@ -41,24 +35,23 @@ class ItemController extends Controller
         $data["treat_tags_as"] = $treat_tags_as;
 
         // In roles mode, leave out tags that hold no tiles for the visitor.
-        $roles_enabled = config('app.auth_roles_enable');
-        $visible = fn ($query) => $query->forRoles($request)->pinned();
-
         if ($treat_tags_as == 'categories') {
-            $data['categories'] = Item::whereHas('children', $roles_enabled ? $visible : null)
-                ->with('children', fn ($query) => $visible($query)->orderBy('order', 'asc'))
+            $data['categories'] = Item::whereHas('children')->withTilesFor($request)
+                ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
                 ->pinned()->orderBy('order', 'asc')->get();
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
             $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
-            $data['taglist'] = Item::taglist()
-                ->when($roles_enabled, fn ($query) => $query->whereHas('children', $visible))
-                ->orderBy('order', 'asc')->get();
+            $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
-            $data['apps'] = Item::whereHas('parents', function ($query) {
+            // Type 0 only: old installs can have tags filed under the home tag,
+            // and those are for the second half to decide on.
+            $data['apps'] = Item::where('type', 0)->whereHas('parents', function ($query) {
                 $query->where('id', 0);
-            })->forRoles($request)->orWhere('type', 1)->pinned()->orderBy('order', 'asc')->get();
+            })->forRoles($request)->orWhere(function ($query) use ($request) {
+                $query->where('type', 1)->withTilesFor($request);
+            })->pinned()->orderBy('order', 'asc')->get();
 
             $data['all_apps'] = Item::whereHas('parents', function ($query) {
                 $query->where('id', 0);
@@ -143,11 +136,15 @@ class ItemController extends Controller
             $data['apps'] = new Collection;
 
             if ((int)$tag === 0) {
-                $tags = Item::where('type', 1)->pinned()->orderBy('order', 'asc')->get();
+                $tags = Item::where('type', 1)->withTilesFor($request)
+                    ->pinned()->orderBy('order', 'asc')->get();
                 $data['apps'] = $data['apps']->merge($tags);
             }
 
-            $apps = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
+            // The tags under the home tag are the ones decided on above. Any
+            // other tag's page shows the tags filed under it, so keep those.
+            $apps = $item->children()->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
+                ->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
 
@@ -467,6 +464,15 @@ class ItemController extends Controller
         if ((bool)$app->enhanced === true) {
             $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
 
+            // An edited item's config belongs to the app it was saved for, so
+            // its keys and addresses are not filled in for a different one. An
+            // item that lost its class still gets its config back.
+            if ($itemId && $item && $item->class &&
+                $item->appid !== $appid && $item->class !== $app->class
+            ) {
+                $item = null;
+            }
+
             if ($item) {
                 $output['custom'] = className($appdetails->name) . '.config';
                 $output['appvalue'] = $item->description;
@@ -509,7 +515,7 @@ class ItemController extends Controller
             $item = Item::find($data['id']);
             if ($item) {
                 $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password;
+                $data['password'] = $itemConfig->password ?? null;
             }
         }
 
@@ -566,16 +572,17 @@ class ItemController extends Controller
      *
      * Always responds with HTTP 200 and valid JSON so the frontend refresh
      * loop (liveStatRefresh.js) keeps re-queueing the tile. On any failure we
-     * degrade gracefully to an inactive, empty tile instead of a 500.
+     * degrade gracefully to an inactive, empty tile instead of a 500. In roles
+     * mode an item outside the visitor's roles is treated as missing.
      *
      * @param  int|string  $id
      * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
      */
-    public function getStats($id)
+    public function getStats(Request $request, $id)
     {
         $graceful = response()->json(['status' => 'inactive', 'html' => '']);
 
-        $item = Item::find($id);
+        $item = Item::forRoles($request)->find($id);
         if ($item === null) {
             return $graceful;
         }

@@ -9,11 +9,16 @@
     @else
     <div class="message-container2">
             <div class="alert alert-danger">
+                    {{-- Both links lead to admin controls, which refuse anyone else. --}}
+                    @if($enable_auth_admin_controls)
                     <p>{!! __('app.dash.no_apps', 
                         [
                             'link1' => '<a href="'.route('items.create', []).'">'.__('app.dash.link1').'</a>', 
                             'link2' => '<a id="pin-item" href="">'.__('app.dash.link2').'</a>'
                         ]) !!}</p>
+                    @else
+                    <p>{{ __('app.dash.no_apps_visitor') }}</p>
+                    @endif
                     </div>
                     
     </div>

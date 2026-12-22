@@ -5,7 +5,7 @@ use Illuminate\Support\Facades\Facade;
 
 return [
 
-    'version' => '2.8.7',
+    'version' => '2.8.8',
 
     'appsource' => env('APP_SOURCE', 'https://appslist.heimdall.site/'),
 
@@ -22,8 +22,6 @@ return [
     'auth_roles_enable' =>  (bool) env('AUTH_ROLES_ENABLE', false),
 
     'auth_roles_header' =>  env('AUTH_ROLES_HEADER', 'remote-groups'),
-
-    'auth_roles_http_header' =>  env('AUTH_ROLES_HTTP_HEADER', 'HTTP_REMOTE_GROUPS'),
 
     'auth_roles_admin' =>  env('AUTH_ROLES_ADMIN', 'admin'),
 

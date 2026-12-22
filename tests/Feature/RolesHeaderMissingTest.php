@@ -2,9 +2,8 @@
 
 namespace Tests\Feature;
 
-use App\Item;
-use App\ItemTag;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -18,26 +17,14 @@ use Tests\TestCase;
  */
 class RolesHeaderMissingTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
-
-    private const ROLES_HEADER = 'X-Roles';
-
-    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
 
     protected function setUp(): void
     {
         parent::setUp();
 
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
-            'app.auth_roles_admin' => 'admin',
-            'app.auth_roles_delimiter' => ',',
-        ]);
-
-        // Nothing set the header: this is the state the bug is about.
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
+        $this->enableRolesMode();
     }
 
     public function test_dash_still_renders_when_the_roles_header_is_absent(): void
@@ -65,12 +52,7 @@ class RolesHeaderMissingTest extends TestCase
     {
         $this->seed();
 
-        $item = Item::factory()->create([
-            'title' => 'Unifi Controller',
-            'role' => 'admin',
-            'pinned' => 1,
-        ]);
-        ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => 0]);
+        $this->addItemForRole('Unifi Controller', 'admin');
 
         $response = $this->get('/');
 
@@ -83,13 +65,9 @@ class RolesHeaderMissingTest extends TestCase
     {
         $this->seed();
 
-        $_SERVER[self::ROLES_SERVER_KEY] = 'admin';
-
-        $response = $this->get('/', [self::ROLES_HEADER => 'admin']);
+        $response = $this->get('/', $this->rolesHeaders('admin'));
 
         $response->assertStatus(200);
         $response->assertSee('id="config-buttons"', false);
-
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
     }
 }

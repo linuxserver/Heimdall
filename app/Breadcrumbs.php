@@ -26,7 +26,11 @@ class Breadcrumbs
 
         switch ($name) {
             case 'tags.show':
-                $tag = Item::ofType('tag')->where('url', $route->parameter('slug'))->first();
+                // A visitor without tiles in the tag is not told its title. The
+                // admin role is, as its tag list links here.
+                $tag = Item::ofType('tag')->where('url', $route->parameter('slug'))
+                    ->when(! adminControlsEnabled($request), fn ($query) => $query->withTilesFor($request))
+                    ->first();
                 if ($tag) {
                     $crumbs[] = self::crumb($tag->title, $tag->link, 'tag');
                 }

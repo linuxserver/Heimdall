@@ -6,6 +6,7 @@ use App\Item;
 use App\ItemTag;
 use App\Setting;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -18,79 +19,23 @@ use Tests\TestCase;
  */
 class DashRolesTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
-
-    private const ROLES_HEADER = 'X-Roles';
-
-    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
-
-    protected function tearDown(): void
-    {
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
-
-        parent::tearDown();
-    }
 
     /**
      * Helpers
      */
 
-    /**
-     * Turn on roles mode and present the request as coming from a visitor
-     * holding $callerRoles.
-     */
-    private function actingWithRoles(string $callerRoles): void
-    {
-        config([
-            'app.auth_roles_enable' => true,
-            'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
-            'app.auth_roles_admin' => 'admin',
-            'app.auth_roles_delimiter' => ',',
-        ]);
-
-        // Under php-fpm the proxy's header lands in $_SERVER, which is where
-        // the view composer reads the admin role from. Test requests do not
-        // populate the superglobal, so do it here the way the webserver would.
-        $_SERVER[self::ROLES_SERVER_KEY] = $callerRoles;
-    }
-
     private function getDashAs(string $callerRoles)
     {
-        $this->actingWithRoles($callerRoles);
+        $this->enableRolesMode();
 
-        return $this->get('/', [self::ROLES_HEADER => $callerRoles]);
+        return $this->get('/', $this->rolesHeaders($callerRoles));
     }
 
     private function treatTagsAs(string $mode): void
     {
         Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
-    }
-
-    private function addTag(string $title, array $attributes = []): Item
-    {
-        return Item::factory()->create($attributes + [
-            'title' => $title,
-            'url' => strtolower($title),
-            'type' => 1,
-            'pinned' => 1,
-        ]);
-    }
-
-    private function addItemForRole(string $title, ?string $role, int $tagId = 0): Item
-    {
-        $item = Item::factory()->create([
-            'title' => $title,
-            'role' => $role,
-            'pinned' => 1,
-        ]);
-
-        ItemTag::factory()->create([
-            'item_id' => $item->id,
-            'tag_id' => $tagId,
-        ]);
-
-        return $item;
     }
 
     /**
@@ -206,6 +151,20 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Unifi Controller');
     }
 
+    public function test_roles_are_trimmed_for_the_tiles(): void
+    {
+        $this->seed();
+
+        $this->addItemForRole('Plex', 'media');
+        $this->addItemForRole('Nzbget', 'downloads');
+
+        $response = $this->getDashAs(' media , downloads');
+
+        $response->assertStatus(200);
+        $response->assertSee('Plex');
+        $response->assertSee('Nzbget');
+    }
+
     /**
      * The other "Treat Tags As" modes: how tags are presented must not change
      * which items a visitor gets
@@ -304,6 +263,77 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Infrastructure');
     }
 
+    public function test_folders_mode_leaves_out_folders_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $this->addItemForRole('Internal Wiki', 'staff', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+        $this->addItemForRole('Staff Rota', 'staff');
+
+        $response = $this->getDashAs('staff');
+
+        $response->assertStatus(200);
+        $response->assertSee('Office');
+        $response->assertSee('Staff Rota');
+        $response->assertDontSee('Infrastructure');
+    }
+
+    /**
+     * The seeder files every parentless row under the home tag when it first
+     * creates it, so an old install can have tags there. The tag's own role
+     * must not bring an empty folder back.
+     */
+    public function test_folders_mode_leaves_out_an_empty_folder_filed_under_the_home_tag(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $legacy = $this->addTag('Infrastructure', ['role' => 'staff']);
+        ItemTag::factory()->create(['item_id' => $legacy->id, 'tag_id' => 0]);
+        $this->addItemForRole('Monitoring', 'operations', $legacy->id);
+        $pinned = $this->addItemForRole('Staff Rota', 'staff');
+        $this->addItemForRole('Internal Wiki', 'staff');
+
+        $this->getDashAs('staff')
+            ->assertStatus(200)
+            ->assertSee('Internal Wiki')
+            ->assertDontSee('Infrastructure');
+        $this->post('items/pintoggle/'.$pinned->id.'/true/0', [], $this->rolesHeaders('staff,admin'))
+            ->assertStatus(200)
+            ->assertSee('Internal Wiki')
+            ->assertDontSee('Infrastructure');
+        // Tiles for the visitor bring it back, once.
+        $response = $this->getDashAs('staff,operations');
+        $this->assertSame(1, substr_count($response->getContent(), 'data-name="Infrastructure"'));
+    }
+
+    public function test_a_pin_toggle_on_a_tag_page_keeps_the_tags_filed_under_it(): void
+    {
+        $this->seed();
+
+        $parent = $this->addTag('Infrastructure');
+        $nested = $this->addTag('Databases');
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $parent->id]);
+        $item = $this->addItemForRole('Monitoring', null, $parent->id, ['pinned' => 0]);
+
+        $this->get('tag/infrastructure')->assertSee('data-name="Databases"', false);
+        $this->post('items/pintoggle/'.$item->id.'/true/'.$parent->id)
+            ->assertStatus(200)
+            ->assertSee('data-name="Monitoring"', false)
+            ->assertSee('data-name="Databases"', false);
+    }
+
+    public function test_with_roles_disabled_folders_mode_shows_every_folder(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+        $this->addTag('Empty Folder');
+
+        $this->get('/')->assertStatus(200)->assertSee('Empty Folder');
+    }
+
     public function test_tag_page_only_shows_items_the_visitor_has_a_role_for(): void
     {
         $this->seed();
@@ -312,12 +342,88 @@ class DashRolesTest extends TestCase
         $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
         $this->addItemForRole('Monitoring', 'operations', $tag->id);
 
-        $this->actingWithRoles('staff');
-        $response = $this->get('tag/infrastructure', [self::ROLES_HEADER => 'staff']);
+        $this->enableRolesMode();
+        $response = $this->get('tag/infrastructure', $this->rolesHeaders('staff'));
 
         $response->assertStatus(200);
         $response->assertSee('Internal Wiki');
         $response->assertDontSee('Monitoring');
+    }
+
+    public function test_tag_page_tag_list_leaves_out_tags_without_items_for_the_visitor(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $office = $this->addTag('Office');
+        $this->addItemForRole('Internal Wiki', 'staff', $office->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+
+        $this->enableRolesMode();
+        $response = $this->get('tag/office', $this->rolesHeaders('staff'));
+
+        $response->assertStatus(200);
+        $response->assertSee('data-tag="tag-office"', false);
+        $response->assertDontSee('data-tag="tag-infrastructure"', false);
+        $response->assertDontSee('Infrastructure');
+    }
+
+    public function test_tag_page_breadcrumbs_only_name_a_tag_with_tiles_for_the_visitor(): void
+    {
+        $this->seed();
+        Setting::where('key', 'breadcrumbs')->update(['value' => '1']);
+
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
+        $crumb = '<span>Infrastructure</span>';
+
+        $this->enableRolesMode();
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertSee($crumb, false);
+        $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertSee($crumb, false);
+        $this->get('tag/infrastructure', $this->rolesHeaders('staff'))
+            ->assertStatus(200)
+            ->assertDontSee('Infrastructure');
+    }
+
+    public function test_with_roles_disabled_the_tag_page_lists_every_tag(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('tags');
+
+        $office = $this->addTag('Office');
+        $this->addItemForRole('Internal Wiki', 'staff', $office->id);
+        $this->addTag('Empty Tag');
+
+        $response = $this->get('tag/office');
+
+        $response->assertStatus(200);
+        $response->assertSee('data-tag="tag-office"', false);
+        $response->assertSee('Empty Tag');
+    }
+
+    public function test_the_empty_dash_does_not_link_a_non_admin_role_to_admin_pages(): void
+    {
+        $this->seed();
+
+        $this->addItemForRole('Unifi Controller', 'admin');
+
+        $response = $this->getDashAs('media');
+
+        $response->assertStatus(200);
+        $response->assertSee(__('app.dash.no_apps_visitor'));
+        $response->assertDontSee(route('items.create'), false);
+        $response->assertDontSee('id="pin-item"', false);
+    }
+
+    public function test_the_empty_dash_still_offers_the_admin_role_its_links(): void
+    {
+        $this->seed();
+
+        $response = $this->getDashAs('admin');
+
+        $response->assertStatus(200);
+        $response->assertSee(route('items.create'), false);
+        $response->assertSee('id="pin-item"', false);
     }
 
     public function test_a_visitor_without_roles_does_not_get_items_with_a_blank_role(): void
@@ -338,14 +444,19 @@ class DashRolesTest extends TestCase
 
         $pinned = $this->addItemForRole('Plex', 'media');
         $this->addItemForRole('Sonarr', 'media');
-        $this->addItemForRole('Unifi Controller', 'admin');
+        $this->addItemForRole('Unifi Controller', 'operations');
+        $this->addItemForRole('Internal Wiki', 'media', $this->addTag('Office')->id);
+        $this->addItemForRole('Monitoring', 'operations', $this->addTag('Infrastructure')->id);
 
-        $this->actingWithRoles('media');
-        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'media']);
+        // Pinning is an admin action, so the visitor holds the admin role.
+        $this->enableRolesMode();
+        $response = $this->post('items/pintoggle/' . $pinned->id . '/true/0', [], $this->rolesHeaders('admin,media'));
 
         $response->assertStatus(200);
         $response->assertSee('Sonarr');
         $response->assertDontSee('Unifi Controller');
+        $response->assertSee('Office');
+        $response->assertDontSee('Infrastructure');
     }
 
     /**

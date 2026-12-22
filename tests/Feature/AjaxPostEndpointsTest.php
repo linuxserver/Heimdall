@@ -2,13 +2,30 @@
 
 namespace Tests\Feature;
 
+use App\Application;
 use App\Item;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
+ * Fixture app that records the config its connection test was given.
+ */
+class RecordingTestConfigApp
+{
+    public static ?object $tested = null;
+
+    public $config;
+
+    public function test()
+    {
+        self::$tested = $this->config;
+    }
+}
+
+/**
  * End-to-end coverage for the AJAX POST endpoints that the dashboard relies
- * on (the routes excluded from CSRF verification: order / appload).
+ * on (order / appload / test_config).
  *
  * CSRF itself is disabled while running unit tests, so these tests deliberately
  * do NOT assert "an un-tokened POST succeeds" (that would be meaningless).
@@ -100,5 +117,59 @@ class AjaxPostEndpointsTest extends TestCase
         // Response::__toString() into a raw HTTP message served as a 200.
         $response->assertStatus(404);
         $response->assertExactJson(['error' => 'Application not found.']);
+    }
+
+    /**
+     * The edit form's script sends the item's id with appload. Without it
+     * the form is filled from the first item of that app instead.
+     */
+    public function test_the_edit_form_sends_its_own_item_id_with_appload(): void
+    {
+        $this->seed();
+        $item = Item::factory()->create();
+
+        $html = $this->get(route('items.edit', $item->id))->assertStatus(200)->getContent();
+
+        $this->assertSame(1, preg_match('/const itemId = \$\(\'input\[name="(\w+)"\]\'\)/', $html, $field));
+        $input = (new \DOMXPath(tap(new \DOMDocument, fn ($dom) => @$dom->loadHTML($html))))
+            ->query('//form[@id="itemform"]//input[@name="' . $field[1] . '"]');
+        $this->assertCount(1, $input);
+        $this->assertSame((string) $item->id, $input->item(0)->getAttribute('value'));
+    }
+
+    public static function storedConfigs(): array
+    {
+        return [
+            'a stored password' => [['enabled' => true, 'password' => 'secret'], 'secret'],
+            'a config without a password' => [['enabled' => true], null],
+            'no config' => [null, null],
+        ];
+    }
+
+    #[DataProvider('storedConfigs')]
+    public function test_test_config_fills_a_blank_password_from_the_item(?array $config, ?string $expected): void
+    {
+        $this->seed();
+        RecordingTestConfigApp::$tested = null;
+        $class = Application::classFromName('Recording Test Config App');
+        if (! class_exists($class, false)) {
+            class_alias(RecordingTestConfigApp::class, $class);
+        }
+        $app = new Application;
+        $app->appid = 'recording-test-config-app';
+        $app->name = 'Recording Test Config App';
+        $app->sha = 'recording-test-config-sha';
+        $app->save();
+        $item = Item::factory()->create(['description' => $config === null ? null : json_encode($config)]);
+
+        $response = $this->post('/test_config', ['data' => [
+            'type' => $app->appid,
+            'id' => $item->id,
+            'url' => 'http://app.test',
+            'password' => '',
+        ]]);
+
+        $response->assertStatus(200);
+        $this->assertSame($expected, RecordingTestConfigApp::$tested->password);
     }
 }

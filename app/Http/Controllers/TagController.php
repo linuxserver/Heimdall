@@ -12,11 +12,6 @@ use Illuminate\Http\Request;
 
 class TagController extends Controller
 {
-    public function __construct()
-    {
-        $this->middleware('allowed');
-    }
-
     /**
      * Display a listing of the resource.
      *
@@ -90,13 +85,13 @@ class TagController extends Controller
      */
     public function show($slug, Request $request): View
     {
-        $item = Item::whereUrl($slug)->first();
-        //print_r($item);
+        $item = Item::whereUrl($slug)->firstOrFail();
         $data['apps'] = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
         $data['tag'] = $item->id;
         $data['all_apps'] = $item->children;
 
-        $data['taglist'] = Item::ofType('tag')->where('id', '>', 0)->orderBy('title', 'asc')->get();
+        $data['taglist'] = Item::ofType('tag')->where('id', '>', 0)->withTilesFor($request)
+            ->orderBy('title', 'asc')->get();
 
         return view('welcome', $data);
     }

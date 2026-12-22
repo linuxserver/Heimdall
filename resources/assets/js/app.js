@@ -1,4 +1,28 @@
 /* eslint-disable func-names */
+// Send the CSRF token with every same-origin jQuery request, including the
+// $.post calls in the inline Blade scripts. This runs as a module script,
+// before any $(document).ready handler. Cross-origin requests (custom
+// JavaScript may make some) never get the token.
+const csrfMeta = document.querySelector('meta[name="csrf-token"]');
+if (csrfMeta) {
+  $.ajaxPrefilter((options, originalOptions, jqXHR) => {
+    if (!options.crossDomain) {
+      jqXHR.setRequestHeader("X-CSRF-TOKEN", csrfMeta.content);
+    }
+  });
+}
+
+// A dashboard left open past the session lifetime, or across a login or
+// logout in another tab, gets its next change refused: 419 for the stale token
+// on plain HTTP, 401 over HTTPS (where the token is not needed) once the user
+// has to log in again, 403 once the visitor has lost the admin role. Reload
+// rather than leave a reorder or a pin looking saved when it was not.
+const reloadWhenRefused = (jqXHR) => {
+  if ([401, 403, 419].includes(jqXHR.status)) {
+    window.location.reload();
+  }
+};
+
 $.when($.ready).then(() => {
   const base = (document.querySelector("base") || {}).href;
 
@@ -41,7 +65,7 @@ $.when($.ready).then(() => {
             var tag = $( this ).data('id');
             var item = $( ui.draggable ).data('id');
 
-            $.get('tag/add/'+tag+'/'+item, function(data) {
+            $.post('tag/add/'+tag+'/'+item, function(data) {
                 if(data == 1) {
                     $( ui.draggable ).remove();
                 } else {
@@ -66,7 +90,8 @@ $.when($.ready).then(() => {
         ...(handle ? { handle } : {}),
         onEnd(evt) {
           // eslint-disable-next-line no-undef
-          $.post(`${base}order`, { order: Sortable.get(evt.to).toArray() });
+          const order = Sortable.get(evt.to).toArray();
+          $.post(`${base}order`, { order }).fail(reloadWhenRefused);
         },
       });
       // prevent Firefox drag behavior
@@ -373,13 +398,11 @@ $.when($.ready).then(() => {
   $("#pinlist").on("click", "a", function (e) {
     e.preventDefault();
     const current = $(this);
-    const id = current.data("id");
-    const tag = current.data("tag");
-    $.get(`${base}items/pintoggle/${id}/true/${tag}`, (data) => {
+    $.post(current.data("url"), (data) => {
       const inner = $(data).filter("#sortable").html();
       $("#sortable").html(inner);
       current.toggleClass("active");
-    });
+    }).fail(reloadWhenRefused);
   });
   $("#itemform").on("submit", () => {
     const passwordField = $('input[name="config[password]"]').first();

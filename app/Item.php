@@ -53,6 +53,7 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
+ * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
  * @method static Builder|Item whereRole($value)
@@ -137,8 +138,9 @@ class Item extends Model
     }
 
     /**
-     * Scope a query to the items the roles forwarded with the request give
-     * access to. Does nothing unless roles mode (AUTH_ROLES_ENABLE) is on.
+     * Scope a query to the items the roles forwarded with the request
+     * (requestRoles()) give access to. Does nothing unless roles mode
+     * (AUTH_ROLES_ENABLE) is on.
      */
     public function scopeForRoles(Builder $query, Request $request): Builder
     {
@@ -146,13 +148,21 @@ class Item extends Model
             return $query;
         }
 
-        // The header is absent on any request that did not come through the
-        // proxy. That counts as holding no roles, so drop the empty string
-        // explode() yields for it: it would match items with a blank role.
-        $header = $request->header(config('app.auth_roles_header'), '');
-        $roles = array_filter(explode(config('app.auth_roles_delimiter'), $header), fn ($role) => $role !== '');
+        return $query->whereIn('role', requestRoles($request));
+    }
 
-        return $query->whereIn('role', $roles);
+    /**
+     * Scope a query of tags to those holding a pinned item the roles
+     * forwarded with the request give access to, so a visitor is not shown
+     * tags that would be empty for them. Does nothing unless roles mode is on.
+     */
+    public function scopeWithTilesFor(Builder $query, Request $request): Builder
+    {
+        if (! config('app.auth_roles_enable')) {
+            return $query;
+        }
+
+        return $query->whereHas('children', fn (Builder $query) => $query->forRoles($request)->pinned());
     }
 
     public static function checkConfig($config)

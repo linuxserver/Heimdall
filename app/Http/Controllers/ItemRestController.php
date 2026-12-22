@@ -11,12 +11,6 @@ use Illuminate\Support\Collection;
 
 class ItemRestController extends Controller
 {
-    public function __construct()
-    {
-        parent::__construct();
-        $this->middleware('allowed');
-    }
-
     /**
      * Display a listing of the resource.
      */

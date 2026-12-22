@@ -171,7 +171,7 @@
             })
 
             function appload(appvalue) {
-                const itemId = $('input[name="item_id"]').val();
+                const itemId = $('input[name="app_id"]').val();
                 if(appvalue == 'null') {
                     $('#sapconfig').html('').hide();
                     $('#tile-preview .app-icon').attr('src', '/img/heimdall-icon-small.png');
@@ -196,14 +196,15 @@
                             $.get(base+'view/'+data.custom, function(getdata) {
                                 $('#sapconfig').html(getdata).show();
                                 // Populate fields in the loaded form with description data
-                                if (data.description) {
+                                if (data.appvalue) {
                                     const description = JSON.parse(data.appvalue);
                                     Object.keys(description).forEach(function(key) {
                                         const value = description[key];
                                         const field = $(`#sapconfig [name="config[${key}]"]`);
                                         if (field.length) {
                                             if (field.is(':checkbox')) {
-                                                field.prop('checked', value);
+                                                // An unticked box is stored as the string "0", which is truthy
+                                                field.prop('checked', Boolean(value) && value !== '0');
                                             } else {
                                                 field.val(value);
                                             }
@@ -214,7 +215,12 @@
                         } else {
                             $('#sapconfig').html('').hide();
                         }
-                    }, "json");
+                    }, "json").fail(function (response) {
+                        // Saving would be refused as well, so say so rather than leave the select looking dead.
+                        if (response.status === 401 || response.status === 419) {
+                            alert('Your session has expired. Reload the page and try again.');
+                        }
+                    });
                 }
 
             }
