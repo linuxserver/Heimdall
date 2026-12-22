@@ -22,8 +22,6 @@ class RolesHeaderMissingTest extends TestCase
 
     private const ROLES_HEADER = 'X-Roles';
 
-    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
-
     protected function setUp(): void
     {
         parent::setUp();
@@ -31,13 +29,9 @@ class RolesHeaderMissingTest extends TestCase
         config([
             'app.auth_roles_enable' => true,
             'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
             'app.auth_roles_admin' => 'admin',
             'app.auth_roles_delimiter' => ',',
         ]);
-
-        // Nothing set the header: this is the state the bug is about.
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
     }
 
     public function test_dash_still_renders_when_the_roles_header_is_absent(): void
@@ -83,13 +77,9 @@ class RolesHeaderMissingTest extends TestCase
     {
         $this->seed();
 
-        $_SERVER[self::ROLES_SERVER_KEY] = 'admin';
-
         $response = $this->get('/', [self::ROLES_HEADER => 'admin']);
 
         $response->assertStatus(200);
         $response->assertSee('id="config-buttons"', false);
-
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
     }
 }

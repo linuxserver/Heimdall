@@ -137,8 +137,9 @@ class Item extends Model
     }
 
     /**
-     * Scope a query to the items the roles forwarded with the request give
-     * access to. Does nothing unless roles mode (AUTH_ROLES_ENABLE) is on.
+     * Scope a query to the items the roles forwarded with the request
+     * (requestRoles()) give access to. Does nothing unless roles mode
+     * (AUTH_ROLES_ENABLE) is on.
      */
     public function scopeForRoles(Builder $query, Request $request): Builder
     {
@@ -146,13 +147,7 @@ class Item extends Model
             return $query;
         }
 
-        // The header is absent on any request that did not come through the
-        // proxy. That counts as holding no roles, so drop the empty string
-        // explode() yields for it: it would match items with a blank role.
-        $header = $request->header(config('app.auth_roles_header'), '');
-        $roles = array_filter(explode(config('app.auth_roles_delimiter'), $header), fn ($role) => $role !== '');
-
-        return $query->whereIn('role', $roles);
+        return $query->whereIn('role', requestRoles($request));
     }
 
     public static function checkConfig($config)

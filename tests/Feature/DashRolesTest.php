@@ -22,42 +22,27 @@ class DashRolesTest extends TestCase
 
     private const ROLES_HEADER = 'X-Roles';
 
-    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
-
-    protected function tearDown(): void
-    {
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
-
-        parent::tearDown();
-    }
-
     /**
      * Helpers
      */
 
     /**
-     * Turn on roles mode and present the request as coming from a visitor
-     * holding $callerRoles.
+     * Turn on roles mode. Each request then sends the visitor's roles in
+     * the ROLES_HEADER header, as the proxy would.
      */
-    private function actingWithRoles(string $callerRoles): void
+    private function actingWithRoles(): void
     {
         config([
             'app.auth_roles_enable' => true,
             'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
             'app.auth_roles_admin' => 'admin',
             'app.auth_roles_delimiter' => ',',
         ]);
-
-        // Under php-fpm the proxy's header lands in $_SERVER, which is where
-        // the view composer reads the admin role from. Test requests do not
-        // populate the superglobal, so do it here the way the webserver would.
-        $_SERVER[self::ROLES_SERVER_KEY] = $callerRoles;
     }
 
     private function getDashAs(string $callerRoles)
     {
-        $this->actingWithRoles($callerRoles);
+        $this->actingWithRoles();
 
         return $this->get('/', [self::ROLES_HEADER => $callerRoles]);
     }
@@ -206,6 +191,20 @@ class DashRolesTest extends TestCase
         $response->assertDontSee('Unifi Controller');
     }
 
+    public function test_roles_are_trimmed_for_the_tiles(): void
+    {
+        $this->seed();
+
+        $this->addItemForRole('Plex', 'media');
+        $this->addItemForRole('Nzbget', 'downloads');
+
+        $response = $this->getDashAs(' media , downloads');
+
+        $response->assertStatus(200);
+        $response->assertSee('Plex');
+        $response->assertSee('Nzbget');
+    }
+
     /**
      * The other "Treat Tags As" modes: how tags are presented must not change
      * which items a visitor gets
@@ -312,7 +311,7 @@ class DashRolesTest extends TestCase
         $this->addItemForRole('Internal Wiki', 'staff', $tag->id);
         $this->addItemForRole('Monitoring', 'operations', $tag->id);
 
-        $this->actingWithRoles('staff');
+        $this->actingWithRoles();
         $response = $this->get('tag/infrastructure', [self::ROLES_HEADER => 'staff']);
 
         $response->assertStatus(200);
@@ -341,7 +340,7 @@ class DashRolesTest extends TestCase
         $this->addItemForRole('Unifi Controller', 'operations');
 
         // Pinning is an admin action, so the visitor holds the admin role.
-        $this->actingWithRoles('admin,media');
+        $this->actingWithRoles();
         $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'admin,media']);
 
         $response->assertStatus(200);

@@ -18,7 +18,7 @@ class RequireAdminRole
 {
     public function handle(Request $request, Closure $next): Response
     {
-        abort_unless(adminControlsEnabled(), Response::HTTP_FORBIDDEN);
+        abort_unless(adminControlsEnabled($request), Response::HTTP_FORBIDDEN);
 
         return $next($request);
     }

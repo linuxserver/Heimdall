@@ -46,8 +46,6 @@ class RolesAdminRoutesTest extends TestCase
 
     private const ROLES_HEADER = 'X-Roles';
 
-    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
-
     private const SECRET = 'hunter2-api-key';
 
     private const ENHANCED_APP_ID = 'roles-admin-routes-test-app';
@@ -84,7 +82,6 @@ class RolesAdminRoutesTest extends TestCase
 
     protected function tearDown(): void
     {
-        unset($_SERVER[self::ROLES_SERVER_KEY]);
         File::deleteDirectory(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
 
         parent::tearDown();
@@ -103,20 +100,10 @@ class RolesAdminRoutesTest extends TestCase
         config([
             'app.auth_roles_enable' => true,
             'app.auth_roles_header' => self::ROLES_HEADER,
-            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
             'app.auth_roles_admin' => 'admin',
             'app.auth_roles_delimiter' => ',',
         ]);
         $this->roles = $roles;
-
-        // Under php-fpm the proxy's header lands in $_SERVER, which is where
-        // adminControlsEnabled() reads it. Test requests do not populate the
-        // superglobal, so do it here the way the webserver would.
-        if ($roles === null) {
-            unset($_SERVER[self::ROLES_SERVER_KEY]);
-        } else {
-            $_SERVER[self::ROLES_SERVER_KEY] = $roles;
-        }
     }
 
     private function send(string $method, string $uri, array $data = [], array $headers = []): TestResponse
@@ -307,6 +294,44 @@ class RolesAdminRoutesTest extends TestCase
         config(['app.auth_roles_admin' => $admin]);
 
         $this->send('GET', 'settings')->assertStatus(403);
+    }
+
+    /**
+     * Roles come from AUTH_ROLES_HEADER only. The default Remote-Groups
+     * header is just another request header when a different one is set.
+     */
+    public function test_the_default_roles_header_grants_nothing_when_another_is_configured(): void
+    {
+        $this->addItemForRole('Plex', 'admin');
+        $this->actingWithRoles(null);
+        $spoofed = ['Remote-Groups' => 'admin'];
+
+        $this->send('GET', 'settings', [], $spoofed)->assertStatus(403);
+        $this->send('GET', '/', [], $spoofed)
+            ->assertStatus(200)
+            ->assertDontSee('id="config-buttons"', false)
+            ->assertDontSee('Plex');
+    }
+
+    public function test_the_configured_roles_header_grants_the_admin_role(): void
+    {
+        $this->addItemForRole('Plex', 'admin');
+        // The dash renders the admin's tiles, and that needs a full config.
+        $this->item->update(['description' => json_encode(['enabled' => false])]);
+        $this->actingWithRoles('admin');
+
+        $this->send('GET', 'settings')->assertStatus(200);
+        $this->send('GET', '/')
+            ->assertStatus(200)
+            ->assertSee('id="config-buttons"', false)
+            ->assertSee('Plex');
+    }
+
+    public function test_roles_are_trimmed_for_the_admin_check(): void
+    {
+        $this->actingWithRoles('media, admin ');
+
+        $this->send('GET', 'settings')->assertStatus(200);
     }
 
     public function test_appload_does_not_hand_a_non_admin_role_an_items_config(): void
