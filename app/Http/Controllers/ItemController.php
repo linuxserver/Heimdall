@@ -29,6 +29,8 @@ class ItemController extends Controller
     {
         parent::__construct();
         $this->middleware('allowed');
+        // Everything else here reads or changes items, so it is admin only.
+        $this->middleware('admin')->except(['dash', 'getStats']);
     }
 
     /**

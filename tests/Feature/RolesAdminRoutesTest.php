@@ -1,0 +1,370 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Application;
+use App\Item;
+use App\ItemTag;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Bus;
+use Illuminate\Support\Facades\File;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * Roles mode (AUTH_ROLES_ENABLE) on the server side.
+ *
+ * Every route that reads or changes items, tags, users or settings is for
+ * the admin role only. A visitor with any other role, or with no roles
+ * header at all, gets 403 from them. The dashboard, tag pages, search and
+ * live stats stay open to every role, scoped to the visitor's roles.
+ */
+class RolesAdminRoutesTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const ROLES_HEADER = 'X-Roles';
+
+    private const ROLES_SERVER_KEY = 'HTTP_X_ROLES';
+
+    private const SECRET = 'hunter2-api-key';
+
+    private const ENHANCED_APP_ID = 'roles-admin-routes-test-app';
+
+    private const ENHANCED_APP_NAME = 'RolesAdminRoutesTestApp';
+
+    private ?string $roles = null;
+
+    private Item $item;
+
+    private Item $tag;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+
+        // Nothing here should reach the network or the apps list job.
+        Bus::fake();
+
+        $this->tag = Item::factory()->create([
+            'title' => 'Infrastructure',
+            'url' => 'infrastructure',
+            'type' => 1,
+            'pinned' => 1,
+        ]);
+        $this->item = $this->addItemForRole('Unifi Controller', 'admin', [
+            'description' => json_encode(['password' => self::SECRET]),
+        ]);
+    }
+
+    protected function tearDown(): void
+    {
+        unset($_SERVER[self::ROLES_SERVER_KEY]);
+        File::deleteDirectory(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
+
+        parent::tearDown();
+    }
+
+    /**
+     * Helpers
+     */
+
+    private function enableRoles(): void
+    {
+        config([
+            'app.auth_roles_enable' => true,
+            'app.auth_roles_header' => self::ROLES_HEADER,
+            'app.auth_roles_http_header' => self::ROLES_SERVER_KEY,
+            'app.auth_roles_admin' => 'admin',
+            'app.auth_roles_delimiter' => ',',
+        ]);
+    }
+
+    /**
+     * Turn on roles mode and present every following request as coming from
+     * a visitor holding $roles, or with no roles header at all for null.
+     */
+    private function actingWithRoles(?string $roles): void
+    {
+        $this->enableRoles();
+        $this->roles = $roles;
+
+        // Under php-fpm the proxy's header lands in $_SERVER, which is where
+        // adminControlsEnabled() reads it. Test requests do not populate the
+        // superglobal, so do it here the way the webserver would.
+        if ($roles === null) {
+            unset($_SERVER[self::ROLES_SERVER_KEY]);
+        } else {
+            $_SERVER[self::ROLES_SERVER_KEY] = $roles;
+        }
+    }
+
+    private function send(string $method, string $uri, array $data = []): TestResponse
+    {
+        $uri = strtr($uri, [
+            '{item}' => $this->item->id,
+            '{tag}' => $this->tag->id,
+            '{slug}' => $this->tag->url,
+            '{user}' => 1,
+            // A setting the edit form accepts: system settings 404 there.
+            '{setting}' => 3,
+            '{url}' => base64_encode('not a url'),
+        ]);
+        $headers = $this->roles === null ? [] : [self::ROLES_HEADER => $this->roles];
+
+        return $this->call($method, $uri, $data, [], [], $this->transformHeadersToServerVars($headers));
+    }
+
+    private function addItemForRole(string $title, ?string $role, array $attributes = []): Item
+    {
+        $item = Item::factory()->create($attributes + [
+            'title' => $title,
+            'role' => $role,
+            'pinned' => 1,
+        ]);
+
+        ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => 0]);
+
+        return $item;
+    }
+
+    /**
+     * An enhanced app that appload() can resolve without fetching its files.
+     */
+    private function addEnhancedApp(): void
+    {
+        $app = new Application;
+        $app->appid = self::ENHANCED_APP_ID;
+        $app->name = self::ENHANCED_APP_NAME;
+        $app->sha = 'roles-admin-routes-test-sha';
+        $app->icon = 'roles-admin-routes-test.png';
+        $app->enhanced = true;
+        $app->save();
+
+        File::ensureDirectoryExists(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
+    }
+
+    /**
+     * Every admin route, as [method, uri, data].
+     */
+    public static function adminRoutes(): array
+    {
+        return [
+            'items index' => ['GET', 'items', []],
+            'items create' => ['GET', 'items/create', []],
+            'items store' => ['POST', 'items', ['title' => 'New', 'url' => 'http://new.test', 'pinned' => 1]],
+            'items show' => ['GET', 'items/{item}', []],
+            'items edit' => ['GET', 'items/{item}/edit', []],
+            'items update' => ['PATCH', 'items/{item}', ['title' => 'Renamed', 'url' => 'http://renamed.test']],
+            'items destroy' => ['DELETE', 'items/{item}', []],
+            'items pin' => ['GET', 'items/pin/{item}', []],
+            'items unpin' => ['GET', 'items/unpin/{item}', []],
+            'items restore' => ['GET', 'items/restore/{item}', []],
+            'items pintoggle' => ['GET', 'items/pintoggle/{item}', []],
+            'items websitelookup' => ['GET', 'items/websitelookup/{url}', []],
+            'order' => ['POST', 'order', ['order' => []]],
+            'appload' => ['POST', 'appload', ['app' => 'null']],
+            'test_config' => ['POST', 'test_config', ['data' => ['type' => 'null']]],
+            'check_app_list' => ['GET', 'check_app_list', []],
+            'tags index' => ['GET', 'tags', []],
+            'tags create' => ['GET', 'tags/create', []],
+            'tags store' => ['POST', 'tags', ['title' => 'New Tag', 'pinned' => 1]],
+            'tags edit' => ['GET', 'tags/{tag}/edit', []],
+            'tags update' => ['PATCH', 'tags/{tag}', ['title' => 'Renamed Tag']],
+            'tags destroy' => ['DELETE', 'tags/{tag}', []],
+            'tag add' => ['GET', 'tag/add/{tag}/{item}', []],
+            'tag restore' => ['GET', 'tag/restore/{tag}', []],
+            'users index' => ['GET', 'users', []],
+            'users create' => ['GET', 'users/create', []],
+            'users store' => ['POST', 'users', ['username' => 'someone']],
+            'users show' => ['GET', 'users/{user}', []],
+            'users edit' => ['GET', 'users/{user}/edit', []],
+            'users update' => ['PATCH', 'users/{user}', ['username' => 'admin']],
+            'users destroy' => ['DELETE', 'users/{user}', []],
+            'settings index' => ['GET', 'settings', []],
+            'settings edit' => ['GET', 'settings/edit/{setting}', []],
+            'settings update' => ['PATCH', 'settings/edit/{setting}', ['value' => '1']],
+            'settings clear' => ['GET', 'settings/clear/{setting}', []],
+            'api item index' => ['GET', 'api/item', []],
+            'api item store' => ['POST', 'api/item', ['title' => 'New', 'url' => 'http://new.test']],
+            'api item create' => ['GET', 'api/item/create', []],
+            'api item show' => ['GET', 'api/item/{item}', []],
+            'api item edit' => ['GET', 'api/item/{item}/edit', []],
+            'api item update' => ['PATCH', 'api/item/{item}', []],
+            'api item destroy' => ['DELETE', 'api/item/{item}', []],
+            'import' => ['GET', 'import', []],
+            'import backup' => ['POST', 'import/backup', []],
+            'export backup' => ['GET', 'export/backup', []],
+        ];
+    }
+
+    /**
+     * Routes every role keeps, as [method, uri].
+     */
+    public static function publicRoutes(): array
+    {
+        return [
+            'dash' => ['GET', '/'],
+            'tag page' => ['GET', 'tag/{slug}'],
+            'tag page by resource route' => ['GET', 'tags/{slug}'],
+            'search' => ['GET', 'search?provider=google&q=heimdall'],
+            'search items' => ['GET', 'search/items'],
+            'search autocomplete' => ['GET', 'search/autocomplete?provider=google&q=heimdall'],
+            'get_stats' => ['GET', 'get_stats/{item}'],
+            'single' => ['GET', 'single/null'],
+            'titlecolour' => ['GET', 'titlecolour?color=%23ffffff'],
+            'userselect' => ['GET', 'userselect'],
+            'health' => ['GET', 'health'],
+        ];
+    }
+
+    /**
+     * Denied: any role but admin, and no roles header at all
+     */
+
+    #[DataProvider('adminRoutes')]
+    public function test_a_non_admin_role_gets_403_from_admin_routes(string $method, string $uri, array $data): void
+    {
+        $this->actingWithRoles('media');
+
+        $this->send($method, $uri, $data)->assertStatus(403);
+    }
+
+    #[DataProvider('adminRoutes')]
+    public function test_a_request_without_the_roles_header_gets_403_from_admin_routes(string $method, string $uri, array $data): void
+    {
+        $this->actingWithRoles(null);
+
+        $this->send($method, $uri, $data)->assertStatus(403);
+    }
+
+    public function test_appload_does_not_hand_a_non_admin_role_an_items_config(): void
+    {
+        $this->addEnhancedApp();
+        $this->item->update(['appid' => self::ENHANCED_APP_ID]);
+        $this->actingWithRoles('media');
+
+        $response = $this->send('POST', 'appload', [
+            'app' => self::ENHANCED_APP_ID,
+            'item_id' => $this->item->id,
+        ]);
+
+        $response->assertStatus(403);
+        $response->assertDontSee(self::SECRET);
+    }
+
+    public function test_the_item_api_does_not_hand_a_non_admin_role_any_config(): void
+    {
+        $this->actingWithRoles('media');
+
+        $response = $this->send('GET', 'api/item');
+
+        $response->assertStatus(403);
+        $response->assertDontSee(self::SECRET);
+    }
+
+    public function test_a_non_admin_role_cannot_delete_an_item(): void
+    {
+        $this->actingWithRoles('media');
+
+        $this->send('DELETE', 'items/{item}')->assertStatus(403);
+
+        $this->assertNotSoftDeleted($this->item);
+    }
+
+    public function test_a_non_admin_role_cannot_create_an_item(): void
+    {
+        $this->actingWithRoles('media');
+
+        $this->send('POST', 'items', ['title' => 'Planted', 'url' => 'http://planted.test', 'pinned' => 1])
+            ->assertStatus(403);
+
+        $this->assertDatabaseMissing('items', ['title' => 'Planted']);
+    }
+
+    public function test_an_admin_route_answers_a_json_client_with_json(): void
+    {
+        $this->actingWithRoles('media');
+
+        $response = $this->call('GET', 'api/item', [], [], [], $this->transformHeadersToServerVars([
+            self::ROLES_HEADER => 'media',
+            'Accept' => 'application/json',
+        ]));
+
+        $response->assertStatus(403);
+        $response->assertJsonStructure(['message']);
+    }
+
+    /**
+     * Allowed: the admin role, and roles mode off
+     */
+
+    /**
+     * These only check that the gate lets the request through. Some actions
+     * still fail on the minimal input given here (the api/item stubs, a
+     * test_config without a real app, deleting user 1), as they did before.
+     */
+    #[DataProvider('adminRoutes')]
+    public function test_the_admin_role_can_use_admin_routes(string $method, string $uri, array $data): void
+    {
+        $this->actingWithRoles('media,admin');
+
+        $this->assertNotSame(403, $this->send($method, $uri, $data)->getStatusCode());
+    }
+
+    #[DataProvider('adminRoutes')]
+    public function test_with_roles_mode_off_admin_routes_are_unchanged(string $method, string $uri, array $data): void
+    {
+        $this->assertNotSame(403, $this->send($method, $uri, $data)->getStatusCode());
+    }
+
+    public function test_appload_still_returns_the_items_config_to_the_admin_role(): void
+    {
+        $this->addEnhancedApp();
+        $this->item->update(['appid' => self::ENHANCED_APP_ID]);
+        $this->actingWithRoles('admin');
+
+        $response = $this->send('POST', 'appload', [
+            'app' => self::ENHANCED_APP_ID,
+            'item_id' => $this->item->id,
+        ]);
+
+        $response->assertStatus(200);
+        $this->assertSame($this->item->description, $response->json('appvalue'));
+    }
+
+    public function test_the_admin_role_can_delete_an_item(): void
+    {
+        $this->actingWithRoles('admin');
+
+        $this->send('DELETE', 'items/{item}')->assertRedirect(route('items.index'));
+
+        $this->assertSoftDeleted($this->item);
+    }
+
+    /**
+     * What every role keeps
+     */
+
+    #[DataProvider('publicRoutes')]
+    public function test_a_non_admin_role_keeps_the_public_routes(string $method, string $uri): void
+    {
+        $this->actingWithRoles('media');
+
+        $this->assertNotSame(403, $this->send($method, $uri)->getStatusCode());
+    }
+
+    public function test_a_non_admin_role_keeps_the_dashboard_and_tag_pages(): void
+    {
+        $plex = $this->addItemForRole('Plex', 'media');
+        ItemTag::factory()->create(['item_id' => $plex->id, 'tag_id' => $this->tag->id]);
+        $this->actingWithRoles('media');
+
+        $this->send('GET', '/')->assertStatus(200)->assertSee('Plex');
+        $this->send('GET', 'tag/{slug}')->assertStatus(200)->assertSee('Plex');
+        $this->send('GET', 'search/items')->assertStatus(200)->assertJsonFragment(['title' => 'Plex']);
+    }
+}

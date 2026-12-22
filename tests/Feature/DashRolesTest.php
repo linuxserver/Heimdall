@@ -338,10 +338,11 @@ class DashRolesTest extends TestCase
 
         $pinned = $this->addItemForRole('Plex', 'media');
         $this->addItemForRole('Sonarr', 'media');
-        $this->addItemForRole('Unifi Controller', 'admin');
+        $this->addItemForRole('Unifi Controller', 'operations');
 
-        $this->actingWithRoles('media');
-        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'media']);
+        // Pinning is an admin action, so the visitor holds the admin role.
+        $this->actingWithRoles('admin,media');
+        $response = $this->get('items/pintoggle/' . $pinned->id . '/true/0', [self::ROLES_HEADER => 'admin,media']);
 
         $response->assertStatus(200);
         $response->assertSee('Sonarr');

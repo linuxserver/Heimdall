@@ -16,6 +16,7 @@ class SettingsController extends Controller
     {
         parent::__construct();
         $this->middleware('allowed');
+        $this->middleware('admin');
     }
 
     public function index(): View

@@ -16,6 +16,7 @@ class ImportController extends Controller
     {
         parent::__construct();
         $this->middleware('allowed');
+        $this->middleware('admin');
     }
 
     /**
