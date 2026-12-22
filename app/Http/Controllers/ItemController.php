@@ -568,16 +568,17 @@ class ItemController extends Controller
      *
      * Always responds with HTTP 200 and valid JSON so the frontend refresh
      * loop (liveStatRefresh.js) keeps re-queueing the tile. On any failure we
-     * degrade gracefully to an inactive, empty tile instead of a 500.
+     * degrade gracefully to an inactive, empty tile instead of a 500. In roles
+     * mode an item outside the visitor's roles is treated as missing.
      *
      * @param  int|string  $id
      * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
      */
-    public function getStats($id)
+    public function getStats(Request $request, $id)
     {
         $graceful = response()->json(['status' => 'inactive', 'html' => '']);
 
-        $item = Item::find($id);
+        $item = Item::forRoles($request)->find($id);
         if ($item === null) {
             return $graceful;
         }

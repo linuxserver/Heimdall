@@ -13,6 +13,23 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
+ * Live stats fixture that records whether it was asked for stats.
+ */
+class RolesAdminRoutesStatApp
+{
+    public static int $calls = 0;
+
+    public $config;
+
+    public function livestats()
+    {
+        self::$calls++;
+
+        return json_encode(['status' => 'active', 'html' => '<b>ok</b>']);
+    }
+}
+
+/**
  * Roles mode (AUTH_ROLES_ENABLE) on the server side.
  *
  * Every route that reads or changes items, tags, users or settings is for
@@ -45,6 +62,7 @@ class RolesAdminRoutesTest extends TestCase
         parent::setUp();
 
         $this->seed();
+        RolesAdminRoutesStatApp::$calls = 0;
 
         // Nothing here should reach the network or the apps list job.
         Bus::fake();
@@ -366,5 +384,48 @@ class RolesAdminRoutesTest extends TestCase
         $this->send('GET', '/')->assertStatus(200)->assertSee('Plex');
         $this->send('GET', 'tag/{slug}')->assertStatus(200)->assertSee('Plex');
         $this->send('GET', 'search/items')->assertStatus(200)->assertJsonFragment(['title' => 'Plex']);
+    }
+
+    public function test_get_stats_serves_an_item_of_the_visitors_role(): void
+    {
+        $plex = $this->addItemForRole('Plex', 'media', ['class' => RolesAdminRoutesStatApp::class]);
+        $this->actingWithRoles('media');
+
+        $response = $this->send('GET', 'get_stats/'.$plex->id);
+
+        $response->assertStatus(200);
+        $response->assertJson(['status' => 'active', 'html' => '<b>ok</b>']);
+        $this->assertSame(1, RolesAdminRoutesStatApp::$calls);
+    }
+
+    public function test_get_stats_treats_another_roles_item_as_missing(): void
+    {
+        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+        $this->actingWithRoles('media');
+
+        $response = $this->send('GET', 'get_stats/{item}');
+
+        $response->assertStatus(200);
+        $response->assertExactJson(['status' => 'inactive', 'html' => '']);
+        $this->assertSame(0, RolesAdminRoutesStatApp::$calls);
+    }
+
+    public function test_get_stats_without_the_roles_header_serves_nothing(): void
+    {
+        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+        $this->actingWithRoles(null);
+
+        $response = $this->send('GET', 'get_stats/{item}');
+
+        $response->assertExactJson(['status' => 'inactive', 'html' => '']);
+        $this->assertSame(0, RolesAdminRoutesStatApp::$calls);
+    }
+
+    public function test_get_stats_with_roles_mode_off_serves_any_item(): void
+    {
+        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+
+        $this->send('GET', 'get_stats/{item}')->assertJson(['status' => 'active']);
+        $this->assertSame(1, RolesAdminRoutesStatApp::$calls);
     }
 }
