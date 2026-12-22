@@ -27,6 +27,18 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustHosts();
         $middleware->replace(\Illuminate\Http\Middleware\TrustHosts::class, \App\Http\Middleware\TrustHosts::class);
 
+        // The dashboard gate and the admin check run before throttling and
+        // route-model binding: a refused request uses none of a throttle's
+        // quota, and gets 403 whether or not the id it names exists.
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\ThrottleRequests::class,
+            prepend: \App\Http\Middleware\CheckAllowed::class,
+        );
+        $middleware->prependToPriorityList(
+            before: \Illuminate\Routing\Middleware\ThrottleRequests::class,
+            prepend: \App\Http\Middleware\RequireAdminRole::class,
+        );
+
         $middleware->alias([
             'admin' => \App\Http\Middleware\RequireAdminRole::class,
             'allowed' => \App\Http\Middleware\CheckAllowed::class,

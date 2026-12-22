@@ -400,6 +400,57 @@ class RolesAdminRoutesTest extends TestCase
         $this->assertDatabaseMissing('items', ['title' => 'Planted']);
     }
 
+    /**
+     * Routes that look their id up through route-model binding.
+     */
+    public static function boundRoutes(): array
+    {
+        return [
+            'users edit' => ['GET', 'users/{id}/edit'],
+            'users update' => ['PATCH', 'users/{id}'],
+            'users destroy' => ['DELETE', 'users/{id}'],
+            'api item show' => ['GET', 'api/item/{id}'],
+            'api item destroy' => ['DELETE', 'api/item/{id}'],
+        ];
+    }
+
+    /**
+     * The gate runs before the lookup, so a refused visitor cannot tell an
+     * id that exists from one that does not.
+     */
+    #[DataProvider('boundRoutes')]
+    public function test_a_non_admin_role_gets_403_for_existing_and_missing_ids_alike(string $method, string $uri): void
+    {
+        $this->actingWithRoles('media');
+        $existing = str_starts_with($uri, 'users') ? 1 : $this->item->id;
+
+        $this->send($method, str_replace('{id}', $existing, $uri))->assertStatus(403);
+        $this->send($method, str_replace('{id}', 999999, $uri))->assertStatus(403);
+    }
+
+    public function test_the_admin_role_still_gets_404_for_a_missing_id(): void
+    {
+        $this->actingWithRoles('admin');
+
+        $this->send('GET', 'users/999999/edit')->assertStatus(404);
+    }
+
+    /**
+     * Refused lookups must not use up the lookup throttle (10 a minute)
+     * that the admin's own lookups share.
+     */
+    public function test_refused_website_lookups_do_not_use_the_throttle(): void
+    {
+        $this->actingWithRoles('media');
+        for ($i = 0; $i < 12; $i++) {
+            $this->send('GET', 'items/websitelookup/{url}')->assertStatus(403);
+        }
+
+        $this->actingWithRoles('admin');
+
+        $this->assertNotSame(429, $this->send('GET', 'items/websitelookup/{url}')->getStatusCode());
+    }
+
     public function test_an_admin_route_answers_a_json_client_with_json(): void
     {
         $this->actingWithRoles('media');
