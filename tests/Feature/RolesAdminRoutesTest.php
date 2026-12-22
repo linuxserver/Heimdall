@@ -213,6 +213,7 @@ class RolesAdminRoutesTest extends TestCase
             'import' => ['GET', 'import', []],
             'import backup' => ['POST', 'import/backup', []],
             'export backup' => ['GET', 'export/backup', []],
+            'app config view' => ['GET', 'view/null', []],
         ];
     }
 

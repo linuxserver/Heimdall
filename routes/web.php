@@ -79,9 +79,10 @@ Route::get('/search', [SearchController::class,'index'])->name('search');
 Route::get('/search/items', [SearchController::class,'items'])->name('search.items');
 Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete');
 
+// Only the item form loads these config views, so in roles mode it is admin only.
 Route::get('view/{name_view}', function ($name_view) {
     return view('SupportedApps::'.$name_view)->render();
-});
+})->middleware('admin');
 
 Route::get('titlecolour', function (Request $request) {
     $color = $request->input('color');
