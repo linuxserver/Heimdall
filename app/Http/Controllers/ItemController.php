@@ -141,8 +141,10 @@ class ItemController extends Controller
                 $data['apps'] = $data['apps']->merge($tags);
             }
 
-            $apps = $item->children()->where('type', 0)->forRoles($request)
-                ->pinned()->orderBy('order', 'asc')->get();
+            // The tags under the home tag are the ones decided on above. Any
+            // other tag's page shows the tags filed under it, so keep those.
+            $apps = $item->children()->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
+                ->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
 

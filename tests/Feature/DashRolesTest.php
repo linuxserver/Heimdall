@@ -309,6 +309,22 @@ class DashRolesTest extends TestCase
         $this->assertSame(1, substr_count($response->getContent(), 'data-name="Infrastructure"'));
     }
 
+    public function test_a_pin_toggle_on_a_tag_page_keeps_the_tags_filed_under_it(): void
+    {
+        $this->seed();
+
+        $parent = $this->addTag('Infrastructure');
+        $nested = $this->addTag('Databases');
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $parent->id]);
+        $item = $this->addItemForRole('Monitoring', null, $parent->id, ['pinned' => 0]);
+
+        $this->get('tag/infrastructure')->assertSee('data-name="Databases"', false);
+        $this->post('items/pintoggle/'.$item->id.'/true/'.$parent->id)
+            ->assertStatus(200)
+            ->assertSee('data-name="Monitoring"', false)
+            ->assertSee('data-name="Databases"', false);
+    }
+
     public function test_with_roles_disabled_folders_mode_shows_every_folder(): void
     {
         $this->seed();
