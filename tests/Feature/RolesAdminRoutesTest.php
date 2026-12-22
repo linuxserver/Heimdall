@@ -6,6 +6,7 @@ use App\Application;
 use App\Item;
 use App\ItemTag;
 use App\Jobs\ProcessApps;
+use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
@@ -59,6 +60,8 @@ class RolesAdminRoutesTest extends TestCase
 
     private Item $tag;
 
+    private User $otherUser;
+
     protected function setUp(): void
     {
         parent::setUp();
@@ -74,6 +77,12 @@ class RolesAdminRoutesTest extends TestCase
         $this->item = $this->addItemForRole('Unifi Controller', 'admin', attributes: [
             'description' => json_encode(['password' => self::SECRET]),
         ]);
+        // User 1 cannot be deleted, so users destroy targets this one.
+        $this->otherUser = User::factory()->create();
+
+        // A config view for the view/{name_view} route to render.
+        File::ensureDirectoryExists(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
+        File::put(app_path('SupportedApps/'.self::ENHANCED_APP_NAME.'/config.blade.php'), '<div>config</div>');
     }
 
     protected function tearDown(): void
@@ -104,8 +113,9 @@ class RolesAdminRoutesTest extends TestCase
             '{tag}' => $this->tag->id,
             '{slug}' => $this->tag->url,
             '{user}' => 1,
+            '{other_user}' => $this->otherUser->id,
             // A setting the edit form accepts: system settings 404 there.
-            '{setting}' => 3,
+            '{setting}' => Setting::where('key', 'homepage_search')->value('id'),
             '{url}' => base64_encode('not a url'),
         ]);
         $headers += $this->rolesHeaders($this->roles);
@@ -144,77 +154,85 @@ class RolesAdminRoutesTest extends TestCase
     }
 
     /**
-     * Every admin route, as [method, uri, data].
+     * Every admin route, as [method, uri, data, status the admin gets].
+     *
+     * The status is what the action itself answers. A few cannot succeed
+     * on input a test can give: the api/item actions other than index,
+     * create and store are empty stubs (500), test_config needs an
+     * installed app class (500), websitelookup refuses a URL it cannot
+     * parse (400) rather than reach the network, and import/backup
+     * without a zip fails validation (302 back).
      */
     public static function adminRoutes(): array
     {
         return [
-            'items index' => ['GET', 'items', []],
-            'items create' => ['GET', 'items/create', []],
-            'items store' => ['POST', 'items', ['title' => 'New', 'url' => 'http://new.test', 'pinned' => 1]],
-            'items show' => ['GET', 'items/{item}', []],
-            'items edit' => ['GET', 'items/{item}/edit', []],
-            'items update' => ['PATCH', 'items/{item}', ['title' => 'Renamed', 'url' => 'http://renamed.test']],
-            'items destroy' => ['DELETE', 'items/{item}', []],
-            'items pin' => ['POST', 'items/pin/{item}', []],
-            'items unpin' => ['POST', 'items/unpin/{item}', []],
-            'items restore' => ['POST', 'items/restore/{item}', []],
-            'items pintoggle' => ['POST', 'items/pintoggle/{item}', []],
-            'items websitelookup' => ['GET', 'items/websitelookup/{url}', []],
-            'order' => ['POST', 'order', ['order' => []]],
-            'appload' => ['POST', 'appload', ['app' => 'null']],
-            'test_config' => ['POST', 'test_config', ['data' => ['type' => 'null']]],
-            'check_app_list' => ['POST', 'check_app_list', []],
-            'tags index' => ['GET', 'tags', []],
-            'tags create' => ['GET', 'tags/create', []],
-            'tags store' => ['POST', 'tags', ['title' => 'New Tag', 'pinned' => 1]],
-            'tags edit' => ['GET', 'tags/{tag}/edit', []],
-            'tags update' => ['PATCH', 'tags/{tag}', ['title' => 'Renamed Tag']],
-            'tags destroy' => ['DELETE', 'tags/{tag}', []],
-            'tag add' => ['POST', 'tag/add/{tag}/{item}', []],
-            'tag restore' => ['POST', 'tag/restore/{tag}', []],
-            'users index' => ['GET', 'users', []],
-            'users create' => ['GET', 'users/create', []],
-            'users store' => ['POST', 'users', ['username' => 'someone']],
-            'users show' => ['GET', 'users/{user}', []],
-            'users edit' => ['GET', 'users/{user}/edit', []],
-            'users update' => ['PATCH', 'users/{user}', ['username' => 'admin']],
-            'users destroy' => ['DELETE', 'users/{user}', []],
-            'settings index' => ['GET', 'settings', []],
-            'settings edit' => ['GET', 'settings/edit/{setting}', []],
-            'settings update' => ['PATCH', 'settings/edit/{setting}', ['value' => '1']],
-            'settings clear' => ['POST', 'settings/clear/{setting}', []],
-            'api item index' => ['GET', 'api/item', []],
-            'api item store' => ['POST', 'api/item', ['title' => 'New', 'url' => 'http://new.test']],
-            'api item create' => ['GET', 'api/item/create', []],
-            'api item show' => ['GET', 'api/item/{item}', []],
-            'api item edit' => ['GET', 'api/item/{item}/edit', []],
-            'api item update' => ['PATCH', 'api/item/{item}', []],
-            'api item destroy' => ['DELETE', 'api/item/{item}', []],
-            'import' => ['GET', 'import', []],
-            'import backup' => ['POST', 'import/backup', []],
-            'export backup' => ['GET', 'export/backup', []],
-            'app config view' => ['GET', 'view/null', []],
+            'items index' => ['GET', 'items', [], 200],
+            'items create' => ['GET', 'items/create', [], 200],
+            'items store' => ['POST', 'items', ['title' => 'New', 'url' => 'http://new.test', 'pinned' => 1], 302],
+            'items show' => ['GET', 'items/{item}', [], 200],
+            'items edit' => ['GET', 'items/{item}/edit', [], 200],
+            'items update' => ['PATCH', 'items/{item}', ['title' => 'Renamed', 'url' => 'http://renamed.test'], 302],
+            'items destroy' => ['DELETE', 'items/{item}', [], 302],
+            'items pin' => ['POST', 'items/pin/{item}', [], 302],
+            'items unpin' => ['POST', 'items/unpin/{item}', [], 302],
+            'items restore' => ['POST', 'items/restore/{item}', [], 302],
+            'items pintoggle' => ['POST', 'items/pintoggle/{item}', [], 302],
+            'items websitelookup' => ['GET', 'items/websitelookup/{url}', [], 400],
+            'order' => ['POST', 'order', ['order' => []], 200],
+            'appload' => ['POST', 'appload', ['app' => 'null'], 200],
+            'test_config' => ['POST', 'test_config', ['data' => ['type' => 'null']], 500],
+            'check_app_list' => ['POST', 'check_app_list', [], 302],
+            'tags index' => ['GET', 'tags', [], 200],
+            'tags create' => ['GET', 'tags/create', [], 200],
+            'tags store' => ['POST', 'tags', ['title' => 'New Tag', 'pinned' => 1], 302],
+            'tags edit' => ['GET', 'tags/{tag}/edit', [], 200],
+            'tags update' => ['PATCH', 'tags/{tag}', ['title' => 'Renamed Tag'], 302],
+            'tags destroy' => ['DELETE', 'tags/{tag}', [], 302],
+            'tag add' => ['POST', 'tag/add/{tag}/{item}', [], 200],
+            'tag restore' => ['POST', 'tag/restore/{tag}', [], 302],
+            'users index' => ['GET', 'users', [], 200],
+            'users create' => ['GET', 'users/create', [], 200],
+            'users store' => ['POST', 'users', ['username' => 'someone', 'email' => 'someone@example.test', 'public_front' => 0], 302],
+            'users show' => ['GET', 'users/{user}', [], 200],
+            'users edit' => ['GET', 'users/{user}/edit', [], 200],
+            'users update' => ['PATCH', 'users/{user}', ['username' => 'admin', 'email' => 'admin@example.test', 'public_front' => 0], 302],
+            'users destroy' => ['DELETE', 'users/{other_user}', [], 302],
+            'settings index' => ['GET', 'settings', [], 200],
+            'settings edit' => ['GET', 'settings/edit/{setting}', [], 200],
+            'settings update' => ['PATCH', 'settings/edit/{setting}', ['value' => '1'], 302],
+            'settings clear' => ['POST', 'settings/clear/{setting}', [], 302],
+            'api item index' => ['GET', 'api/item', [], 200],
+            'api item store' => ['POST', 'api/item', ['title' => 'New', 'url' => 'http://new.test'], 200],
+            'api item create' => ['GET', 'api/item/create', [], 200],
+            'api item show' => ['GET', 'api/item/{item}', [], 500],
+            'api item edit' => ['GET', 'api/item/{item}/edit', [], 500],
+            'api item update' => ['PATCH', 'api/item/{item}', [], 500],
+            'api item destroy' => ['DELETE', 'api/item/{item}', [], 500],
+            'import' => ['GET', 'import', [], 200],
+            'import backup' => ['POST', 'import/backup', [], 302],
+            'export backup' => ['GET', 'export/backup', [], 200],
+            'app config view' => ['GET', 'view/'.self::ENHANCED_APP_NAME.'.config', [], 200],
         ];
     }
 
     /**
-     * Routes every role keeps, as [method, uri].
+     * Routes every role keeps, as [method, uri, status].
      */
     public static function publicRoutes(): array
     {
         return [
-            'dash' => ['GET', '/'],
-            'tag page' => ['GET', 'tag/{slug}'],
-            'tag page by resource route' => ['GET', 'tags/{slug}'],
-            'search' => ['GET', 'search?provider=google&q=heimdall'],
-            'search items' => ['GET', 'search/items'],
-            'search autocomplete' => ['GET', 'search/autocomplete?provider=google&q=heimdall'],
-            'get_stats' => ['GET', 'get_stats/{item}'],
-            'single' => ['GET', 'single/null'],
-            'titlecolour' => ['GET', 'titlecolour?color=%23ffffff'],
-            'userselect' => ['GET', 'userselect'],
-            'health' => ['GET', 'health'],
+            'dash' => ['GET', '/', 200],
+            'tag page' => ['GET', 'tag/{slug}', 200],
+            'tag page by resource route' => ['GET', 'tags/{slug}', 200],
+            // Redirects to the search provider.
+            'search' => ['GET', 'search?provider=google&q=heimdall', 302],
+            'search items' => ['GET', 'search/items', 200],
+            'search autocomplete' => ['GET', 'search/autocomplete?provider=google&q=heimdall', 200],
+            'get_stats' => ['GET', 'get_stats/{item}', 200],
+            'single' => ['GET', 'single/null', 200],
+            'titlecolour' => ['GET', 'titlecolour?color=%23ffffff', 200],
+            'userselect' => ['GET', 'userselect', 200],
+            'health' => ['GET', 'health', 200],
         ];
     }
 
@@ -223,7 +241,7 @@ class RolesAdminRoutesTest extends TestCase
      */
 
     #[DataProvider('adminRoutes')]
-    public function test_a_non_admin_role_gets_403_from_admin_routes(string $method, string $uri, array $data): void
+    public function test_a_non_admin_role_gets_403_from_admin_routes(string $method, string $uri, array $data, int $status): void
     {
         $this->actingWithRoles('media');
         $before = $this->storedState();
@@ -235,7 +253,7 @@ class RolesAdminRoutesTest extends TestCase
     }
 
     #[DataProvider('adminRoutes')]
-    public function test_a_request_without_the_roles_header_gets_403_from_admin_routes(string $method, string $uri, array $data): void
+    public function test_a_request_without_the_roles_header_gets_403_from_admin_routes(string $method, string $uri, array $data, int $status): void
     {
         $this->actingWithRoles(null);
         $before = $this->storedState();
@@ -251,7 +269,7 @@ class RolesAdminRoutesTest extends TestCase
      * mode off a password-protected user has to log in first.
      */
     #[DataProvider('adminRoutes')]
-    public function test_admin_routes_send_a_logged_out_visitor_to_the_login_page(string $method, string $uri, array $data): void
+    public function test_admin_routes_send_a_logged_out_visitor_to_the_login_page(string $method, string $uri, array $data, int $status): void
     {
         $user = User::find(1);
         $user->update(['password' => bcrypt('secret')]);
@@ -448,7 +466,8 @@ class RolesAdminRoutesTest extends TestCase
 
         $this->actingWithRoles('admin');
 
-        $this->assertNotSame(429, $this->send('GET', 'items/websitelookup/{url}')->getStatusCode());
+        // The action's own answer to an unparseable URL, not 429.
+        $this->send('GET', 'items/websitelookup/{url}')->assertStatus(400);
     }
 
     public function test_an_admin_route_answers_a_json_client_with_json(): void
@@ -465,23 +484,18 @@ class RolesAdminRoutesTest extends TestCase
      * Allowed: the admin role, and roles mode off
      */
 
-    /**
-     * These only check that the gate lets the request through. Some actions
-     * still fail on the minimal input given here (the api/item stubs, a
-     * test_config without a real app, deleting user 1), as they did before.
-     */
     #[DataProvider('adminRoutes')]
-    public function test_the_admin_role_can_use_admin_routes(string $method, string $uri, array $data): void
+    public function test_the_admin_role_can_use_admin_routes(string $method, string $uri, array $data, int $status): void
     {
         $this->actingWithRoles('media,admin');
 
-        $this->assertNotSame(403, $this->send($method, $uri, $data)->getStatusCode());
+        $this->send($method, $uri, $data)->assertStatus($status);
     }
 
     #[DataProvider('adminRoutes')]
-    public function test_with_roles_mode_off_admin_routes_are_unchanged(string $method, string $uri, array $data): void
+    public function test_with_roles_mode_off_admin_routes_are_unchanged(string $method, string $uri, array $data, int $status): void
     {
-        $this->assertNotSame(403, $this->send($method, $uri, $data)->getStatusCode());
+        $this->send($method, $uri, $data)->assertStatus($status);
     }
 
     public function test_appload_still_returns_the_items_config_to_the_admin_role(): void
@@ -513,11 +527,11 @@ class RolesAdminRoutesTest extends TestCase
      */
 
     #[DataProvider('publicRoutes')]
-    public function test_a_non_admin_role_keeps_the_public_routes(string $method, string $uri): void
+    public function test_a_non_admin_role_keeps_the_public_routes(string $method, string $uri, int $status): void
     {
         $this->actingWithRoles('media');
 
-        $this->assertNotSame(403, $this->send($method, $uri)->getStatusCode());
+        $this->send($method, $uri)->assertStatus($status);
     }
 
     public function test_a_non_admin_role_keeps_the_dashboard_and_tag_pages(): void
