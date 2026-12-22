@@ -36,6 +36,9 @@ function clearStatus() {
 }
 
 /**
+ * Rejects when the server refuses the item, which fetch() does not do on its
+ * own. Asking for JSON makes a failed validation answer 422 instead of a
+ * redirect that fetch() would follow to a 200.
  *
  * @param {object} data
  * @param {string} csrfToken
@@ -46,10 +49,16 @@ const postToApi = (data, csrfToken) =>
     cache: "no-cache",
     redirect: "follow",
     headers: {
+      Accept: "application/json",
       "Content-Type": "application/json",
       "X-CSRF-TOKEN": csrfToken,
     },
     body: JSON.stringify(data),
+  }).then((response) => {
+    if (!response.ok) {
+      throw new Error(`Failed to create item: ${data.title}`);
+    }
+    return response;
   });
 
 /**
