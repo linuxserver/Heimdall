@@ -550,6 +550,13 @@ class RolesAdminRoutesTest extends TestCase
         $this->send('GET', 'search/items')->assertStatus(200)->assertJsonFragment(['title' => 'Plex']);
     }
 
+    public function test_an_unknown_tag_page_is_not_found(): void
+    {
+        $this->actingWithRoles('media');
+
+        $this->send('GET', 'tag/no-such-tag')->assertStatus(404);
+    }
+
     public function test_get_stats_serves_an_item_of_the_visitors_role(): void
     {
         $plex = $this->addItemForRole('Plex', 'media', attributes: ['class' => RolesAdminRoutesStatApp::class]);

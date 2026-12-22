@@ -85,8 +85,7 @@ class TagController extends Controller
      */
     public function show($slug, Request $request): View
     {
-        $item = Item::whereUrl($slug)->first();
-        //print_r($item);
+        $item = Item::whereUrl($slug)->firstOrFail();
         $data['apps'] = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
         $data['tag'] = $item->id;
         $data['all_apps'] = $item->children;
