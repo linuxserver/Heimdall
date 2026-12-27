@@ -48,6 +48,8 @@ class RemoteUserLoginTest extends TestCase
             // What the official image's fastcgi parameters send
             'empty PHP_AUTH_USER' => [['PHP_AUTH_USER' => '', 'PHP_AUTH_PW' => '']],
             'another scheme' => [['HTTP_AUTHORIZATION' => 'Bearer abc.def']],
+            // Apache's PHP module, for a login Apache made without a Basic header
+            'PHP_AUTH_USER without PHP_AUTH_PW' => [['PHP_AUTH_USER' => 'admin']],
         ];
     }
 
@@ -89,7 +91,16 @@ class RemoteUserLoginTest extends TestCase
         }
 
         // A server that keeps the header to itself and passes on what it held
-        $cases['PHP_AUTH_USER only'] = [['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => '']];
+        $cases['PHP_AUTH_USER and an empty PHP_AUTH_PW'] = [['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => '']];
+
+        // The official image fills in PHP_AUTH_PW with the whole header, which
+        // PHP only replaces when the header holds a password
+        $header = $headers['empty password'];
+        $cases['empty password, official image'] = [[
+            'HTTP_AUTHORIZATION' => $header,
+            'PHP_AUTH_USER' => 'admin',
+            'PHP_AUTH_PW' => $header,
+        ]];
 
         return $cases;
     }

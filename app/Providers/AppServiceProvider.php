@@ -81,7 +81,7 @@ class AppServiceProvider extends ServiceProvider
                 $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
                 if ($basicUser !== '' && $basicPassword !== '') {
                     $this->attemptBasicAuth($basicUser, $basicPassword);
-                } elseif ($basicUser === '' && ! $this->hasBasicHeader($server) && ! empty($server['REMOTE_USER'])) {
+                } elseif (! $this->hasBasicHeader($server) && ! empty($server['REMOTE_USER'])) {
                     $user = User::where('username', $server['REMOTE_USER'])->first();
                     if ($user) {
                         \Auth::login($user, true);
@@ -132,8 +132,11 @@ class AppServiceProvider extends ServiceProvider
      *
      * nginx takes $remote_user from that header without checking a password,
      * and many setups pass it on as REMOTE_USER. So REMOTE_USER only counts as
-     * a login made by the web server when there is no such header. This looks
-     * at the header itself: PHP_AUTH_USER can be set, but empty, without one.
+     * a login made by the web server when there is no such header.
+     *
+     * A server may also keep the header to itself and pass on PHP_AUTH_USER and
+     * PHP_AUTH_PW, which can be empty without one. PHP_AUTH_USER alone says
+     * nothing: Apache's PHP module fills it in for any login Apache has made.
      */
     private function hasBasicHeader(array $server): bool
     {
@@ -143,7 +146,7 @@ class AppServiceProvider extends ServiceProvider
             }
         }
 
-        return false;
+        return ($server['PHP_AUTH_USER'] ?? '') !== '' && isset($server['PHP_AUTH_PW']);
     }
 
     /**
