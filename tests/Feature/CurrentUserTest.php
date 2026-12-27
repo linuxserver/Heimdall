@@ -110,6 +110,17 @@ class CurrentUserTest extends TestCase
         $this->assertSame('hash', User::currentUser()->password);
     }
 
+    public function test_deleting_the_user_within_the_request_is_seen(): void
+    {
+        $user = User::factory()->create();
+        $this->withSession(['current_user' => $user]);
+        $this->assertSame($user->id, User::currentUser()->id);
+
+        User::find($user->id)->delete();
+
+        $this->assertSame(1, User::currentUser()->id);
+    }
+
     public function test_switching_user_within_the_request_is_seen(): void
     {
         $other = User::factory()->create();
