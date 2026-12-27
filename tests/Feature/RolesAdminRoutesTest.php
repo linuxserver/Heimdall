@@ -269,10 +269,7 @@ class RolesAdminRoutesTest extends TestCase
     #[DataProvider('adminRoutes')]
     public function test_admin_routes_send_a_logged_out_visitor_to_the_login_page(string $method, string $uri, array $data, int $status): void
     {
-        $user = User::find(1);
-        $user->update(['password' => bcrypt('secret')]);
-        // The session user was cached while booting, before the password was set
-        $this->withSession(['current_user' => $user->fresh()]);
+        User::find(1)->update(['password' => bcrypt('secret')]);
         $before = $this->storedState();
 
         $this->send($method, $uri, $data)->assertRedirect(route('login'));

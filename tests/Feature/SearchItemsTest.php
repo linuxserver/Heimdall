@@ -80,10 +80,7 @@ class SearchItemsTest extends TestCase
     {
         $this->seed();
         $this->addItem(['title' => 'Secret']);
-        $user = User::find(1);
-        $user->update(['password' => bcrypt('secret')]);
-        // The session user was cached while booting, before the password was set
-        $this->withSession(['current_user' => $user->fresh()]);
+        User::find(1)->update(['password' => bcrypt('secret')]);
 
         $this->get('/search/items')->assertRedirect(route('login'));
         $this->getJson('/search/items')->assertUnauthorized();
@@ -114,7 +111,6 @@ class SearchItemsTest extends TestCase
         $this->seed();
         $user = User::find(1);
         $user->forceFill(['password' => bcrypt('secret'), 'public_front' => 1])->save();
-        $this->withSession(['current_user' => $user->fresh()]);
 
         $this->get('/')->assertOk()->assertDontSee('id="quicklauncher"', false);
 

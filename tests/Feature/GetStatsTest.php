@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Item;
+use Database\Seeders\UsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
@@ -37,6 +38,13 @@ class HappyStatApp
 class GetStatsTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(UsersSeeder::class);
+    }
 
     public function test_missing_item_id_does_not_500(): void
     {
