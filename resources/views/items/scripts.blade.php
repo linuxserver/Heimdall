@@ -19,6 +19,15 @@
                 });
             })
 
+            // Icon addresses come from other sites, so they are set as attributes
+            // rather than written into HTML.
+            function setAppImage(src) {
+                $('#appimage').empty().append(
+                    $('<img>').attr('src', src),
+                    $('<input type="hidden" name="icon">').val(src)
+                );
+            }
+
             var availableTags = @json(App\Application::autocomplete());
             console.log(availableTags)
             $( "#appname" ).autocomplete({
@@ -48,7 +57,7 @@
 
             $('#websiteiconoptions').on('click', '.iconbutton', function (e) {
                 const src = $('.selecticon', this).attr('src')
-                $('#appimage').html("<img src='"+src+"' /><input type='hidden' name='icon' value='"+src+"' />");
+                setAppImage(src);
                 $('#tile-preview .app-icon').attr('src', src);
 
             }).on('click', '.selectclose', function () {
@@ -148,17 +157,16 @@
                     if ($('#appname').val() === '') $('#appname').val(websitedata.title)
                     if ($('#appurl').val() === '') $('#appurl').val(websiteurl)
                     $('input[name=pinned]').prop('checked', true);
-                    // $('#appimage').html("<img src='"+websitedata.icons[0]+"' /><input type='hidden' name='icon' value='"+websitedata.icons[0]+"' />");
                     $('#tile-preview .app-icon').attr('src', $('#appimage img').attr('src'));
                     $('#tile-preview .title').text($('#appname').val());
                     $('#websiteiconoptions').html('<div class="header"><span>Select Icon</span><span class="selectclose">Close</span></div><div class="results"></div>')
                     icons.forEach(icon => {
-                        $('#websiteiconoptions .results').append(`
-    <div class="iconbutton">
-        <img class="selecticon" src="${icon}" />
-        <span class="icon-name">${icon.split('/').pop()}</span>
-    </div>
-`);
+                        $('#websiteiconoptions .results').append(
+                            $('<div class="iconbutton">').append(
+                                $('<img class="selecticon">').attr('src', icon),
+                                $('<span class="icon-name">').text(icon.split('/').pop())
+                            )
+                        );
                     })
                     console.log(websitedata)
                 })
@@ -180,7 +188,7 @@
                 } else {
                     $.post('{{ route('appload') }}', { app: appvalue, item_id: itemId }, function(data) {
                         // Main details
-                        $('#appimage').html("<img src='"+data.iconview+"' /><input type='hidden' name='icon' value='"+data.iconview+"' />");
+                        setAppImage(data.iconview);
                         $('input[name=colour]').val(data.colour);
                         $('select[name=appid]').val(data.appid);
                         hueb.setColor( data.colour );
