@@ -59,16 +59,17 @@ class AppServiceProvider extends ServiceProvider
                 // ignoring other schemes and keeping colons in the password. It
                 // would also take a client's own Php-Auth-User/Php-Auth-Pw
                 // headers as the credentials, so those are dropped first.
-                $auth = (new ServerBag(Arr::except(
+                $server = Arr::except(
                     request()->server->all(),
                     ['HTTP_PHP_AUTH_USER', 'HTTP_PHP_AUTH_PW']
-                )))->getHeaders();
+                );
+                $auth = (new ServerBag($server))->getHeaders();
                 $basicUser = (string) ($auth['PHP_AUTH_USER'] ?? '');
                 $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
                 if ($basicUser !== '' && $basicPassword !== '') {
                     $this->attemptBasicAuth($basicUser, $basicPassword);
-                } elseif (isset($_SERVER['REMOTE_USER']) && ! empty($_SERVER['REMOTE_USER'])) {
-                    $user = User::where('username', $_SERVER['REMOTE_USER'])->first();
+                } elseif ($basicUser === '' && ! $this->hasBasicHeader($server) && ! empty($server['REMOTE_USER'])) {
+                    $user = User::where('username', $server['REMOTE_USER'])->first();
                     if ($user) {
                         \Auth::login($user, true);
                         session(['current_user' => $user]);
@@ -111,6 +112,25 @@ class AppServiceProvider extends ServiceProvider
         if (env('APP_URL') != 'http://localhost') {
             \URL::forceRootUrl(env('APP_URL'));
         }
+    }
+
+    /**
+     * Whether the client sent a Basic Authorization header, readable or not.
+     *
+     * nginx takes $remote_user from that header without checking a password,
+     * and many setups pass it on as REMOTE_USER. So REMOTE_USER only counts as
+     * a login made by the web server when there is no such header. This looks
+     * at the header itself: PHP_AUTH_USER can be set, but empty, without one.
+     */
+    private function hasBasicHeader(array $server): bool
+    {
+        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $key) {
+            if (preg_match('/^\s*basic\b/i', (string) ($server[$key] ?? ''))) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
