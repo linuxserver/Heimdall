@@ -36,8 +36,10 @@ if (config('app.url') !== 'http://localhost') {
  * Open to anyone: logging in, picking a user, search and app metadata.
  */
 Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
-Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
-// Starts a new login whatever state the old one is in, so an ended session may use it.
+// These two log out whatever login there is, so an ended session may use them.
+// If it had to log in first, it would return to user.select and be logged out again.
+Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select')
+    ->withoutMiddleware(AuthenticateSession::class);
 Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
     ->withoutMiddleware(AuthenticateSession::class);
 

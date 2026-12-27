@@ -298,6 +298,26 @@ class PasswordChangeSessionsTest extends TestCase
         $this->assertLoggedIn($remember);
     }
 
+    public function test_an_ended_session_can_switch_user_and_log_in(): void
+    {
+        $user = User::find(1);
+        $this->setPassword($user, self::PASSWORD);
+        $member = User::factory()->create(['password' => Hash::make(self::PASSWORD)]);
+        $own = $this->logInWithForm($user);
+        $other = $this->logInWithForm($user);
+
+        $this->changePassword($own, $user);
+
+        // Not sent to log in first, only to be logged out by this page afterwards
+        $this->browse($other, 'GET', '/userselect')->assertOk()->assertSee($member->username);
+        $this->assertSentToLogin($other);
+        $this->browse($other, 'GET', '/userselect/'.$member->id)->assertRedirect(route('dash'));
+        $this->browse($other, 'POST', '/login', ['password' => self::PASSWORD]);
+        $this->assertLoggedIn($other);
+        $this->assertAuthenticatedAs($member);
+        $this->assertLoggedIn($own);
+    }
+
     public function test_an_ended_session_is_not_revived_by_an_unknown_autologin_link(): void
     {
         $user = User::find(1);
