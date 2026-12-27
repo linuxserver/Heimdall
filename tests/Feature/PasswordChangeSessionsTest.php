@@ -251,9 +251,13 @@ class PasswordChangeSessionsTest extends TestCase
         $own = $this->logInWithForm($user);
         $other = $this->logInWithForm($user);
 
+        $before = $this->onlySessionCookie($own);
+
         $this->changeThroughForm($own, $user, ['email' => 'new@example.com']);
 
         $this->assertSame('new@example.com', $user->fresh()->email);
+        // Not logged in again either, which would have started a new session
+        $this->assertSame($before, $this->onlySessionCookie($own));
         $this->assertLoggedIn($own);
         $this->assertLoggedIn($other);
     }
