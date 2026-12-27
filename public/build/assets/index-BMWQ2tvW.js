@@ -2709,6 +2709,29 @@ function showIconOptions(icons) {
 }
 // resources/assets/js/websiteLookup.js
 /**
+* The full address of what was typed, with everything outside ASCII encoded.
+*
+* @param {string} input
+* @returns {?string} null when it is not an address, e.g. without a scheme
+*/
+function parseAddress(input) {
+	try {
+		return new URL(input).href;
+	} catch (error) {
+		return null;
+	}
+}
+/**
+* Encode an address from parseAddress() as a single path segment: URL-safe
+* base64, because standard base64 may contain a "/".
+*
+* @param {string} address
+* @returns {string}
+*/
+function encodeAddress(address) {
+	return btoa(address).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
+}
+/**
 * Read the title and the icon links from the source of a web page.
 *
 * @param {string} html
@@ -2727,6 +2750,8 @@ window.Sortable = Sortable$1;
 window.Huebee = import_huebee.default;
 window.setAppImage = setAppImage;
 window.showIconOptions = showIconOptions;
+window.encodeAddress = encodeAddress;
+window.parseAddress = parseAddress;
 window.parseWebsite = parseWebsite;
 // resources/assets/js/jquery-ui.min.js
 /*! jQuery UI - v1.13.2 - 2023-02-04

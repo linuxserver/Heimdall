@@ -547,11 +547,14 @@ class ItemController extends Controller
      * The form's script parses the body itself, so it is sent as plain text:
      * a browser that opens this address shows the source, not the page.
      *
-     * @param $url base64-encoded URL
+     * @param $url URL encoded as URL-safe base64, which has no "/" to break the
+     *     route; standard base64 is accepted as well
      */
     public function websitelookup($url): Response
     {
-        $decodedUrl = base64_decode($url);
+        // Strict: characters that are not base64 would otherwise be dropped,
+        // which can leave a different URL.
+        $decodedUrl = base64_decode(strtr($url, '-_', '+/'), true);
 
         // Validate the URL format.
         if (filter_var($decodedUrl, FILTER_VALIDATE_URL) === false) {

@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import { after, test } from "node:test";
 import { JSDOM } from "jsdom";
-import parseWebsite from "../../resources/assets/js/websiteLookup.js";
+import { parseWebsite } from "../../resources/assets/js/websiteLookup.js";
 
 const { window } = new JSDOM();
 global.DOMParser = window.DOMParser;

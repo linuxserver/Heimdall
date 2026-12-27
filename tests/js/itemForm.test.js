@@ -36,8 +36,9 @@ const builtBundle = () => {
 
 const address = "https://example.com/icon.png'data-extra='1";
 
-// The page the next website lookup finds
+// The page the next website lookup finds, and the address each one asked for
 let page;
+const lookups = [];
 
 before(async () => {
   window.eval(readFileSync("public/js/jquery.min.js", "utf8"));
@@ -45,6 +46,7 @@ before(async () => {
   $.fn.select2 = () => {};
   $.get = (url, ...args) => {
     if (url.includes("items/websitelookup/")) {
+      lookups.push(url);
       args.at(-1)(page);
     }
   };
@@ -86,8 +88,10 @@ const assertIconSet = () => {
   ]);
 };
 
-const search = (html) => {
+const search = (html, website = "https://example.com/") => {
   page = html;
+  lookups.length = 0;
+  window.$("#website").val(website);
   window.$("#appname, #appurl").val("");
   window.$("#websiteiconoptions").empty();
   window.$("#searchwebsite button").trigger("click");
@@ -121,6 +125,32 @@ test("a website without a title has its icons listed and no name", () => {
   assert.deepEqual(listedIcons(), ["https://example.com/icon.png"]);
   assert.equal(document.querySelector("#appname").value, "");
 });
+
+Object.entries({
+  "https://example.com/?q=???": "https://example.com/?q=???",
+  "https://例え.jp/パス": "https://xn--r8jz45g.jp/%E3%83%91%E3%82%B9",
+}).forEach(([website, asked]) => {
+  test(`${website} is looked up as one path segment`, () => {
+    search("<title>Example</title>", website);
+
+    assert.equal(lookups.length, 1);
+    const [, encoded] = lookups[0].split("items/websitelookup/");
+    assert.match(encoded, /^[\w-]+$/);
+    assert.equal(Buffer.from(encoded, "base64url").toString(), asked);
+    assert.equal(document.querySelector("#appurl").value, website);
+  });
+});
+
+["", "example.com", "nas:8080", "nas.local:8080/app", "https:e.com"].forEach(
+  (website) => {
+    test(`"${website}" is not an address, so it is not looked up`, () => {
+      search("<title>Example</title>", website);
+
+      assert.deepEqual(lookups, []);
+      assert.equal(document.querySelector("#appurl").value, "");
+    });
+  }
+);
 
 test("the icon of a chosen app type is set unchanged", () => {
   window.$("#appimage").empty();

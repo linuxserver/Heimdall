@@ -82,8 +82,11 @@
             $('#searchwebsite').on('click', 'button.btn', function (e) {
                 e.preventDefault()
                 let websiteurl = $('#searchwebsite input').val()
-                website = btoa(websiteurl)
-                $.get(base + 'items/websitelookup/' + website, function (data) {
+                const address = parseAddress(websiteurl)
+                // "nas:8080" and "https:nas" parse too, but the first can only be refused
+                // and the second would not work as the address of the tile
+                if (address === null || !/^\s*https?:\/\//i.test(websiteurl)) return
+                $.get(base + 'items/websitelookup/' + encodeAddress(address), function (data) {
                     const url = new URL(websiteurl)
                     const websitedata = parseWebsite(data)
                     const icons = []
@@ -129,7 +132,6 @@
                     showIconOptions(icons)
                     console.log(websitedata)
                 })
-                console.log(website)
             })
 
             $('.optdetails button.dark').on('click', function (e) {

@@ -7,6 +7,7 @@ use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
@@ -26,7 +27,20 @@ class WebsiteLookupSsrfTest extends TestCase
 
     private function lookup(string $url)
     {
-        return $this->get('/items/websitelookup/' . base64_encode($url));
+        return $this->lookupEncoded($this->encode($url));
+    }
+
+    private function lookupEncoded(string $encoded)
+    {
+        return $this->get('/items/websitelookup/' . $encoded);
+    }
+
+    /**
+     * URL-safe base64 without padding, as the item form sends it.
+     */
+    private function encode(string $url): string
+    {
+        return rtrim(strtr(base64_encode($url), '+/', '-_'), '=');
     }
 
     public function test_public_url_body_is_returned(): void
@@ -95,5 +109,76 @@ class WebsiteLookupSsrfTest extends TestCase
         $this->seed();
 
         $this->lookup('not a url')->assertStatus(400);
+    }
+
+    /**
+     * Addresses that encode to each of the characters standard and URL-safe
+     * base64 disagree on, with each length of padding.
+     */
+    public static function encodedAddresses(): array
+    {
+        return [
+            'slash' => ['http://93.184.216.34/?q=???abc', '_', 0],
+            'plus' => ['http://93.184.216.34/?q=~~~', '-', 0],
+            'slash, one padding character' => ['http://93.184.216.34/?q=???ab', '_', 1],
+            'slash, two padding characters' => ['http://93.184.216.34/?q=???a', '_', 2],
+        ];
+    }
+
+    #[DataProvider('encodedAddresses')]
+    public function test_url_safe_base64_is_fetched_as_the_right_address(
+        string $url,
+        string $urlSafe,
+        int $padding
+    ): void {
+        $this->assertStringContainsString($urlSafe, $this->encode($url));
+        $this->assertSame($padding, substr_count(base64_encode($url), '='));
+
+        $this->seed();
+        $mock = $this->bindFetcher(new MockHandler([new Response(200, [], 'found')]));
+
+        $this->lookup($url)->assertStatus(200)->assertSee('found');
+
+        $this->assertSame($url, (string) $mock->getLastRequest()->getUri());
+    }
+
+    public function test_standard_base64_is_still_accepted(): void
+    {
+        $url = 'http://93.184.216.34/?q=~~~a';
+        $encoded = base64_encode($url);
+        $this->assertStringContainsString('+', $encoded);
+        $this->assertStringEndsWith('=', $encoded);
+
+        $this->seed();
+        $mock = $this->bindFetcher(new MockHandler([new Response(200, [], 'found')]));
+
+        $this->lookupEncoded($encoded)->assertStatus(200);
+
+        $this->assertSame($url, (string) $mock->getLastRequest()->getUri());
+    }
+
+    public function test_a_private_url_in_url_safe_base64_is_forbidden(): void
+    {
+        $url = 'http://127.0.0.1:8080/?q=???';
+        $this->assertMatchesRegularExpression('/[-_]/', $this->encode($url));
+
+        $this->seed();
+        $mock = $this->bindFetcher(new MockHandler([new Response(200, [], 'internal')]));
+
+        $this->lookup($url)->assertStatus(403);
+
+        $this->assertCount(1, $mock, 'no request should have been sent');
+    }
+
+    public function test_an_address_that_is_not_base64_is_a_bad_request(): void
+    {
+        $this->seed();
+        $mock = $this->bindFetcher(new MockHandler([new Response(200, [], 'found')]));
+
+        $this->lookupEncoded('***')->assertStatus(400);
+        // Without the stray character this is a valid address
+        $this->lookupEncoded('*' . $this->encode('http://93.184.216.34/'))->assertStatus(400);
+
+        $this->assertCount(1, $mock, 'no request should have been sent');
     }
 }
