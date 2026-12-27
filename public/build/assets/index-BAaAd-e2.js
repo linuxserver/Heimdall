@@ -5346,7 +5346,7 @@ function getQueueInterval(dataOnly, active) {
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
-	return () => fetch(`get_stats/${id}`).then((response) => {
+	return () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
 		if (response.ok) return response.json();
 		throw new Error(`Network response was not ok: ${response.status}`);
 	}).then((data) => {

@@ -5,8 +5,6 @@ import { JSDOM } from "jsdom";
 import {
   setAppImage,
   showIconOptions,
-  // Node needs the extension
-  // eslint-disable-next-line import/extensions
 } from "../../resources/assets/js/itemIcons.js";
 
 const { window } = new JSDOM("", { runScripts: "outside-only" });
