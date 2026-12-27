@@ -82,76 +82,23 @@
             $('#searchwebsite').on('click', 'button.btn', function (e) {
                 e.preventDefault()
                 let websiteurl = $('#searchwebsite input').val()
-                website = btoa(websiteurl)
-                $.get(base + 'items/websitelookup/' + website, function (data) {
-                    const url = new URL(websiteurl)
-                    const websitedata = {}
-                    const parser = new DOMParser()
-                    const document = parser.parseFromString(data, 'text/html')
-
-                    const links = document.getElementsByTagName('link')
-                    websitedata.title = document.getElementsByTagName('title')[0].innerText
-                    const metas = document.getElementsByTagName('meta')
-                    const icons = []
-
-                    for (let i = 0; i < metas.length; i++) {
-                        if (metas[i].getAttribute('name') === 'description') {
-                            websitedata.description = metas[i].getAttribute('content')
-                        }
-                    }
-
-                    for (let i = 0; i < links.length; i++) {
-                        const link = links[i]
-                        const rel = link.getAttribute('rel')
-                        if (rel) {
-                            if (rel.toLowerCase().indexOf('icon') > -1) {
-                                const href = link.getAttribute('href')
-                                // Make sure href is not null / undefined
-                                if (href) {
-                                    if (href.toLowerCase().indexOf('https:') === -1 && href.toLowerCase().indexOf('http:') === -1 && href.indexOf('//') !== 0) {
-                                        let finalBase = ''
-                                        if (websiteurl.endsWith('/')) {
-                                            const baseurl = websiteurl.split('/')
-                                            baseurl.pop()
-                                            finalBase = baseurl.join('/')
-                                        } else {
-                                            finalBase = websiteurl
-                                        }
-
-                                        let absoluteHref = finalBase
-
-                                        if (href.indexOf('/') === 0) {
-                                            absoluteHref += href
-                                        } else {
-                                            const path = url.pathname.split('/')
-                                            path.pop()
-                                            const finalPath = path.join('/')
-                                            absoluteHref += finalPath + '/' + href
-                                        }
-                                        icons.push(encodeURI(absoluteHref))
-                                    } else if (href.indexOf('//') === 0) {
-                                        // Absolute url with no protocol
-                                        const absoluteUrl = url.protocol + href
-                                        icons.push(encodeURI(absoluteUrl))
-                                    } else {
-                                    // Absolute
-                                        icons.push(encodeURI(href))
-                                    }
-                                }
-                            }
-                        }
-                    }
-                    websitedata.icons = icons
+                const address = parseAddress(websiteurl)
+                // "nas:8080" and "https:nas" parse too, but the first can only be refused
+                // and the second would not work as the address of the tile
+                if (address === null || !/^\s*https?:\/\//i.test(websiteurl)) return
+                $.get(base + 'items/websitelookup/' + encodeAddress(address), function (data, status, xhr) {
+                    // A redirect may have led to another address than the one asked for
+                    const pageUrl = parseAddress(xhr.getResponseHeader('X-Lookup-Url')) || address
+                    const websitedata = parseWebsite(data, pageUrl)
 
                     if ($('#appname').val() === '') $('#appname').val(websitedata.title)
                     if ($('#appurl').val() === '') $('#appurl').val(websiteurl)
                     $('input[name=pinned]').prop('checked', true);
                     $('#tile-preview .app-icon').attr('src', $('#appimage img').attr('src'));
                     $('#tile-preview .title').text($('#appname').val());
-                    showIconOptions(icons)
+                    showIconOptions(websitedata.icons)
                     console.log(websitedata)
                 })
-                console.log(website)
             })
 
             $('.optdetails button.dark').on('click', function (e) {
