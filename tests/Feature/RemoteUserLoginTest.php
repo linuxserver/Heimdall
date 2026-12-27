@@ -106,9 +106,7 @@ class RemoteUserLoginTest extends TestCase
 
     public function test_the_correct_basic_password_still_logs_in(): void
     {
-        $this->getAsRemoteUser([
-            'HTTP_AUTHORIZATION' => 'Basic '.base64_encode($this->username.':'.self::PASSWORD),
-        ]);
+        $this->withBasicAuth($this->username, self::PASSWORD)->getAsRemoteUser([]);
 
         $this->assertAuthenticatedAs(User::find(1));
     }
