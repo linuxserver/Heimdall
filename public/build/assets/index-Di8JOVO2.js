@@ -2707,11 +2707,27 @@ function showIconOptions(icons) {
 		$("#websiteiconoptions .results").append($("<div class=\"iconbutton\">").append($("<img class=\"selecticon\">").attr("src", icon), $("<span class=\"icon-name\">").text(icon.split("/").pop())));
 	});
 }
+// resources/assets/js/websiteLookup.js
+/**
+* Read the title and the icon links from the source of a web page.
+*
+* @param {string} html
+* @returns {{title: string, iconLinks: string[]}} title is empty when the page
+*   has none; iconLinks are the addresses as the page wrote them
+*/
+function parseWebsite(html) {
+	const page = new DOMParser().parseFromString(html, "text/html");
+	return {
+		title: page.title,
+		iconLinks: [...page.querySelectorAll("link[rel][href]")].filter((link) => link.getAttribute("rel").toLowerCase().includes("icon")).map((link) => link.getAttribute("href")).filter((href) => href !== "")
+	};
+}
 // resources/assets/js/globals.js
 window.Sortable = Sortable$1;
 window.Huebee = import_huebee.default;
 window.setAppImage = setAppImage;
 window.showIconOptions = showIconOptions;
+window.parseWebsite = parseWebsite;
 // resources/assets/js/jquery-ui.min.js
 /*! jQuery UI - v1.13.2 - 2023-02-04
 * http://jqueryui.com

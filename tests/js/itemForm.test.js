@@ -36,13 +36,16 @@ const builtBundle = () => {
 
 const address = "https://example.com/icon.png'data-extra='1";
 
+// The page the next website lookup finds
+let page;
+
 before(async () => {
   window.eval(readFileSync("public/js/jquery.min.js", "utf8"));
   const { $ } = window;
   $.fn.select2 = () => {};
   $.get = (url, ...args) => {
     if (url.includes("items/websitelookup/")) {
-      args.at(-1)(`<title>Example</title><link rel="icon" href="${address}">`);
+      args.at(-1)(page);
     }
   };
   $.post = (url, data, callback) => {
@@ -83,8 +86,18 @@ const assertIconSet = () => {
   ]);
 };
 
-test("an icon found on a website is listed and picked unchanged", () => {
+const search = (html) => {
+  page = html;
+  window.$("#appname, #appurl").val("");
+  window.$("#websiteiconoptions").empty();
   window.$("#searchwebsite button").trigger("click");
+};
+
+const listedIcons = () =>
+  attributes("#websiteiconoptions .selecticon").map(({ src }) => src);
+
+test("an icon found on a website is listed and picked unchanged", () => {
+  search(`<title>Example</title><link rel="icon" href="${address}">`);
 
   assert.deepEqual(attributes("#websiteiconoptions .results *"), [
     { class: "iconbutton" },
@@ -94,6 +107,19 @@ test("an icon found on a website is listed and picked unchanged", () => {
 
   window.$("#websiteiconoptions .iconbutton").trigger("click");
   assertIconSet();
+});
+
+test("the title of a website becomes the name", () => {
+  search("<title>Example</title>");
+
+  assert.equal(document.querySelector("#appname").value, "Example");
+});
+
+test("a website without a title has its icons listed and no name", () => {
+  search(`<link rel="icon" href="https://example.com/icon.png">`);
+
+  assert.deepEqual(listedIcons(), ["https://example.com/icon.png"]);
+  assert.equal(document.querySelector("#appname").value, "");
 });
 
 test("the icon of a chosen app type is set unchanged", () => {

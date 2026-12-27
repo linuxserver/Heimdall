@@ -85,60 +85,38 @@
                 website = btoa(websiteurl)
                 $.get(base + 'items/websitelookup/' + website, function (data) {
                     const url = new URL(websiteurl)
-                    const websitedata = {}
-                    const parser = new DOMParser()
-                    const document = parser.parseFromString(data, 'text/html')
-
-                    const links = document.getElementsByTagName('link')
-                    websitedata.title = document.getElementsByTagName('title')[0].innerText
-                    const metas = document.getElementsByTagName('meta')
+                    const websitedata = parseWebsite(data)
                     const icons = []
 
-                    for (let i = 0; i < metas.length; i++) {
-                        if (metas[i].getAttribute('name') === 'description') {
-                            websitedata.description = metas[i].getAttribute('content')
-                        }
-                    }
-
-                    for (let i = 0; i < links.length; i++) {
-                        const link = links[i]
-                        const rel = link.getAttribute('rel')
-                        if (rel) {
-                            if (rel.toLowerCase().indexOf('icon') > -1) {
-                                const href = link.getAttribute('href')
-                                // Make sure href is not null / undefined
-                                if (href) {
-                                    if (href.toLowerCase().indexOf('https:') === -1 && href.toLowerCase().indexOf('http:') === -1 && href.indexOf('//') !== 0) {
-                                        let finalBase = ''
-                                        if (websiteurl.endsWith('/')) {
-                                            const baseurl = websiteurl.split('/')
-                                            baseurl.pop()
-                                            finalBase = baseurl.join('/')
-                                        } else {
-                                            finalBase = websiteurl
-                                        }
-
-                                        let absoluteHref = finalBase
-
-                                        if (href.indexOf('/') === 0) {
-                                            absoluteHref += href
-                                        } else {
-                                            const path = url.pathname.split('/')
-                                            path.pop()
-                                            const finalPath = path.join('/')
-                                            absoluteHref += finalPath + '/' + href
-                                        }
-                                        icons.push(encodeURI(absoluteHref))
-                                    } else if (href.indexOf('//') === 0) {
-                                        // Absolute url with no protocol
-                                        const absoluteUrl = url.protocol + href
-                                        icons.push(encodeURI(absoluteUrl))
-                                    } else {
-                                    // Absolute
-                                        icons.push(encodeURI(href))
-                                    }
-                                }
+                    for (const href of websitedata.iconLinks) {
+                        if (href.toLowerCase().indexOf('https:') === -1 && href.toLowerCase().indexOf('http:') === -1 && href.indexOf('//') !== 0) {
+                            let finalBase = ''
+                            if (websiteurl.endsWith('/')) {
+                                const baseurl = websiteurl.split('/')
+                                baseurl.pop()
+                                finalBase = baseurl.join('/')
+                            } else {
+                                finalBase = websiteurl
                             }
+
+                            let absoluteHref = finalBase
+
+                            if (href.indexOf('/') === 0) {
+                                absoluteHref += href
+                            } else {
+                                const path = url.pathname.split('/')
+                                path.pop()
+                                const finalPath = path.join('/')
+                                absoluteHref += finalPath + '/' + href
+                            }
+                            icons.push(encodeURI(absoluteHref))
+                        } else if (href.indexOf('//') === 0) {
+                            // Absolute url with no protocol
+                            const absoluteUrl = url.protocol + href
+                            icons.push(encodeURI(absoluteUrl))
+                        } else {
+                        // Absolute
+                            icons.push(encodeURI(href))
                         }
                     }
                     websitedata.icons = icons
