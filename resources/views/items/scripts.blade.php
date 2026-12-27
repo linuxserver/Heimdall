@@ -19,13 +19,15 @@
                 });
             })
 
-            // Icon addresses come from other sites, so they are set as attributes
+            // Show an icon in the form and the preview, and submit it with the form.
+            // Its address may come from another site, so it is set as an attribute
             // rather than written into HTML.
             function setAppImage(src) {
                 $('#appimage').empty().append(
                     $('<img>').attr('src', src),
                     $('<input type="hidden" name="icon">').val(src)
                 );
+                $('#tile-preview .app-icon').attr('src', src);
             }
 
             var availableTags = @json(App\Application::autocomplete());
@@ -58,8 +60,6 @@
             $('#websiteiconoptions').on('click', '.iconbutton', function (e) {
                 const src = $('.selecticon', this).attr('src')
                 setAppImage(src);
-                $('#tile-preview .app-icon').attr('src', src);
-
             }).on('click', '.selectclose', function () {
                 $('#websiteiconoptions').html('')
             })
@@ -194,7 +194,6 @@
                         hueb.setColor( data.colour );
                         $('input[name=pinned]').prop('checked', true);
                         // Preview details
-                        $('#tile-preview .app-icon').attr('src', data.iconview);
                         $('#appdescription').val(data.description);
                         if($('#appname').val() === '') {
                             $('#appname').val(data.name)
