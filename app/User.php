@@ -135,7 +135,7 @@ class User extends Authenticatable
         $stored = session('current_user');
 
         $loaded = request()->attributes->get(self::CURRENT_USER);
-        if ($stored && $loaded?->is($stored)) {
+        if ($loaded?->is($stored)) {
             return $loaded;
         }
 
