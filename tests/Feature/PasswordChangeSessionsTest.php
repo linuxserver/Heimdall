@@ -108,20 +108,21 @@ class PasswordChangeSessionsTest extends TestCase
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
     }
 
-    private function onlyRememberCookie(array $browser): array
+    private function onlyCookie(array $browser, string $name): array
     {
-        $name = Auth::guard()->getRecallerName();
         $this->assertArrayHasKey($name, $browser);
 
         return [$name => $browser[$name]];
     }
 
+    private function onlyRememberCookie(array $browser): array
+    {
+        return $this->onlyCookie($browser, Auth::guard()->getRecallerName());
+    }
+
     private function onlySessionCookie(array $browser): array
     {
-        $name = config('session.cookie');
-        $this->assertArrayHasKey($name, $browser);
-
-        return [$name => $browser[$name]];
+        return $this->onlyCookie($browser, config('session.cookie'));
     }
 
     public function test_changing_your_own_password_ends_your_other_sessions(): void
