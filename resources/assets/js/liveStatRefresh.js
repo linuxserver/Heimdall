@@ -64,7 +64,9 @@ function createUpdateJob(container, queue) {
   const isDataOnly = container.getAttribute("data-dataonly") === "1";
 
   return () =>
-    fetch(`get_stats/${id}`)
+    // Asking for JSON gets a 401 when a login is needed. A redirect would make
+    // this address the page to return to after logging in.
+    fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } })
       .then((response) => {
         if (response.ok) {
           return response.json();

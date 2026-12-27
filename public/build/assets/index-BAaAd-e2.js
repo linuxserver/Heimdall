@@ -2185,7 +2185,7 @@ var require_unipointer = /* @__PURE__ */ __commonJSMin(((exports, module) => {
 		return Unipointer;
 	});
 }));
-// resources/assets/js/globals.js
+// resources/assets/js/itemIcons.js
 var import_huebee = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exports, module) => {
 	/**
 	* Huebee v2.0.0
@@ -2687,8 +2687,31 @@ var import_huebee = /* @__PURE__ */ __toESM((/* @__PURE__ */ __commonJSMin(((exp
 		return Huebee;
 	});
 })))(), 1);
+/**
+* Show an icon in the form and the preview, and submit it with the form.
+*
+* @param {string} src
+*/
+function setAppImage(src) {
+	$("#appimage").empty().append($("<img>").attr("src", src), $("<input type=\"hidden\" name=\"icon\">").val(src));
+	$("#tile-preview .app-icon").attr("src", src);
+}
+/**
+* List the icons found on a website for the user to pick from.
+*
+* @param {string[]} icons
+*/
+function showIconOptions(icons) {
+	$("#websiteiconoptions").html("<div class=\"header\"><span>Select Icon</span><span class=\"selectclose\">Close</span></div><div class=\"results\"></div>");
+	icons.forEach((icon) => {
+		$("#websiteiconoptions .results").append($("<div class=\"iconbutton\">").append($("<img class=\"selecticon\">").attr("src", icon), $("<span class=\"icon-name\">").text(icon.split("/").pop())));
+	});
+}
+// resources/assets/js/globals.js
 window.Sortable = Sortable$1;
 window.Huebee = import_huebee.default;
+window.setAppImage = setAppImage;
+window.showIconOptions = showIconOptions;
 // resources/assets/js/jquery-ui.min.js
 /*! jQuery UI - v1.13.2 - 2023-02-04
 * http://jqueryui.com
@@ -5323,7 +5346,7 @@ function getQueueInterval(dataOnly, active) {
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
-	return () => fetch(`get_stats/${id}`).then((response) => {
+	return () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
 		if (response.ok) return response.json();
 		throw new Error(`Network response was not ok: ${response.status}`);
 	}).then((data) => {

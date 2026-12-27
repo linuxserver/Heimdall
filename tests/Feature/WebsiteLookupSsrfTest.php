@@ -39,6 +39,19 @@ class WebsiteLookupSsrfTest extends TestCase
             ->assertSee('<title>Public</title>', false);
     }
 
+    public function test_the_body_is_returned_unchanged_as_plain_text(): void
+    {
+        $this->seed();
+        $body = "<!doctype html>\n<title>Caf\u{e9} & co</title><script>var a = '\"';</script>\n";
+        $this->bindFetcher(new MockHandler([new Response(200, ['Content-Type' => 'text/html'], $body)]));
+
+        $response = $this->lookup('http://93.184.216.34/')->assertStatus(200);
+
+        $this->assertSame($body, $response->getContent());
+        $this->assertSame('text/plain; charset=utf-8', strtolower($response->headers->get('Content-Type')));
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+    }
+
     public function test_direct_private_url_is_forbidden(): void
     {
         $this->seed();

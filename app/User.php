@@ -70,6 +70,20 @@ class User extends Authenticatable
     ];
 
     /**
+     * Request attribute holding the user currentUser() has already loaded.
+     */
+    private const CURRENT_USER = 'heimdall.current_user';
+
+    protected static function booted(): void
+    {
+        // Any instance of the row may have been the one written.
+        $forget = fn () => request()->attributes->remove(self::CURRENT_USER);
+
+        static::saved($forget);
+        static::deleted($forget);
+    }
+
+    /**
      * @return mixed
      */
     public function getId()
@@ -107,19 +121,30 @@ class User extends Authenticatable
         return $this->belongsToMany(Setting::class)->withPivot('uservalue');
     }
 
+    /**
+     * The user whose dashboard this visitor sees: the one held in the session,
+     * or the guest default. A visitor need not be logged in as them; see
+     * isOpenToVisitor().
+     *
+     * The session's copy is as old as the session, so only its id is used and
+     * the row is read again, once per request: a page asks for this user with
+     * every item query and setting. A user deleted since then counts as none.
+     */
     public static function currentUser()
     {
-        $current_user = session('current_user');
-        if ($current_user) { // if logged in, set this user
-            return $current_user;
-        } else { // not logged in, get first user
-            $user = self::where('public_front', true)->first();
-            if (! $user) {
-                $user = self::first();
-            }
-            session(['current_user' => $user]);
+        $stored = session('current_user');
 
-            return $user;
+        $loaded = request()->attributes->get(self::CURRENT_USER);
+        if ($loaded?->is($stored)) {
+            return $loaded;
         }
+
+        $user = $stored ? self::find($stored->getKey()) : null;
+        $user ??= self::where('public_front', true)->first() ?? self::first();
+
+        session(['current_user' => $user]);
+        request()->attributes->set(self::CURRENT_USER, $user);
+
+        return $user;
     }
 }

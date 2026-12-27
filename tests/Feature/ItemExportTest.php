@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Item;
+use Database\Seeders\UsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
 use Illuminate\Support\Facades\DB;
@@ -12,6 +13,13 @@ class ItemExportTest extends TestCase
 {
 
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(UsersSeeder::class);
+    }
 
     public function test_returns_empty_jsonarray_when_there_are_no_items_in_the_db(): void
     {

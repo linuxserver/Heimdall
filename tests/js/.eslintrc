@@ -1,0 +1,8 @@
+{
+    "parserOptions": {
+        "ecmaVersion": 2020
+    },
+    "rules": {
+        "import/extensions": "off"
+    }
+}

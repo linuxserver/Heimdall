@@ -3,12 +3,20 @@
 namespace Tests\Feature;
 
 use App\Item;
+use Database\Seeders\UsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class ItemListTest extends TestCase
 {
     use RefreshDatabase;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed(UsersSeeder::class);
+    }
 
     protected function addItemWithTitleToDB($title)
     {

@@ -27,6 +27,9 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->trustHosts();
         $middleware->replace(\Illuminate\Http\Middleware\TrustHosts::class, \App\Http\Middleware\TrustHosts::class);
 
+        // Changing a password ends that user's other sessions.
+        $middleware->authenticateSessions();
+
         // The dashboard gate and the admin check run before throttling and
         // route-model binding: a refused request uses none of a throttle's
         // quota, and gets 403 whether or not the id it names exists.
@@ -37,6 +40,11 @@ return Application::configure(basePath: dirname(__DIR__))
         $middleware->prependToPriorityList(
             before: \Illuminate\Routing\Middleware\ThrottleRequests::class,
             prepend: \App\Http\Middleware\RequireAdminRole::class,
+        );
+        // An ended session is refused before either of them looks at it.
+        $middleware->prependToPriorityList(
+            before: \App\Http\Middleware\CheckAllowed::class,
+            prepend: \Illuminate\Session\Middleware\AuthenticateSession::class,
         );
 
         $middleware->alias([

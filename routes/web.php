@@ -14,6 +14,7 @@ use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -35,8 +36,12 @@ if (config('app.url') !== 'http://localhost') {
  * Open to anyone: logging in, picking a user, search and app metadata.
  */
 Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
-Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
-Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin');
+// These two log out whatever login there is, so an ended session may use them.
+// If it had to log in first, it would return to user.select and be logged out again.
+Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select')
+    ->withoutMiddleware(AuthenticateSession::class);
+Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
+    ->withoutMiddleware(AuthenticateSession::class);
 
 Route::get('single/{appid}', function ($appid) {
     return json_encode(Application::single($appid));
