@@ -19,7 +19,6 @@ use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
-use Psr\Http\Message\StreamInterface;
 use Illuminate\Http\Response;
 use enshrined\svgSanitize\Sanitizer;
 
@@ -545,9 +544,12 @@ class ItemController extends Controller
      * Fetch the body of a caller-supplied URL for the add-item form's
      * title and icon discovery. Blocked or unreachable URLs return 403.
      *
+     * The form's script parses the body itself, so it is sent as plain text:
+     * a browser that opens this address shows the source, not the page.
+     *
      * @param $url base64-encoded URL
      */
-    public function websitelookup($url): StreamInterface
+    public function websitelookup($url): Response
     {
         $decodedUrl = base64_decode($url);
 
@@ -564,7 +566,10 @@ class ItemController extends Controller
             abort(Response::HTTP_FORBIDDEN, 'Access to the requested resource is not allowed or the resource is unavailable.');
         }
 
-        return $response->getBody();
+        return response((string) $response->getBody(), Response::HTTP_OK, [
+            'Content-Type' => 'text/plain; charset=UTF-8',
+            'X-Content-Type-Options' => 'nosniff',
+        ]);
     }
 
     /**
