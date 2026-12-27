@@ -8,10 +8,12 @@ use App\Jobs\UpdateApps;
 use App\Setting;
 use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
+use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
 use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
@@ -51,6 +53,17 @@ class AppServiceProvider extends ServiceProvider
 
         $lang = Setting::fetch('language');
         \App::setLocale($lang);
+
+        // AuthenticateSession ends a session whose stored password hash is no
+        // longer the user's. The guard stores none for a user without a
+        // password, and the middleware would then take on whichever hash it
+        // finds later, so record what the password was at every login.
+        Event::listen(function (Login $event) {
+            session()->put(
+                'password_hash_'.$event->guard,
+                \Auth::guard($event->guard)->hashPasswordForCookie($event->user->getAuthPassword())
+            );
+        });
 
         // User specific settings need to go here as session isn't available at this point in the app
         view()->composer('*', function ($view) {

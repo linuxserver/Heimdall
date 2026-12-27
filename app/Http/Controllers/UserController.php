@@ -135,6 +135,12 @@ class UserController extends Controller
 
         $user->save();
 
+        // A new password ends every session of its user. Logging this one in
+        // again keeps it, and replaces its remember cookie.
+        if ($user->wasChanged('password') && $user->is(Auth::user())) {
+            Auth::login($user, true);
+        }
+
         $route = route('dash', []);
 
         return redirect($route)

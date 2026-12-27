@@ -14,6 +14,7 @@ use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
+use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
 
 /*
@@ -36,7 +37,9 @@ if (config('app.url') !== 'http://localhost') {
  */
 Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
 Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
-Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin');
+// Starts a new login whatever state the old one is in, so an ended session may use it.
+Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
+    ->withoutMiddleware(AuthenticateSession::class);
 
 Route::get('single/{appid}', function ($appid) {
     return json_encode(Application::single($appid));
