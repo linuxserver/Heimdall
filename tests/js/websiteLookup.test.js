@@ -16,19 +16,49 @@ test("parseWebsite() reads the page's title, not that of an inline image", () =>
   assert.equal(parseWebsite("").title, "");
 });
 
-test("parseWebsite() lists the addresses of icon links as written", () => {
-  const { iconLinks } = parseWebsite(`
-    <link rel="stylesheet" href="style.css">
+test("parseWebsite() lists only the links that are icons", () => {
+  const { icons } = parseWebsite(
+    `<link rel="stylesheet" href="style.css">
     <link href="no-rel.png">
     <link rel="icon">
     <link rel="icon" href="">
-    <link rel="Shortcut ICON" href="/a.png">
-    <svg><link rel="icon" href="b%20c.png"></link></svg>
-    <link rel="apple-touch-icon" href="//cdn.example.com/d.png">`);
+    <link rel="Shortcut ICON" href="a.png">
+    <svg><link rel="icon" href="b.png"></link></svg>
+    <link rel="apple-touch-icon" href="c.png">`,
+    "https://example.com/"
+  );
 
-  assert.deepEqual(iconLinks, [
-    "/a.png",
-    "b%20c.png",
-    "//cdn.example.com/d.png",
+  assert.deepEqual(icons, [
+    "https://example.com/a.png",
+    "https://example.com/b.png",
+    "https://example.com/c.png",
   ]);
+});
+
+test("parseWebsite() starts relative icons from the page's base address", () => {
+  const iconWith = (base) =>
+    parseWebsite(
+      `${base}<link rel="icon" href="favicon.ico">`,
+      "https://example.com/ui/login"
+    ).icons;
+
+  assert.deepEqual(iconWith('<base target="_blank"><base href="/">'), [
+    "https://example.com/favicon.ico",
+  ]);
+  assert.deepEqual(iconWith('<base href="https://cdn.example.com/app/">'), [
+    "https://cdn.example.com/app/favicon.ico",
+  ]);
+  // A browser ignores the first three; the last leaves it without any icon
+  [
+    '<base href="http://[">',
+    '<base href="data:,x">',
+    '<base href="javascript:void(0)">',
+    '<base href="about:blank">',
+  ].forEach((base) => {
+    assert.deepEqual(
+      iconWith(base),
+      ["https://example.com/ui/favicon.ico"],
+      base
+    );
+  });
 });

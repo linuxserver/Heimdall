@@ -9,6 +9,7 @@ use App\Item;
 use App\Jobs\ProcessApps;
 use App\User;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\RedirectResponse;
@@ -545,7 +546,11 @@ class ItemController extends Controller
      * title and icon discovery. Blocked or unreachable URLs return 403.
      *
      * The form's script parses the body itself, so it is sent as plain text:
-     * a browser that opens this address shows the source, not the page.
+     * a browser that opens this address shows the source, not the page. The
+     * X-Lookup-Url header holds the address the last redirect led to, which the
+     * page's relative icon addresses start from. Its query is left out: they do
+     * not need it, and that of a login page can be longer than the headers a
+     * web server accepts.
      *
      * @param $url URL encoded as URL-safe base64, which has no "/" to break the
      *     route; standard base64 is accepted as well
@@ -561,7 +566,13 @@ class ItemController extends Controller
             abort(Response::HTTP_BAD_REQUEST, 'Invalid URL format provided.');
         }
 
-        $response = $this->execute($decodedUrl);
+        // Called for every hop, so the last one stays
+        $finalUrl = $decodedUrl;
+        $response = $this->execute($decodedUrl, [
+            'on_stats' => function (TransferStats $stats) use (&$finalUrl) {
+                $finalUrl = (string) $stats->getEffectiveUri()->withQuery('')->withFragment('');
+            },
+        ]);
 
         // If execute() returns null, it means the connection failed.
         // This can happen for many reasons, including our SSRF protection kicking in.
@@ -569,10 +580,26 @@ class ItemController extends Controller
             abort(Response::HTTP_FORBIDDEN, 'Access to the requested resource is not allowed or the resource is unavailable.');
         }
 
-        return response((string) $response->getBody(), Response::HTTP_OK, [
+        $headers = [
             'Content-Type' => 'text/plain; charset=UTF-8',
             'X-Content-Type-Options' => 'nosniff',
-        ]);
+        ];
+
+        // A header cannot carry anything outside ASCII. Guzzle refuses such a
+        // host and encodes such a path, so this is only a safeguard.
+        $lookupUrl = preg_replace_callback(
+            '/[^\x21-\x7E]+/',
+            fn (array $match) => rawurlencode($match[0]),
+            $finalUrl
+        );
+
+        // nginx answers 502 when all headers together exceed 4 KB. Without this
+        // one the script starts from the address it asked for.
+        if (strlen($lookupUrl) <= 2000) {
+            $headers['X-Lookup-Url'] = $lookupUrl;
+        }
+
+        return response((string) $response->getBody(), Response::HTTP_OK, $headers);
     }
 
     /**

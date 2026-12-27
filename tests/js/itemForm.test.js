@@ -36,8 +36,10 @@ const builtBundle = () => {
 
 const address = "https://example.com/icon.png'data-extra='1";
 
-// The page the next website lookup finds, and the address each one asked for
+// The page the next website lookup finds, the address it was found at according
+// to the server, and the address each lookup asked for
 let page;
+let foundAt;
 const lookups = [];
 
 before(async () => {
@@ -47,7 +49,9 @@ before(async () => {
   $.get = (url, ...args) => {
     if (url.includes("items/websitelookup/")) {
       lookups.push(url);
-      args.at(-1)(page);
+      args.at(-1)(page, "success", {
+        getResponseHeader: (name) => (name === "X-Lookup-Url" ? foundAt : null),
+      });
     }
   };
   $.post = (url, data, callback) => {
@@ -88,8 +92,9 @@ const assertIconSet = () => {
   ]);
 };
 
-const search = (html, website = "https://example.com/") => {
+const search = (html, website = "https://example.com/", url = null) => {
   page = html;
+  foundAt = url;
   lookups.length = 0;
   window.$("#website").val(website);
   window.$("#appname, #appurl").val("");
@@ -151,6 +156,71 @@ Object.entries({
     });
   }
 );
+
+const iconLinks = (...hrefs) =>
+  hrefs.map((href) => `<link rel="icon" href="${href}">`).join("");
+
+Object.entries({
+  "https://e.com": "https://e.com/img/a.png",
+  "https://e.com/": "https://e.com/img/a.png",
+  "https://e.com/app": "https://e.com/img/a.png",
+  "https://e.com/app/": "https://e.com/app/img/a.png",
+  "https://e.com/app/index.html": "https://e.com/app/img/a.png",
+}).forEach(([website, relative]) => {
+  test(`the icons of ${website} are listed by their full address`, () => {
+    search(
+      iconLinks(
+        "http://cdn.e.com/a.png",
+        "https://e.com/my%20icon.png",
+        "/my icon.png",
+        "//cdn.e.com/a.png",
+        "/img/a.png",
+        "img/a.png",
+        "../a.png"
+      ),
+      website
+    );
+
+    assert.deepEqual(listedIcons(), [
+      "http://cdn.e.com/a.png",
+      "https://e.com/my%20icon.png",
+      "https://e.com/my%20icon.png",
+      "https://cdn.e.com/a.png",
+      "https://e.com/img/a.png",
+      relative,
+      "https://e.com/a.png",
+    ]);
+  });
+});
+
+test("icons are resolved against the address a redirect ended on", () => {
+  search(iconLinks("a.png"), "https://e.com/app", "https://cdn.e.com/app/");
+
+  assert.deepEqual(listedIcons(), ["https://cdn.e.com/app/a.png"]);
+  assert.equal(document.querySelector("#appurl").value, "https://e.com/app");
+});
+
+test("icons are resolved against the website when the server's address is not one", () => {
+  search(iconLinks("a.png"), "https://e.com/app/", "http://[");
+
+  assert.deepEqual(listedIcons(), ["https://e.com/app/a.png"]);
+});
+
+test("icons that are not web addresses are left out", () => {
+  search(
+    iconLinks(
+      "data:image/png;base64,AAAA",
+      // eslint-disable-next-line no-script-url
+      "javascript:alert('http:')",
+      "blob:https://e.com/1",
+      "http://[",
+      "a.png"
+    ),
+    "https://e.com/"
+  );
+
+  assert.deepEqual(listedIcons(), ["https://e.com/a.png"]);
+});
 
 test("the icon of a chosen app type is set unchanged", () => {
   window.$("#appimage").empty();

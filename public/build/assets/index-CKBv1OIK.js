@@ -2709,14 +2709,16 @@ function showIconOptions(icons) {
 }
 // resources/assets/js/websiteLookup.js
 /**
-* The full address of what was typed, with everything outside ASCII encoded.
+* The full address of an input, with everything outside ASCII encoded.
 *
 * @param {string} input
-* @returns {?string} null when it is not an address, e.g. without a scheme
+* @param {string} [base] address of the page a relative input is on
+* @returns {?string} null when it is not an address, e.g. without a scheme or
+*   a base
 */
-function parseAddress(input) {
+function parseAddress(input, base) {
 	try {
-		return new URL(input).href;
+		return new URL(input, base).href;
 	} catch (error) {
 		return null;
 	}
@@ -2732,17 +2734,26 @@ function encodeAddress(address) {
 	return btoa(address).replace(/\+/g, "-").replace(/\//g, "_").replace(/=+$/, "");
 }
 /**
-* Read the title and the icon links from the source of a web page.
+* @param {?string} address from parseAddress()
+* @returns {boolean}
+*/
+var isWebAddress = (address) => /^https?:/.test(address);
+/**
+* Read the title and the icons from the source of a web page.
 *
 * @param {string} html
-* @returns {{title: string, iconLinks: string[]}} title is empty when the page
-*   has none; iconLinks are the addresses as the page wrote them
+* @param {string} pageUrl the address the page was found at
+* @returns {{title: string, icons: string[]}} title is empty when the page has
+*   none; icons are full http(s) addresses
 */
-function parseWebsite(html) {
+function parseWebsite(html, pageUrl) {
 	const page = new DOMParser().parseFromString(html, "text/html");
+	const base = page.querySelector("base[href]");
+	const baseUrl = base && parseAddress(base.getAttribute("href"), pageUrl);
+	const iconsUrl = isWebAddress(baseUrl) ? baseUrl : pageUrl;
 	return {
 		title: page.title,
-		iconLinks: [...page.querySelectorAll("link[rel][href]")].filter((link) => link.getAttribute("rel").toLowerCase().includes("icon")).map((link) => link.getAttribute("href")).filter((href) => href !== "")
+		icons: [...page.querySelectorAll("link[rel*=\"icon\" i][href]:not([href=\"\"])")].map((link) => parseAddress(link.getAttribute("href"), iconsUrl)).filter(isWebAddress)
 	};
 }
 // resources/assets/js/globals.js
