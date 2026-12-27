@@ -43,6 +43,9 @@ jobs:
       - name: Run ESLint
         run: npm run lint
 
+      - name: Run JavaScript tests
+        run: npm test
+
       - name: Run tests
         run: php artisan test
         env:

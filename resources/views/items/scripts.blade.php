@@ -19,17 +19,6 @@
                 });
             })
 
-            // Show an icon in the form and the preview, and submit it with the form.
-            // Its address may come from another site, so it is set as an attribute
-            // rather than written into HTML.
-            function setAppImage(src) {
-                $('#appimage').empty().append(
-                    $('<img>').attr('src', src),
-                    $('<input type="hidden" name="icon">').val(src)
-                );
-                $('#tile-preview .app-icon').attr('src', src);
-            }
-
             var availableTags = @json(App\Application::autocomplete());
             console.log(availableTags)
             $( "#appname" ).autocomplete({
@@ -159,15 +148,7 @@
                     $('input[name=pinned]').prop('checked', true);
                     $('#tile-preview .app-icon').attr('src', $('#appimage img').attr('src'));
                     $('#tile-preview .title').text($('#appname').val());
-                    $('#websiteiconoptions').html('<div class="header"><span>Select Icon</span><span class="selectclose">Close</span></div><div class="results"></div>')
-                    icons.forEach(icon => {
-                        $('#websiteiconoptions .results').append(
-                            $('<div class="iconbutton">').append(
-                                $('<img class="selecticon">').attr('src', icon),
-                                $('<span class="icon-name">').text(icon.split('/').pop())
-                            )
-                        );
-                    })
+                    showIconOptions(icons)
                     console.log(websitedata)
                 })
                 console.log(website)
