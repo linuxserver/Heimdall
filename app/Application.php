@@ -78,7 +78,7 @@ class Application extends Model
             return '#fafbfc';
         }
 
-        return '#161b1f';
+        return Item::DEFAULT_COLOUR;
     }
 
     public function class(): string
