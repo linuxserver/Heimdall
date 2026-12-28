@@ -45,12 +45,10 @@ function clearStatus() {
  * @returns {Promise<string>}
  */
 const validationMessages = (response) =>
-  response.status === 422
-    ? response
-        .json()
-        .then(({ errors }) => Object.values(errors).flat().join(" "))
-        .catch(() => "")
-    : Promise.resolve("");
+  response
+    .json()
+    .then(({ errors }) => Object.values(errors).flat().join(" "))
+    .catch(() => "");
 
 /**
  * Rejects when the server refuses the item, which fetch() does not do on its

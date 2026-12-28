@@ -55,19 +55,6 @@ function getQueueInterval(dataOnly, active) {
 }
 
 /**
- * Half a minute after the first failure, and twice as long after each next one
- *
- * @param {number} failures how many requests in a row have failed
- * @returns {number}
- */
-function getRetryInterval(failures) {
-  return Math.min(
-    REFRESH_INTERVAL_BIG * 2 ** (failures - 1),
-    RETRY_INTERVAL_MAX
-  );
-}
-
-/**
  * @param {HTMLElement} container
  * @param {array} queue
  * @returns {function(): Promise<void>}
@@ -76,12 +63,15 @@ function createUpdateJob(container, queue) {
   const id = container.getAttribute("data-id");
   // Data only attribute seems to indicate that the item should not be updated that often
   const isDataOnly = container.getAttribute("data-dataonly") === "1";
-  let failures = 0;
+  let retryInterval = REFRESH_INTERVAL_BIG;
 
-  const update = () =>
+  const update = () => {
+    const updateAfter = (interval) =>
+      setTimeout(() => queue.push(update), interval);
+
     // Asking for JSON gets a 401 when a login is needed. A redirect would make
     // this address the page to return to after logging in.
-    fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } })
+    return fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } })
       .then((response) => {
         if (response.ok) {
           return response.json();
@@ -95,23 +85,21 @@ function createUpdateJob(container, queue) {
       .then((data) => {
         // eslint-disable-next-line no-param-reassign
         container.innerHTML = data.html;
-        failures = 0;
 
-        return getQueueInterval(isDataOnly, data.status === "active");
+        retryInterval = REFRESH_INTERVAL_BIG;
+        updateAfter(getQueueInterval(isDataOnly, data.status === "active"));
       })
       .catch((error) => {
         // eslint-disable-next-line no-console
         console.error(error);
-        failures += 1;
-
         // Trying again does not help once the session has ended
-        return error.status === 401 ? null : getRetryInterval(failures);
-      })
-      .then((interval) => {
-        if (interval !== null) {
-          setTimeout(() => queue.push(update), interval);
-        }
+        if (error.status === 401) return;
+
+        // Twice as long after each failure in a row
+        updateAfter(retryInterval);
+        retryInterval = Math.min(retryInterval * 2, RETRY_INTERVAL_MAX);
       });
+  };
 
   return update;
 }

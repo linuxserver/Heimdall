@@ -5056,20 +5056,16 @@ function triggerFileDownload(fileName, data) {
 *
 * @param {{error: string, errorSession: string}} messages
 */
-var exportData = (messages) => {
-	let message = messages.error;
-	return fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } }).then((response) => {
-		if (response.status === 401) message = messages.errorSession;
-		if (!response.ok) throw new Error(`Export failed: ${response.status}`);
-		return response.json();
-	}).then((data) => {
-		if (!Array.isArray(data)) throw new Error("Not a list of items");
-		triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
-	}).catch((error) => {
-		console.error(error);
-		window.alert(message);
-	});
-};
+var exportData = (messages) => fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } }).then((response) => {
+	if (response.ok) return response.json();
+	throw Object.assign(/* @__PURE__ */ new Error(`Export failed: ${response.status}`), { status: response.status });
+}).then((data) => {
+	if (!Array.isArray(data)) throw new Error("Not a list of items");
+	triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
+}).catch((error) => {
+	console.error(error);
+	window.alert(error.status === 401 ? messages.errorSession : messages.error);
+});
 var exportButton = document.querySelector("#item-export");
 var exportModalElement = document.querySelector("#export-modal");
 if (exportButton && exportModalElement) {
@@ -5139,7 +5135,7 @@ function clearStatus() {
 * @param {Response} response
 * @returns {Promise<string>}
 */
-var validationMessages = (response) => response.status === 422 ? response.json().then(({ errors }) => Object.values(errors).flat().join(" ")).catch(() => "") : Promise.resolve("");
+var validationMessages = (response) => response.json().then(({ errors }) => Object.values(errors).flat().join(" ")).catch(() => "");
 /**
 * Rejects when the server refuses the item, which fetch() does not do on its
 * own, with what validation said as the error's reason. Asking for JSON makes a
@@ -5411,15 +5407,6 @@ function getQueueInterval(dataOnly, active) {
 	return REFRESH_INTERVAL_BIG;
 }
 /**
-* Half a minute after the first failure, and twice as long after each next one
-*
-* @param {number} failures how many requests in a row have failed
-* @returns {number}
-*/
-function getRetryInterval(failures) {
-	return Math.min(REFRESH_INTERVAL_BIG * Math.pow(2, failures - 1), RETRY_INTERVAL_MAX);
-}
-/**
 * @param {HTMLElement} container
 * @param {array} queue
 * @returns {function(): Promise<void>}
@@ -5427,21 +5414,23 @@ function getRetryInterval(failures) {
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
-	let failures = 0;
-	const update = () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
-		if (response.ok) return response.json();
-		throw Object.assign(/* @__PURE__ */ new Error(`Network response was not ok: ${response.status}`), { status: response.status });
-	}).then((data) => {
-		container.innerHTML = data.html;
-		failures = 0;
-		return getQueueInterval(isDataOnly, data.status === "active");
-	}).catch((error) => {
-		console.error(error);
-		failures += 1;
-		return error.status === 401 ? null : getRetryInterval(failures);
-	}).then((interval) => {
-		if (interval !== null) setTimeout(() => queue.push(update), interval);
-	});
+	let retryInterval = REFRESH_INTERVAL_BIG;
+	const update = () => {
+		const updateAfter = (interval) => setTimeout(() => queue.push(update), interval);
+		return fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
+			if (response.ok) return response.json();
+			throw Object.assign(/* @__PURE__ */ new Error(`Network response was not ok: ${response.status}`), { status: response.status });
+		}).then((data) => {
+			container.innerHTML = data.html;
+			retryInterval = REFRESH_INTERVAL_BIG;
+			updateAfter(getQueueInterval(isDataOnly, data.status === "active"));
+		}).catch((error) => {
+			console.error(error);
+			if (error.status === 401) return;
+			updateAfter(retryInterval);
+			retryInterval = Math.min(retryInterval * 2, RETRY_INTERVAL_MAX);
+		});
+	};
 	return update;
 }
 var livestatContainers = getContainers();

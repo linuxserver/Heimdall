@@ -27,16 +27,15 @@ function triggerFileDownload(fileName, data) {
  *
  * @param {{error: string, errorSession: string}} messages
  */
-const exportData = (messages) => {
-  let message = messages.error;
-
+const exportData = (messages) =>
   // Asking for JSON gets a 401 when a login is needed, not the login page
-  return fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } })
+  fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } })
     .then((response) => {
-      if (response.status === 401) message = messages.errorSession;
-      if (!response.ok) throw new Error(`Export failed: ${response.status}`);
+      if (response.ok) return response.json();
 
-      return response.json();
+      throw Object.assign(new Error(`Export failed: ${response.status}`), {
+        status: response.status,
+      });
     })
     .then((data) => {
       if (!Array.isArray(data)) throw new Error("Not a list of items");
@@ -47,9 +46,10 @@ const exportData = (messages) => {
       // eslint-disable-next-line no-console
       console.error(error);
       // eslint-disable-next-line no-alert
-      window.alert(message);
+      window.alert(
+        error.status === 401 ? messages.errorSession : messages.error
+      );
     });
-};
 
 const exportButton = document.querySelector("#item-export");
 const exportModalElement = document.querySelector("#export-modal");
