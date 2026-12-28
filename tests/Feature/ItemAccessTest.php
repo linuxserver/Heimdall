@@ -498,7 +498,7 @@ class ItemAccessTest extends TestCase
         $this->assertSame(0, $this->stored($second->id)->order);
         $this->assertSame(21, $this->stored($shared->id)->order);
         $this->assertSame(23, $this->stored(0)->order);
-        $this->assertSame(3, $this->stored($first->id)->order);
+        $this->assertSame(24, $this->stored($first->id)->order);
 
         $this->actAsUser(1);
         $this->post('order', $order)->assertStatus(200);
@@ -511,6 +511,21 @@ class ItemAccessTest extends TestCase
         $this->post('order', $order)->assertStatus(200);
 
         $this->assertSame(2, $this->stored(0)->order);
+    }
+
+    public function test_the_dash_keeps_the_order_a_user_dragged_their_tiles_into(): void
+    {
+        $tiles = [];
+        foreach (['Shared 1' => 5, 'Shared 2' => 6, 'Own 1' => 7, 'Own 2' => 8] as $title => $order) {
+            $userId = str_starts_with($title, 'Own') ? $this->user->id : 0;
+            $tiles[$title] = $this->addItemForRole($title, null, 0, ['user_id' => $userId, 'order' => $order])->id;
+        }
+        $dragged = ['Shared 1', 'Shared 2', 'Own 2', 'Own 1'];
+
+        $this->actAsUser($this->user->id);
+        $this->post('order', ['order' => array_map(fn ($title) => $tiles[$title], $dragged)])->assertStatus(200);
+
+        $this->get('/')->assertSeeInOrder(array_map(fn ($title) => 'data-name="'.$title.'"', $dragged), false);
     }
 
     /**

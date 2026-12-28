@@ -67,8 +67,9 @@ class ItemController extends Controller
     }
 
     /**
-     * Set order on the dashboard. The list holds every tile on the page, so
-     * the ones the visitor may not move are skipped and the rest still move.
+     * Set order on the dashboard. The list holds every tile on the page. The
+     * ones the visitor may not move keep their order, and the tiles after one
+     * of those count on from it, so they still come after it on the page.
      *
      * @return void
      */
@@ -80,13 +81,16 @@ class ItemController extends Controller
             (array) $request->input('order', []),
             fn ($id) => $id !== null && $id !== ''
         );
-        foreach (array_values($order) as $o => $id) {
+        $o = 0;
+        foreach ($order as $id) {
             $item = Item::find($id);
-            if (! $item?->isArrangeable()) {
-                continue;
+            if ($item && ! $item->isArrangeable()) {
+                $o = max($o, (int)$item->order);
+            } elseif ($item) {
+                $item->order = $o;
+                $item->save();
             }
-            $item->order = $o;
-            $item->save();
+            $o++;
         }
     }
 
