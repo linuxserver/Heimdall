@@ -8,10 +8,12 @@ use App\SearchInterface;
 use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
+use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
 class PublicFrontTestSearchApp implements SearchInterface
@@ -32,6 +34,7 @@ class PublicFrontTestSearchApp implements SearchInterface
 class PublicFrontTest extends TestCase
 {
     use InteractsWithRoles;
+    use InteractsWithSettings;
     use RefreshDatabase;
 
     private const ADMIN_CONTROLS = [
@@ -155,6 +158,21 @@ class PublicFrontTest extends TestCase
         $this->assertHasEverything($this->open($path, $mode), $path, $mode);
     }
 
+    public function test_a_login_made_by_the_web_server_can_have_another_tag_setting(): void
+    {
+        $other = User::factory()->create(['password' => Hash::make('other')]);
+        $this->store('treat_tags_as', 'tags', $other);
+
+        $this->withServerVariables(['REMOTE_USER' => $other->username]);
+
+        foreach (['folders', 'categories'] as $mode) {
+            $this->flushSession();
+            $this->open('/', $mode);
+            $this->assertAuthenticatedAs($other);
+            Auth::logout();
+        }
+    }
+
     public function test_logging_in_from_the_public_dash_leads_back_to_it(): void
     {
         $this->get('/login')->assertOk()->assertDontSee(self::LOGIN_LINK, false);
@@ -184,6 +202,11 @@ class PublicFrontTest extends TestCase
 
         Setting::where('key', 'default_tag')->update(['value' => 'media']);
         $this->open('/', 'tags')->assertSee('data-default-tag="media"', false);
+
+        // Slugs are compared as text, digits or not
+        $this->add('010', ['type' => 1, 'url' => '010', 'pinned' => 1]);
+        Setting::where('key', 'default_tag')->update(['value' => '10']);
+        $this->open('/', 'tags')->assertSee('data-default-tag=""', false);
     }
 
     public function test_an_empty_dash_only_offers_the_controls_to_the_user(): void
