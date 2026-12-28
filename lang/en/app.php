@@ -143,6 +143,7 @@ return array (
   'alert.error.file_too_big' => 'File is too big.',
   'alert.error.file_not_image' => 'This file cannot be used. Use a JPG, PNG, GIF, BMP or WebP image.',
   'alert.error.file_not_stored' => 'File could not be stored.',
+  'alert.error.password_again' => 'The saved password is only used with the app and address it was entered for. Please enter the password again.',
   'alert.success.user_created' => 'User created successfully',
   'alert.success.user_updated' => 'User updated successfully',
   'alert.success.user_deleted' => 'User deleted successfully',

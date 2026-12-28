@@ -2,6 +2,9 @@
 
 namespace App;
 
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriComparator;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -463,6 +466,116 @@ class Item extends Model
         }
 
         return $config;
+    }
+
+    /**
+     * Whether the item is for the given app. Items from before app ids only
+     * have a class, which used to be stored with a leading backslash. With
+     * neither, there is no telling which app it was for.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     */
+    public function isForApp(?object $app): bool
+    {
+        return $app !== null && (
+            ($this->appid !== null && $this->appid === $app->appid) ||
+            ($this->class !== null && ltrim($this->class, '\\') === $app->class)
+        );
+    }
+
+    /**
+     * Blank the stored password on this instance, for showing the item in a
+     * form. The key stays, as the config views of some apps read it.
+     */
+    public function hidePassword(): void
+    {
+        $config = json_decode((string) $this->description);
+        if (isset($config->password)) {
+            $config->password = null;
+            $this->description = json_encode($config);
+        }
+    }
+
+    /**
+     * Fill in a password left blank in a submitted config with the stored one,
+     * which may only be used for the same app, at the same server.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     * @param  string|null  ...$addresses  every address the app is given
+     * @return bool  false when there is a stored password that may not be used
+     */
+    public function fillPassword(array &$config, ?object $app, ?string ...$addresses): bool
+    {
+        // The form's script shows stars for a password that it was not given
+        if (($config['password'] ?? null) === '*****') {
+            $config['password'] = null;
+        }
+        if (! array_key_exists('password', $config) || $config['password'] !== null) {
+            return true;
+        }
+
+        $stored = json_decode((string) $this->description);
+        $password = $stored->password ?? null;
+        if ($password === null || $password === '') {
+            return true;
+        }
+
+        if (! $this->isForApp($app)) {
+            return false;
+        }
+
+        // Some apps build their address from the user name as well, so a new
+        // one must not hold a character that separates the parts of an address.
+        $username = $config['username'] ?? null;
+        if (is_string($username) &&
+            $username !== ($stored->username ?? null) &&
+            strpbrk($username, '/?#') !== false
+        ) {
+            return false;
+        }
+
+        $server = (string) $this->getconfig()->url;
+        foreach ($addresses as $address) {
+            if (! self::isSameServer($server, (string) $address)) {
+                return false;
+            }
+        }
+
+        $config['password'] = $password;
+
+        return true;
+    }
+
+    /**
+     * Whether two addresses have the same scheme, host and port. Ones that
+     * cannot be compared only count as the same when they are identical.
+     */
+    private static function isSameServer(string $first, string $second): bool
+    {
+        [$first, $second] = [trim($first), trim($second)];
+        if ($first === $second) {
+            return true;
+        }
+
+        $uris = [];
+        foreach ([$first, $second] as $address) {
+            // Without a scheme ("nas:8080", "nas/app"), Guzzle and curl use http
+            if (preg_match('~^[^/?#:]+(:\d+)?([/?#]|$)~', $address)) {
+                $address = 'http://'.$address;
+            }
+
+            try {
+                $uri = new Uri($address);
+            } catch (MalformedUriException) {
+                return false;
+            }
+            if ($uri->getScheme() === '' || $uri->getHost() === '') {
+                return false;
+            }
+            $uris[] = $uri;
+        }
+
+        return ! UriComparator::isCrossOrigin(...$uris);
     }
 
     /**

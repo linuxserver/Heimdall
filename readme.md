@@ -226,6 +226,8 @@ The apps list is hosted on github, you have a couple of options if you want to r
 With both options all you need to do is add the following to your `.env`
 `APP_SOURCE=http://localhost/` Where `http://localhost/` is the path to the apps list without the name of the file, so if your file is stored at `https://heimdall.local/list.json` you would put `APP_SOURCE=https://heimdall.local/`
 
+Heimdall checks the certificate of an `https` source, and only follows its redirects to other `https` addresses. If yours is self-signed, turn on "Skip TLS Verification" in the settings of the admin, the first user, then press "Update Apps List" in the application list. The setting of any other user does not count for the apps list, as its apps run for everyone.
+
 ## Support
 https://discord.gg/CCjHKn4 or through GitHub issues
 
