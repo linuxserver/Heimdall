@@ -173,6 +173,28 @@ class PublicFrontTest extends TestCase
         }
     }
 
+    public function test_a_category_without_pinned_items_is_only_shown_to_the_user(): void
+    {
+        $tag = $this->add('Basement', ['type' => 1, 'url' => 'basement', 'pinned' => 1]);
+        ItemTag::factory()->create(['item_id' => $this->unpinned->id, 'tag_id' => $tag->id]);
+
+        $this->open('/', 'categories')->assertDontSee('Basement');
+
+        // From the first page of a login made by the web server on
+        $this->withServerVariables(['REMOTE_USER' => $this->user->username]);
+        $this->open('/', 'categories')->assertSee('Basement');
+    }
+
+    public function test_a_dash_with_only_such_categories_tells_a_visitor_nothing_is_pinned(): void
+    {
+        Setting::where('key', 'treat_tags_as')->update(['value' => 'categories']);
+        Item::where('type', 0)->update(['pinned' => 0]);
+
+        $this->get('/')->assertOk()->assertSee(__('app.dash.no_apps_visitor'))->assertDontSee('Media');
+
+        $this->actingAs($this->user)->get('/')->assertOk()->assertSee('Media');
+    }
+
     public function test_logging_in_from_the_public_dash_leads_back_to_it(): void
     {
         $this->get('/login')->assertOk()->assertDontSee(self::LOGIN_LINK, false);
