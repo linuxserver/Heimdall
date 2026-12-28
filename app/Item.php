@@ -415,29 +415,52 @@ class Item extends Model
     }
 
     /**
-     * The password in the item's config, or null when it holds none.
-     */
-    public function storedPassword(): mixed
-    {
-        return json_decode((string) $this->description)->password ?? null;
-    }
-
-    /**
-     * Whether the item is for the given app, at the server of the given
-     * address. The stored password may only be used while both stay the same.
+     * Whether the item is for the given app. Items from before app ids only
+     * have a class. With neither, there is no telling which app it was for.
      *
      * @param  object|null  $app  as Application::single() returns it
      */
-    public function isForAppAt(?object $app, ?string $address): bool
+    public function isForApp(?object $app): bool
     {
-        // Items from before app ids only have a class. With neither, there is
-        // no telling which app the item was for.
-        $sameApp = $app !== null && (
+        return $app !== null && (
             ($this->appid !== null && $this->appid === $app->appid) ||
             ($this->class !== null && $this->class === $app->class)
         );
+    }
 
-        return $sameApp && self::isSameServer((string) ($this->getconfig()->url ?? $this->url), (string) $address);
+    /**
+     * Fill in a password left blank in a submitted config with the stored one,
+     * which may only be used for the same app, at the same server.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     * @param  string|null  ...$addresses  every address the app is given
+     * @return bool  false when there is a stored password that may not be used
+     */
+    public function fillPassword(array &$config, ?object $app, ?string ...$addresses): bool
+    {
+        if (! array_key_exists('password', $config) || $config['password'] !== null) {
+            return true;
+        }
+
+        $password = json_decode((string) $this->description)->password ?? null;
+        if ($password === null) {
+            return true;
+        }
+
+        if (! $this->isForApp($app)) {
+            return false;
+        }
+
+        $server = (string) $this->getconfig()->url;
+        foreach ($addresses as $address) {
+            if (! self::isSameServer($server, (string) $address)) {
+                return false;
+            }
+        }
+
+        $config['password'] = $password;
+
+        return true;
     }
 
     /**

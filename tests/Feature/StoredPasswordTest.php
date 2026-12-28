@@ -263,28 +263,32 @@ class StoredPasswordTest extends TestCase
     }
 
     #[DataProvider('sameServer')]
-    public function test_the_connection_test_uses_the_stored_password_for_its_server(
+    public function test_a_stored_password_is_used_and_kept_for_its_server(
         string $url,
         ?string $override,
         string $newUrl,
         ?string $newOverride
     ): void {
-        $response = $this->pressTest($this->addItem($url, $override), $newUrl, $newOverride);
+        $item = $this->addItem($url, $override);
 
-        $response->assertStatus(200);
+        $this->pressTest($item, $newUrl, $newOverride)->assertStatus(200);
         $this->assertTestedWith(self::PASSWORD);
+
+        $this->assertKeeps(self::PASSWORD, $item, $this->save($item, $newUrl, $newOverride));
     }
 
     #[DataProvider('anotherServer')]
-    public function test_the_connection_test_asks_for_the_password_for_another_server(
+    public function test_a_stored_password_is_asked_for_again_for_another_server(
         string $url,
         ?string $override,
         string $newUrl,
         ?string $newOverride
     ): void {
-        $response = $this->pressTest($this->addItem($url, $override), $newUrl, $newOverride);
+        $item = $this->addItem($url, $override);
 
-        $this->assertAsksForPassword($response);
+        $this->assertAsksForPassword($this->pressTest($item, $newUrl, $newOverride));
+
+        $this->assertDropsPassword($item, $this->save($item, $newUrl, $newOverride));
     }
 
     public function test_the_connection_test_checks_an_override_sent_next_to_the_address(): void
@@ -322,34 +326,6 @@ class StoredPasswordTest extends TestCase
         $this->pressTest($item, 'http://other')->assertStatus(200);
 
         $this->assertTestedWith(null);
-    }
-
-    #[DataProvider('sameServer')]
-    public function test_saving_keeps_the_stored_password_for_its_server(
-        string $url,
-        ?string $override,
-        string $newUrl,
-        ?string $newOverride
-    ): void {
-        $item = $this->addItem($url, $override);
-
-        $response = $this->save($item, $newUrl, $newOverride);
-
-        $this->assertKeeps(self::PASSWORD, $item, $response);
-    }
-
-    #[DataProvider('anotherServer')]
-    public function test_saving_drops_the_stored_password_for_another_server(
-        string $url,
-        ?string $override,
-        string $newUrl,
-        ?string $newOverride
-    ): void {
-        $item = $this->addItem($url, $override);
-
-        $response = $this->save($item, $newUrl, $newOverride);
-
-        $this->assertDropsPassword($item, $response);
     }
 
     /** Most translations do not have this message yet */

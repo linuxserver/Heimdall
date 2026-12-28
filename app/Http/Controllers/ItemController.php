@@ -236,9 +236,10 @@ class ItemController extends Controller
 
     /**
      * @param null $id
+     * @param bool $passwordDropped set to true when the stored password could not be kept
      * @throws ValidationException
      */
-    public static function storelogic(Request $request, $id = null): Item
+    public static function storelogic(Request $request, $id = null, bool &$passwordDropped = false): Item
     {
         $application = Application::single($request->input('appid'));
         $validatedData = $request->validate([
@@ -315,18 +316,9 @@ class ItemController extends Controller
 
         // The form does not get the stored password, so a blank one keeps it,
         // unless the item is now for another app or server.
-        if ($id !== null && is_array($config) &&
-            array_key_exists('password', $config) && $config['password'] === null
-        ) {
-            $storedItem = Item::find($id);
+        if ($id !== null && is_array($config)) {
             $address = ($config['override_url'] ?? null) ?: $request->input('url');
-            $password = $storedItem->storedPassword();
-            if ($password !== null && $storedItem->isForAppAt($application, $address)) {
-                $config['password'] = $password;
-            } elseif ($password !== null) {
-                // For update(), which asks for it again
-                $request->attributes->set('password_dropped', true);
-            }
+            $passwordDropped = ! Item::find($id)->fillPassword($config, $application, $address);
         }
 
         $config = Item::checkConfig($config);
@@ -391,9 +383,10 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        self::storelogic($request, $id);
+        $passwordDropped = false;
+        self::storelogic($request, $id, $passwordDropped);
 
-        if ($request->attributes->get('password_dropped')) {
+        if ($passwordDropped) {
             return redirect(route('items.edit', $id))
                 ->with('success', __('app.alert.success.item_updated'))
                 ->withErrors(['password' => __('app.alert.error.password_again')]);
@@ -444,8 +437,7 @@ class ItemController extends Controller
 
     /**
      * Return details for supported apps. With the id of the item being edited
-     * they include its config, without the password: left blank in the form,
-     * that stays as it is.
+     * they include its config, but never its password.
      *
      * @throws GuzzleException
      */
@@ -479,9 +471,7 @@ class ItemController extends Controller
             // An edited item's config belongs to the app it was saved for, so
             // its keys and addresses are not filled in for a different one. An
             // item that lost its class still gets its config back.
-            if ($item && $item->class &&
-                $item->appid !== $appid && $item->class !== $app->class
-            ) {
+            if ($item?->class && ! $item->isForApp($app)) {
                 $item = null;
             }
 
@@ -521,23 +511,12 @@ class ItemController extends Controller
         $app = $single->class;
 
         // If password is not resubmitted fill it from the database when in edit
-        // mode, but only to test the app and server it was entered for
-        if (array_key_exists('password', $data) &&
-            $data['password'] === null &&
-            array_key_exists('id', $data)
-        ) {
-            $item = Item::find($data['id']);
-            $password = $item?->storedPassword();
-            if ($password !== null) {
-                // The app is given all of $data, so an override counts as well
-                $url = $data['url'] ?? null;
-                if (! $item->isForAppAt($single, $url) ||
-                    ! $item->isForAppAt($single, ($data['override_url'] ?? null) ?: $url)
-                ) {
-                    return response(__('app.alert.error.password_again'));
-                }
-                $data['password'] = $password;
-            }
+        // mode, but only to test the app and server it was entered for. The app
+        // is given all of $data, so both the url and an override have to match.
+        $url = $data['url'] ?? null;
+        $item = Item::find($data['id'] ?? null);
+        if ($item && ! $item->fillPassword($data, $single, $url, ($data['override_url'] ?? null) ?: $url)) {
+            return response(__('app.alert.error.password_again'));
         }
 
         $app_details = new $app();
