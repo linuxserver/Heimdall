@@ -18,6 +18,9 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo(fn () => route('login'));
 
+        // First, so that it also sees what the others answer with.
+        $middleware->prepend(\App\Http\Middleware\SecurityHeaders::class);
+
         $middleware->append(\Illuminate\Foundation\Http\Middleware\CheckForMaintenanceMode::class);
 
         $middleware->throttleApi('60,1');
