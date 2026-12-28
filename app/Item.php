@@ -128,20 +128,26 @@ class Item extends Model
     }
 
     /**
-     * Scope a query to the items the visitor may know of: every item, or only
-     * the pinned ones as long as the user has a password and the visitor has
-     * not logged in, as on a public dashboard (public_front).
+     * Scope a query to the items the visitor may know of. That is every item,
+     * unless the user has a password and the visitor has not logged in: then
+     * it is the pinned ones of a public dashboard (public_front), and none of
+     * a private one.
      */
     public function scopeShownToVisitor(Builder $query): Builder
     {
-        return User::currentUser()?->isOpenToVisitor() ? $query : $query->pinned();
+        $user = User::currentUser();
+        if ($user?->isOpenToVisitor()) {
+            return $query;
+        }
+
+        return $user?->public_front ? $query->pinned() : $query->whereIn('id', []);
     }
 
     /**
      * Whether the visitor may know of this item or tag, as in
-     * scopeShownToVisitor(). The home tag is the dashboard itself. The web
-     * server's login is only taken on when a page is output, so views ask this
-     * instead of the controller.
+     * scopeShownToVisitor(), for the pages a visitor can open. The home tag is
+     * the dashboard itself. The web server's login is only taken on when a
+     * page is output, so views ask this instead of the controller.
      */
     public function isShownToVisitor(): bool
     {

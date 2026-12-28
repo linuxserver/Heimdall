@@ -262,6 +262,18 @@ class PublicFrontTest extends TestCase
         $this->get($search)->assertOk()->assertSee('results');
     }
 
+    public function test_the_search_apps_of_a_private_dashboard_are_for_its_user_only(): void
+    {
+        $this->user->forceFill(['public_front' => 0])->save();
+        $this->unpinned->update(['pinned' => 1, 'class' => PublicFrontTestSearchApp::class]);
+        $search = route('search', ['provider' => $this->unpinned->id, 'q' => 'q']);
+
+        $this->get($search)->assertNotFound();
+        $this->get(route('search', ['provider' => 'google', 'q' => 'q']))->assertRedirect();
+
+        $this->actingAs($this->user)->get($search)->assertOk()->assertSee('results');
+    }
+
     public static function webServerLogins(): array
     {
         return [
