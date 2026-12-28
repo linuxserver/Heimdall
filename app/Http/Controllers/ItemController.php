@@ -133,8 +133,6 @@ class ItemController extends Controller
         $item->save();
 
         if ($ajax) {
-            $item = Item::whereId($tag)->first();
-
             $data['apps'] = new Collection;
 
             if ((int)$tag === 0) {
@@ -144,8 +142,10 @@ class ItemController extends Controller
             }
 
             // The tags under the home tag are the ones decided on above. Any
-            // other tag's page shows the tags filed under it, so keep those.
-            $apps = $item->children()->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
+            // other tag's page shows the tags filed under it, so keep those. A
+            // tag that is gone or in the trash has no tiles, as on the dash.
+            $apps = Item::whereHas('parents', fn ($query) => $query->where('id', (int)$tag))
+                ->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
                 ->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 

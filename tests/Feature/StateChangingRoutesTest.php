@@ -139,6 +139,30 @@ class StateChangingRoutesTest extends TestCase
         $this->assertDatabaseMissing('item_tag', ['tag_id' => $other->id]);
     }
 
+    public function test_pintoggle_answers_for_a_tag_that_is_gone(): void
+    {
+        $this->post($this->uri('items/pintoggle/{item}/true/999999'))
+            ->assertStatus(200)
+            ->assertDontSee('data-name=', false);
+
+        $this->assertFalse((bool) $this->item->fresh()->pinned);
+    }
+
+    public function test_pintoggle_draws_the_dash_while_the_home_tag_is_in_the_trash(): void
+    {
+        $this->addItemForRole('Plex', null);
+        Item::find(0)->delete();
+
+        $toggled = $this->post($this->uri('items/pintoggle/{item}/true/0'));
+        foreach ([$toggled, $this->get('/')] as $response) {
+            $response->assertStatus(200)
+                ->assertSee('data-name="Infrastructure"', false)
+                ->assertDontSee('data-name="Plex"', false);
+        }
+
+        $this->assertFalse((bool) $this->item->fresh()->pinned);
+    }
+
     public function test_settings_clear_empties_the_users_value(): void
     {
         $setting = $this->backgroundImage();
