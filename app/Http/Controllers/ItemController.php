@@ -181,14 +181,25 @@ class ItemController extends Controller
     }
 
     /**
+     * The tags the item form offers, as id => title. The home tag comes first,
+     * and is there even when it is in the trash.
+     */
+    private static function tagOptions(): \Illuminate\Support\Collection
+    {
+        $home = Item::withTrashed()->find(0);
+
+        return Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id')
+            ->prepend($home->title ?? __('app.dashboard'), 0);
+    }
+
+    /**
      * Show the form for creating a new resource.
      */
     public function create(): View
     {
         //
         $data['item'] = new \App\Item();
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = '0';
 
         return view('items.create', $data);
@@ -224,8 +235,7 @@ class ItemController extends Controller
         }
         $item->hidePassword();
         $data['item'] = $item;
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = $data['item']->tags();
         //$data['current_tags'] = $data['item']->parent;
         //die(print_r($data['current_tags']));

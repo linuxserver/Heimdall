@@ -342,6 +342,26 @@ class ItemAccessTest extends TestCase
         $this->assertHomeTagWorks('Start', 'Start');
     }
 
+    public function test_the_item_form_lists_the_home_tag_by_its_title(): void
+    {
+        $item = $this->addItemForRole('On Home', null, 0, ['user_id' => 1]);
+        $pages = ['items/create', 'items/'.$item->id.'/edit'];
+        $option = fn (string $title) => '<option value="0" selected="selected">'.$title.'</option>';
+
+        foreach ($pages as $page) {
+            $this->get($page)->assertStatus(200)->assertSee($option(__('app.dashboard')), false);
+        }
+
+        $this->editHomeTag('Start');
+        foreach ($pages as $page) {
+            $this->get($page)->assertStatus(200)->assertSee($option('Start'), false);
+        }
+
+        // It can be chosen from the trash as well
+        $this->trash(0);
+        $this->get('items/create')->assertStatus(200)->assertSee($option('Start'), false);
+    }
+
     public function test_a_title_that_is_a_list_is_refused(): void
     {
         $before = $this->stored(0);
