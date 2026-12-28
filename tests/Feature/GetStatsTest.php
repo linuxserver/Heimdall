@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\TestCase;
 
@@ -37,6 +38,33 @@ class GetStatsApp extends SupportedApps implements EnhancedApps
     public function livestats()
     {
         return (self::$answer)($this);
+    }
+
+    public function url($endpoint)
+    {
+        return $endpoint;
+    }
+}
+
+/**
+ * Fixture app that prints something as soon as it is created.
+ */
+class GetStatsPrintingApp extends SupportedApps implements EnhancedApps
+{
+    public $config;
+
+    public function __construct()
+    {
+        echo 'created';
+    }
+
+    public function test()
+    {
+    }
+
+    public function livestats()
+    {
+        return json_encode(['status' => 'active', 'html' => 'printing']);
     }
 
     public function url($endpoint)
@@ -128,8 +156,14 @@ class GetStatsTest extends TestCase
         $this->expectOutputString('');
         GetStatsApp::$answer = $answer;
         $item = Item::factory()->create(['class' => $this->installAppClass(GetStatsApp::class, self::APP)]);
+        $buffers = ob_get_level();
 
-        return $this->get('get_stats/'.$item->id)
+        $response = $this->get('get_stats/'.$item->id);
+
+        // One left open would hold back the response, one too few would send it early
+        $this->assertSame($buffers, ob_get_level());
+
+        return $response
             ->assertStatus(200)
             ->assertHeader('Content-Type', 'application/json');
     }
@@ -207,6 +241,30 @@ class GetStatsTest extends TestCase
 
                 return json_encode($stats);
             }, $cleaned],
+            'printed text in a buffer left open' => [function () use ($stats) {
+                ob_start();
+                echo 'text';
+
+                return $stats;
+            }, $cleaned],
+            'JSON printed to several buffers left open' => [function () use ($stats) {
+                foreach (str_split(json_encode($stats), 20) as $part) {
+                    echo $part;
+                    ob_start();
+                }
+            }, $cleaned],
+            'printed text after closing the buffer' => [function () use ($stats) {
+                ob_end_clean();
+                echo 'text';
+
+                return $stats;
+            }, $cleaned],
+            'an error with a buffer left open' => [function () {
+                ob_start();
+                echo 'text';
+
+                throw new \Exception('boom');
+            }, $empty],
             'a number as the html' => [fn () => ['status' => 'active', 'html' => 5], ['status' => 'active', 'html' => '5']],
             'no status' => [fn () => ['html' => $html], ['status' => 'inactive', 'html' => '<b>5</b>']],
             'a status that is not text' => [
@@ -226,6 +284,67 @@ class GetStatsTest extends TestCase
     public function test_any_other_answer_becomes_a_status_and_clean_html(\Closure $answer, array $expected): void
     {
         $this->statsFor($answer)->assertExactJson($expected);
+    }
+
+    public function test_what_an_app_prints_when_it_is_created_is_left_out(): void
+    {
+        $this->expectOutputString('');
+        $item = Item::factory()->create([
+            'class' => $this->installAppClass(GetStatsPrintingApp::class, 'GetStatsPrintingTestApp'),
+        ]);
+
+        $this->get('get_stats/'.$item->id)->assertExactJson(['status' => 'active', 'html' => 'printing']);
+    }
+
+    public static function endings(): array
+    {
+        return [
+            'nothing sent yet' => ['', '{"status":"inactive","html":""}'],
+            // As Laravel does after a fatal error
+            'an error page sent first' => ['error page', 'error page'],
+        ];
+    }
+
+    #[DataProvider('endings')]
+    public function test_an_app_that_ends_the_script_leaves_one_answer(string $sentFirst, string $expected): void
+    {
+        // In a process of its own, as it would end the tests too
+        $process = new Process([PHP_BINARY, '--', $sentFirst], base_path(), input: <<<'PHP'
+            <?php
+            namespace App\SupportedApps\GetStatsEndingApp;
+
+            require 'vendor/autoload.php';
+
+            register_shutdown_function(function () use ($argv) {
+                if ($argv[1] !== '') {
+                    while (ob_get_level() > 0) {
+                        ob_end_clean();
+                    }
+                    echo $argv[1];
+                }
+            });
+
+            class GetStatsEndingApp extends \App\SupportedApps
+            {
+                public $config;
+
+                public function livestats()
+                {
+                    ob_start();
+                    echo 'no connection';
+                    exit;
+                }
+            }
+
+            (new \ReflectionMethod(\App\Http\Controllers\ItemController::class, 'liveStats'))->invoke(
+                new \App\Http\Controllers\ItemController,
+                new \App\Item(['class' => GetStatsEndingApp::class]),
+                new \Illuminate\Http\JsonResponse(['status' => 'inactive', 'html' => ''])
+            );
+            PHP);
+        $process->mustRun();
+
+        $this->assertSame($expected, $process->getOutput());
     }
 
     public function test_a_class_with_a_leading_backslash_still_works(): void

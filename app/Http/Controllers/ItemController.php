@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
+use App\Http\Middleware\SecurityHeaders;
 use App\Item;
 use App\Jobs\ProcessApps;
 use App\Services\LiveStatsHtml;
@@ -626,15 +627,7 @@ class ItemController extends Controller
         }
 
         try {
-            // No class, or a stale/renamed one from the remote apps repo.
-            if (! Item::hasLiveStats($item->class)) {
-                return $graceful;
-            }
-
-            $application = new $item->class;
-            $application->config = $item->getconfig();
-
-            $stats = $this->liveStats($application);
+            $stats = $this->liveStats($item, $graceful);
             $html = $stats['html'] ?? null;
             if (! is_string($html) && ! is_numeric($html)) {
                 return $graceful;
@@ -653,24 +646,68 @@ class ItemController extends Controller
     }
 
     /**
-     * What an app answers for its tile, decoded. That is usually the JSON of
-     * getLiveStats(), but an app may build or print its own, or answer with
-     * something else.
+     * What an item's app answers for its tile, decoded, or null if it has no
+     * live stats. That is usually the JSON of getLiveStats(), but an app may
+     * build or print its own, or answer with something else.
+     *
+     * @param JsonResponse $graceful Sent if the app ends the script
      */
-    private function liveStats(object $application): mixed
+    private function liveStats(Item $item, JsonResponse $graceful): mixed
     {
-        // Printed text must not end up in front of the response. The callback
-        // is for an app that ends the script, which would send it after all.
+        // Printed text must not end up in front of the response, and an app's
+        // file and constructor can print as well. The callback is for a fatal
+        // error, which would send it after all.
+        $level = ob_get_level();
         ob_start(fn () => '');
+
+        // Tdarr, for one, ends the script when it cannot connect. Nothing below
+        // runs after that, "finally" included. A fatal error ends it as well,
+        // but then the error page has been sent by now.
+        $ended = true;
+        register_shutdown_function(function () use (&$ended, $level, $graceful) {
+            if ($ended && ! headers_sent()) {
+                $this->closeBuffers($level);
+                SecurityHeaders::addTo($graceful)->send();
+            }
+        });
+
         try {
+            // No class, or a stale/renamed one from the remote apps repo.
+            if (! Item::hasLiveStats($item->class)) {
+                return null;
+            }
+
+            $application = new $item->class;
+            $application->config = $item->getconfig();
             $answer = $application->livestats();
         } finally {
-            $printed = ob_get_clean();
+            $ended = false;
+            $printed = $this->closeBuffers($level);
         }
 
         $answer ??= $printed;
 
         return json_decode(is_string($answer) ? $answer : json_encode($answer), true);
+    }
+
+    /**
+     * Close the output buffers opened since there were $level of them, also
+     * those an app left open, and return what was printed to them.
+     */
+    private function closeBuffers(int $level): string
+    {
+        // An app that closed the first of them printed the rest to the one
+        // around it.
+        if ($level > 0 && ob_get_level() === $level) {
+            ob_clean();
+        }
+
+        $printed = '';
+        while (ob_get_level() > $level) {
+            $printed = ob_get_clean().$printed;
+        }
+
+        return $printed;
     }
 
     /**
