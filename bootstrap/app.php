@@ -60,6 +60,9 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
+        // Not kept in the session to fill in the item form after a failed save
+        $exceptions->dontFlash('config.password');
+
         // Middleware does not run when starting up fails, as it does without a
         // usable database, so the error page gets its headers here.
         $exceptions->respond(fn (Response $response) => SecurityHeaders::addTo($response));

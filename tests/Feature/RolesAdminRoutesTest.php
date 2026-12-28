@@ -91,7 +91,7 @@ class RolesAdminRoutesTest extends TestCase
 
         $this->tag = $this->addTag('Infrastructure');
         $this->item = $this->addItemForRole('Unifi Controller', 'admin', attributes: [
-            'description' => json_encode(['password' => self::SECRET]),
+            'description' => json_encode(['apikey' => self::SECRET]),
         ]);
         // User 1 cannot be deleted, so users destroy targets this one.
         $this->otherUser = User::factory()->create();
