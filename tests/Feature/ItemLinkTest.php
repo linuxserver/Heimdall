@@ -73,20 +73,31 @@ class ItemLinkTest extends TestCase
         return $item;
     }
 
+    /** The pages that link to the item. */
+    private function pages(Item $item): array
+    {
+        return ['/', '/items', "/items/$item->id/edit"];
+    }
+
     /**
-     * The addresses of every link on the page, as a browser reads them.
+     * Every link on the page, as a browser reads them.
      *
-     * @return string[]
+     * @return \DOMElement[]
      */
-    private function hrefs(TestResponse $response): array
+    private function links(TestResponse $response): array
     {
         $dom = new \DOMDocument;
         @$dom->loadHTML('<?xml encoding="utf-8"?>'.$response->assertOk()->getContent());
 
-        return array_map(
-            fn (\DOMElement $link) => $link->getAttribute('href'),
-            iterator_to_array($dom->getElementsByTagName('a'), false)
-        );
+        return iterator_to_array($dom->getElementsByTagName('a'), false);
+    }
+
+    /**
+     * @return string[]
+     */
+    private function hrefs(TestResponse $response): array
+    {
+        return array_map(fn (\DOMElement $link) => $link->getAttribute('href'), $this->links($response));
     }
 
     #[DataProvider('scriptUrls')]
@@ -134,7 +145,7 @@ class ItemLinkTest extends TestCase
     {
         $item = $this->storedItem($url);
 
-        foreach (['/', '/items', "/items/$item->id/edit"] as $page) {
+        foreach ($this->pages($item) as $page) {
             $this->assertNotContains($url, $this->hrefs($this->get($page)), $page);
         }
         $this->assertSame('#', $this->getJson('/search/items')->json('items.0.url'));
@@ -151,13 +162,14 @@ class ItemLinkTest extends TestCase
     {
         $item = $this->storedItem('https://example.com');
 
-        foreach (['/', '/items', "/items/$item->id/edit"] as $page) {
-            $dom = new \DOMDocument;
-            @$dom->loadHTML($this->get($page)->assertOk()->getContent());
-            $links = (new \DOMXPath($dom))->query('//a[@href="https://example.com"]');
+        foreach ($this->pages($item) as $page) {
+            $links = array_values(array_filter(
+                $this->links($this->get($page)),
+                fn (\DOMElement $link) => $link->getAttribute('href') === 'https://example.com'
+            ));
 
-            $this->assertSame(1, $links->length, $page);
-            $this->assertSame('noopener noreferrer', $links->item(0)->getAttribute('rel'), $page);
+            $this->assertCount(1, $links, $page);
+            $this->assertSame('noopener noreferrer', $links[0]->getAttribute('rel'), $page);
         }
     }
 }

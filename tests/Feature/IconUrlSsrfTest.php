@@ -227,6 +227,21 @@ class IconUrlSsrfTest extends TestCase
         Storage::disk('public')->assertMissing('icons/private.png');
     }
 
+    public function test_a_custom_icon_is_stored_for_an_app_without_one(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = new Application;
+        $app->appid = 'private-app';
+        $app->name = 'Private App';
+        $app->save();
+        $png = base64_decode(self::PNG);
+
+        $icon = $this->saveIconFrom('http://93.184.216.35/mine.png', 'private-app', $png);
+
+        $this->assertSame('icons/'.md5($png).'.png', $icon);
+    }
+
     public function test_a_downloaded_svg_icon_is_sanitized(): void
     {
         $this->seed();

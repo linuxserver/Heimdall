@@ -83,7 +83,7 @@ class Item extends Model
 
     use HasFactory;
 
-    /** What the item form starts with */
+    /** The colour of a tile that has none of its own */
     public const DEFAULT_COLOUR = '#161b1f';
 
     protected static function boot(): void
@@ -204,12 +204,12 @@ class Item extends Model
     protected function colour(): Attribute
     {
         return Attribute::make(
-            get: function (?string $value, array $attributes) {
+            get: function (?string $value) {
                 if (blank($value) || preg_match('/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iD', $value)) {
                     return $value;
                 }
 
-                return (int) ($attributes['type'] ?? 0) === 1 ? null : self::DEFAULT_COLOUR;
+                return (int) $this->type === 1 ? null : self::DEFAULT_COLOUR;
             },
         );
     }
@@ -264,7 +264,8 @@ class Item extends Model
 
     /**
      * Where the tile links to. Items saved before addresses were checked can
-     * hold one that runs script, which links nowhere.
+     * hold one that runs script, which is left out: the tile then opens
+     * Heimdall itself.
      *
      * @return \Illuminate\Contracts\Foundation\Application|UrlGenerator|mixed|string
      */

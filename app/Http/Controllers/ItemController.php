@@ -222,6 +222,15 @@ class ItemController extends Controller
     }
 
     /**
+     * Where the app source serves a listed app's icon. The form submits this
+     * address back, which is how storelogic() knows it from a custom icon.
+     */
+    private static function appSourceIconUrl(?string $icon): string
+    {
+        return config('app.appsource') . 'icons/' . $icon;
+    }
+
+    /**
      * @param null $id
      * @throws ValidationException
      */
@@ -291,7 +300,7 @@ class ItemController extends Controller
 
             // Every item of a listed app shares that app's own icon file. Any
             // other icon is named after its contents, so it stays apart from it.
-            $isAppIcon = $application && $file === config('app.appsource') . 'icons/' . $application->icon;
+            $isAppIcon = $application && $file === self::appSourceIconUrl($application->icon);
             $path = 'icons/' . ($isAppIcon ? $application->icon : md5($contents) . '.' . $extension);
 
             if (!Storage::disk('public')->exists($path)) {
@@ -474,7 +483,7 @@ class ItemController extends Controller
             }
         }
 
-        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : '#161b1f';
+        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : Item::DEFAULT_COLOUR;
 
         if (strpos($app->icon, '://') !== false) {
             $output['iconview'] = $app->icon;
@@ -482,7 +491,7 @@ class ItemController extends Controller
             $output['iconview'] = URL::to('/') . '/storage/' . $app->icon;
             $output['icon'] = str_replace('icons/', '', $output['icon']);
         } else {
-            $output['iconview'] = config('app.appsource') . 'icons/' . $app->icon;
+            $output['iconview'] = self::appSourceIconUrl($app->icon);
         }
 
         return json_encode($output);
