@@ -16,6 +16,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Http\Request;
 use stdClass;
 use Symfony\Component\ClassLoader\ClassMapGenerator;
+use Symfony\Component\HttpFoundation\Response;
 
 // @codingStandardsIgnoreStart
 /**
@@ -56,6 +57,8 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
+ * @method static Builder|Item openTo(\Illuminate\Http\Request $request)
+ * @method static Builder|Item tagPage(string $slug, \Illuminate\Http\Request $request)
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
  * @method static Builder|Item shownToVisitor()
  * @method static Builder|Item query()
@@ -199,6 +202,93 @@ class Item extends Model
         return $query->whereHas('children', fn (Builder $query) => $query->forRoles($request)->pinned());
     }
 
+    /**
+     * Scope a query of items and tags to those that open for the visitor. In
+     * roles mode a visitor without the admin role only gets the tags that hold
+     * tiles for them. The admin role gets the empty ones too, as its tag list
+     * links there.
+     */
+    public function scopeOpenTo(Builder $query, Request $request): Builder
+    {
+        if (adminControlsEnabled($request)) {
+            return $query;
+        }
+
+        return $query->where(fn (Builder $query) => $query->where('type', 0)
+            ->orWhere(fn (Builder $query) => $query->withTilesFor($request)));
+    }
+
+    /**
+     * Scope a query to the tag whose page has the address $slug, when it opens
+     * for the visitor. Addresses are made from titles, so the home tag can get
+     * that of another tag. It comes last then, as it has the dashboard.
+     */
+    public function scopeTagPage(Builder $query, string $slug, Request $request): Builder
+    {
+        return $query->ofType('tag')->where('url', $slug)->openTo($request)
+            ->orderByRaw('id = 0');
+    }
+
+    /**
+     * Whether the visitor looks after the rows that are everyone's: the admin
+     * role in roles mode, user 1 otherwise.
+     */
+    private static function visitorIsAdmin(): bool
+    {
+        return config('app.auth_roles_enable')
+            ? adminControlsEnabled()
+            : User::currentUser()?->getId() === 1;
+    }
+
+    /**
+     * Whether the visitor may change this item or tag, and read its stored
+     * config. Every route that does either asks this, or isDeletable():
+     *
+     * - the admin (visitorIsAdmin()) changes every row they can see, the
+     *   shared ones (user_id 0) and the home tag (id 0) included;
+     * - with roles mode off, users also change their own rows. The home tag is
+     *   everyone's, whichever user it was once saved for.
+     *
+     * Filing an item under a tag changes the item, not the tag.
+     */
+    public function isChangeable(): bool
+    {
+        return self::visitorIsAdmin() || (
+            ! config('app.auth_roles_enable') &&
+            $this->id !== 0 &&
+            (int) $this->user_id === User::currentUser()?->getId()
+        );
+    }
+
+    /**
+     * Whether the visitor may delete this item or tag: any that they may
+     * change, but the home tag, which all dashboards are built on.
+     */
+    public function isDeletable(): bool
+    {
+        return $this->id !== 0 && $this->isChangeable();
+    }
+
+    /**
+     * This row, or a 403 response when the visitor may not change it.
+     */
+    public function changeableOrFail(): static
+    {
+        abort_unless($this->isChangeable(), Response::HTTP_FORBIDDEN);
+
+        return $this;
+    }
+
+    /**
+     * This row, or a 403 response when the visitor may not delete it.
+     */
+    public function deletableOrFail(): static
+    {
+        abort_unless($this->isDeletable(), Response::HTTP_FORBIDDEN);
+
+        return $this;
+    }
+
     public static function checkConfig($config)
     {
         // die(print_r($config));
@@ -215,7 +305,9 @@ class Item extends Model
     {
         $id = $this->id;
         $tags = ItemTag::select('tag_id')->where('item_id', $id)->pluck('tag_id')->toArray();
-        $tagdetails = self::select('id', 'title', 'url', 'pinned')->whereIn('id', $tags)->get();
+        // A tile carries the addresses of its tags, so only those that open
+        $tagdetails = self::select('id', 'title', 'url', 'pinned')->whereIn('id', $tags)
+            ->openTo(request())->get();
 
         return $tagdetails;
     }

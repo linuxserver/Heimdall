@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Item;
 use App\ItemTag;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
 use Tests\TestCase;
 
 class ItemImportTest extends TestCase
@@ -82,6 +83,29 @@ class ItemImportTest extends TestCase
         );
     }
 
+    /**
+     * An export leaves out the home tag's title, so a title is always that of
+     * another tag, also when the home tag here was given the same one.
+     */
+    public function test_import_files_items_under_the_tag_with_the_title_of_the_home_tag(): void
+    {
+        $this->seed();
+        Item::find(0)->update(['title' => 'Media']);
+
+        // The first import makes the tag, the second finds it
+        foreach (['Item A', 'Item B'] as $title) {
+            $this->postJson('api/item', $this->importPayload(['title' => $title, 'tags' => ['Media']]))
+                ->assertStatus(200);
+        }
+
+        $tag = Item::where('type', 1)->where('id', '>', 0)->sole();
+        $this->assertSame('Media', $tag->title);
+        foreach (['Item A', 'Item B'] as $title) {
+            $item = Item::where('type', 0)->where('title', $title)->sole();
+            $this->assertSame([$tag->id], $item->parents()->pluck('items.id')->all());
+        }
+    }
+
     public function test_a_refused_item_creates_no_tags(): void
     {
         $this->seed();
@@ -92,6 +116,31 @@ class ItemImportTest extends TestCase
         }
 
         $this->assertSame(0, Item::where('type', 1)->where('id', '>', 0)->count());
+    }
+
+    public function test_a_refused_item_leaves_a_tag_that_already_exists_as_it_was(): void
+    {
+        $this->seed();
+        Item::find(0)->update(['title' => 'Media']);
+        $tag = Item::factory()->create(['type' => 1, 'title' => 'Media', 'url' => 'media', 'user_id' => 1]);
+        $rows = fn () => DB::table('items')->orderBy('id')->get()->all();
+        $before = $rows();
+        $payload = $this->importPayload(['tags' => ['Media', 'New']]);
+
+        foreach (['url' => 'javascript:void(0)', 'config.override_url' => ['http://10.0.1.2']] as $field => $value) {
+            $refused = $payload;
+            data_set($refused, $field, $value);
+            $this->postJson('api/item', $refused)->assertJsonValidationErrors($field);
+        }
+        $this->assertEquals($before, $rows());
+        $this->assertSame(0, ItemTag::count());
+
+        // Once it is accepted it goes under that tag, and only the other one is made
+        $this->postJson('api/item', $payload)->assertStatus(200);
+        $new = Item::where('type', 1)->where('title', 'New')->sole();
+        $item = Item::where('type', 0)->where('title', 'Item A')->sole();
+        $this->assertSame([$tag->id, $new->id], $item->parents()->orderBy('items.id')->pluck('items.id')->all());
+        $this->assertCount(count($before) + 2, $rows());
     }
 
     public function test_an_item_refused_over_its_icon_creates_no_tags(): void
