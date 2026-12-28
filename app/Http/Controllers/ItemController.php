@@ -362,7 +362,9 @@ class ItemController extends Controller
             $item->update($request->except(['user_id', 'type']));
         }
 
-        $item->parents()->sync($request->tags);
+        // Only tags the visitor can see, whichever ids were sent. Those in the
+        // trash count: the form always offers the home tag, even from there.
+        $item->parents()->sync(Item::ofType('tag')->withTrashed()->findMany((array)$request->tags));
         return $item;
     }
 

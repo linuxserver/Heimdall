@@ -122,6 +122,23 @@ class StateChangingRoutesTest extends TestCase
         $this->assertTrue($this->tag->children()->whereKey($this->item->id)->exists());
     }
 
+    public function test_tag_add_files_an_item_once(): void
+    {
+        $this->post($this->uri('tag/add/{tag}/{item}'))->assertStatus(200)->assertSee('1');
+        $this->post($this->uri('tag/add/{tag}/{item}'))->assertStatus(200)->assertSee('1');
+
+        $this->assertSame(1, $this->tag->children()->whereKey($this->item->id)->count());
+    }
+
+    public function test_tag_add_only_files_under_a_tag(): void
+    {
+        $other = $this->addItemForRole('Plex', null);
+
+        $this->post('tag/add/'.$other->id.'/'.$this->item->id)->assertStatus(200)->assertSee('0');
+
+        $this->assertDatabaseMissing('item_tag', ['tag_id' => $other->id]);
+    }
+
     public function test_settings_clear_empties_the_users_value(): void
     {
         $setting = $this->backgroundImage();

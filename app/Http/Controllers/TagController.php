@@ -183,12 +183,12 @@ class TagController extends Controller
      */
     public function add($tag, $item): int
     {
-        $tag = Item::find($tag);
+        $tag = Item::ofType('tag')->find($tag);
         $item = Item::find($item);
         if ($tag && $item) {
             // only add items, not cats
             if ((int) $item->type === 0) {
-                $tag->children()->attach($item->changeableOrFail());
+                $tag->children()->syncWithoutDetaching($item->changeableOrFail());
 
                 return 1;
             }

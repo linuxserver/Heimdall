@@ -423,6 +423,30 @@ class ItemAccessTest extends TestCase
         $this->assertDatabaseHas('item_tag', ['item_id' => $item->id, 'tag_id' => $tag->id]);
     }
 
+    public function test_an_item_is_filed_only_under_tags_the_user_can_see(): void
+    {
+        $own = $this->addRow($this->user->id, ['type' => 1]);
+        $shared = $this->addRow(0, ['type' => 1]);
+        $others = $this->addRow(1, ['type' => 1]);
+        $item = $this->addRow($this->user->id);
+        $this->trash(0);
+        $data = [
+            'title' => 'Filed',
+            'url' => 'http://filed.test',
+            'appid' => 'null',
+            'tags' => [0, $own->id, $shared->id, $others->id, $item->id, 999999],
+        ];
+        $this->actAsUser($this->user->id);
+
+        $this->post('items', $data)->assertRedirect(route('dash'));
+        $this->patch('items/'.$item->id, $data)->assertRedirect(route('dash'));
+
+        foreach (DB::table('items')->where('title', 'Filed')->pluck('id') as $id) {
+            $tags = DB::table('item_tag')->where('item_id', $id)->orderBy('tag_id')->pluck('tag_id')->all();
+            $this->assertSame([0, $own->id, $shared->id], $tags);
+        }
+    }
+
     /**
      * Own rows, and those of another user
      */
