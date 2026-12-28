@@ -244,6 +244,21 @@ class StoredPasswordTest extends TestCase
         $this->assertSame(self::PASSWORD, $item->refresh()->getconfig()->password);
     }
 
+    public function test_a_password_typed_in_is_not_shown_again_after_a_failed_save(): void
+    {
+        $this->addConfigView();
+        $item = $this->addItem();
+
+        $this->from(route('items.edit', $item->id))
+            ->save($item, '', password: 'typed-in')
+            ->assertRedirect(route('items.edit', $item->id))
+            ->assertSessionHasErrors('url');
+
+        $this->assertSame('me', session()->getOldInput('config.username'));
+        $this->assertNull(session()->getOldInput('config.password'));
+        $this->get(route('items.edit', $item->id))->assertStatus(200)->assertDontSee('typed-in');
+    }
+
     /**
      * Leaving the password blank
      */
