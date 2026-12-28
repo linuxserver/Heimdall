@@ -39,6 +39,8 @@ class ItemController extends Controller
         $data["treat_tags_as"] = $treat_tags_as;
 
         // In roles mode, leave out tags that hold no tiles for the visitor.
+        // all_apps is a cursor so that the items are only read when the pin
+        // list is output, which visitors do not get.
         if ($treat_tags_as == 'categories') {
             $data['categories'] = Item::whereHas('children')->withTilesFor($request)
                 ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
@@ -46,7 +48,7 @@ class ItemController extends Controller
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
-            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
+            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->cursor();
             $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
             // Type 0 only: old installs can have tags filed under the home tag,
@@ -61,7 +63,7 @@ class ItemController extends Controller
                 $query->where('id', 0);
             })->orWhere(function ($query) {
                 $query->where('type', 1)->whereNot('id', 0);
-            })->orderBy('order', 'asc')->get();
+            })->orderBy('order', 'asc')->cursor();
         }
 
         //$data['all_apps'] = Item::doesntHave('parents')->get();
