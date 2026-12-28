@@ -54,7 +54,8 @@ use Symfony\Component\HttpFoundation\Response;
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
- * @method static Builder|Item tagPage(?string $slug, \Illuminate\Http\Request $request)
+ * @method static Builder|Item openTo(\Illuminate\Http\Request $request)
+ * @method static Builder|Item tagPage(string $slug, \Illuminate\Http\Request $request)
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
@@ -168,14 +169,28 @@ class Item extends Model
     }
 
     /**
-     * Scope a query to the tag whose page has the address $slug. In roles mode
-     * a visitor without the admin role only gets a tag that holds tiles for
-     * them. The admin role gets an empty one too, as its tag list links there.
+     * Scope a query of items and tags to those that open for the visitor. In
+     * roles mode a visitor without the admin role only gets the tags that hold
+     * tiles for them. The admin role gets the empty ones too, as its tag list
+     * links there.
      */
-    public function scopeTagPage(Builder $query, ?string $slug, Request $request): Builder
+    public function scopeOpenTo(Builder $query, Request $request): Builder
     {
-        return $query->ofType('tag')->where('url', $slug)
-            ->when(! adminControlsEnabled($request), fn (Builder $query) => $query->withTilesFor($request));
+        if (adminControlsEnabled($request)) {
+            return $query;
+        }
+
+        return $query->where(fn (Builder $query) => $query->where('type', 0)
+            ->orWhere(fn (Builder $query) => $query->withTilesFor($request)));
+    }
+
+    /**
+     * Scope a query to the tag whose page has the address $slug, when it opens
+     * for the visitor.
+     */
+    public function scopeTagPage(Builder $query, string $slug, Request $request): Builder
+    {
+        return $query->ofType('tag')->where('url', $slug)->openTo($request);
     }
 
     /**

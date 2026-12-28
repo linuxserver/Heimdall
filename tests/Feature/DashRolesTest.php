@@ -413,6 +413,36 @@ class DashRolesTest extends TestCase
         $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertStatus(200);
     }
 
+    /**
+     * The page of a tag without items for the visitor answers 404, so nothing
+     * may link to it. The tag's own role does not count, as on the dash.
+     */
+    public function test_a_tag_filed_under_a_tag_is_only_shown_when_its_page_opens(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $parent = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', $parent->id);
+        $nested = $this->addTag('Databases', ['role' => 'staff']);
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $parent->id]);
+        $this->addItemForRole('Postgres', 'operations', $nested->id);
+        $tile = 'data-name="Databases"';
+
+        $this->enableRolesMode();
+
+        foreach (['/', 'tag/infrastructure'] as $page) {
+            $this->get($page, $this->rolesHeaders('staff'))
+                ->assertStatus(200)
+                ->assertSee('data-name="Internal Wiki"', false)
+                ->assertDontSee($tile, false);
+            foreach (['staff,operations', 'staff,admin'] as $roles) {
+                $this->get($page, $this->rolesHeaders($roles))->assertStatus(200)->assertSee($tile, false);
+                $this->get('tag/databases', $this->rolesHeaders($roles))->assertStatus(200);
+            }
+        }
+    }
+
     public function test_an_item_has_no_tag_page(): void
     {
         $this->seed();

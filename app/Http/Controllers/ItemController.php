@@ -37,7 +37,8 @@ class ItemController extends Controller
         // In roles mode, leave out tags that hold no tiles for the visitor.
         if ($treat_tags_as == 'categories') {
             $data['categories'] = Item::whereHas('children')->withTilesFor($request)
-                ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
+                ->with('children', fn ($query) => $query->forRoles($request)->openTo($request)
+                    ->pinned()->orderBy('order', 'asc'))
                 ->pinned()->orderBy('order', 'asc')->get();
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
