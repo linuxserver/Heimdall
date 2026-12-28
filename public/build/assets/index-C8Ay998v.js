@@ -5118,7 +5118,7 @@ var updateStatus = ({ item, errors }) => {
 	icon.className = ok ? "fas fa-circle-check" : "fas fa-circle-xmark";
 	const statusLine = document.createElement("li");
 	statusLine.className = ok ? "success" : "fail";
-	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors[0].message} `);
+	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors.map(({ message }) => message).join(" ")} `);
 	document.querySelector(".import-status").append(statusLine);
 };
 /**
@@ -5213,7 +5213,9 @@ var importItems = (items) => {
 		const errors = [];
 		fetchAppDetails(item.appid).catch(() => errors.push(/* @__PURE__ */ new Error(`Failed to find app id: ${item.appid}`))).then((appDetails) => {
 			return postToApi(mergeItemWithAppDetails(item, appDetails), getCSRFToken());
-		}).catch(({ reason }) => errors.push(new Error(reason || `Failed to create item: ${item.title}`))).finally(() => {
+		}).catch(({ reason }) => {
+			if (reason || errors.length === 0) errors.push(new Error(reason || `Failed to create item: ${item.title}`));
+		}).finally(() => {
 			updateStatus({
 				item,
 				errors

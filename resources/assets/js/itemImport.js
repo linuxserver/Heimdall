@@ -24,7 +24,9 @@ const updateStatus = ({ item, errors }) => {
     icon,
     ok
       ? ` Imported: ${item.title} `
-      : ` Failed: ${item.title} - ${errors[0].message} `
+      : ` Failed: ${item.title} - ${errors
+          .map(({ message }) => message)
+          .join(" ")} `
   );
   document.querySelector(".import-status").append(statusLine);
 };
@@ -158,9 +160,14 @@ const importItems = (items) => {
 
         return postToApi(itemWithAppDetails, csrfToken);
       })
-      .catch(({ reason }) =>
-        errors.push(new Error(reason || `Failed to create item: ${item.title}`))
-      )
+      .catch(({ reason }) => {
+        // A missing app is reason enough for a failure that has none of its own
+        if (reason || errors.length === 0) {
+          errors.push(
+            new Error(reason || `Failed to create item: ${item.title}`)
+          );
+        }
+      })
       .finally(() => {
         updateStatus({
           item,

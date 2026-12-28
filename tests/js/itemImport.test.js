@@ -6,9 +6,10 @@ import { openPage } from "./page.js";
 /**
  * Import one item, which the server answers with the given response.
  *
+ * @param {Response} appDetails the answer about the app of the item, if it has one
  * @returns {Promise<Element>} the line about the item in the import status
  */
-const importWith = async (t, response) => {
+const importWith = async (t, response, appDetails = null) => {
   const field = (name) => `<p data-field="${name}"></p>`;
   const window = await openPage(
     t,
@@ -23,14 +24,18 @@ const importWith = async (t, response) => {
       <button data-confirm></button>
     </div>`
   );
-  window.fetch = async () => response;
+  window.fetch = async (url) => (url === "appload" ? appDetails : response);
   window.console.log = () => {};
   // jsdom has no Blob.arrayBuffer()
   window.Blob.prototype.arrayBuffer = async () => new ArrayBuffer(4);
 
   const { document } = window;
   const input = document.querySelector("input");
-  const item = { title: "<b>Plex</b>", url: "https://plex.test", appid: null };
+  const item = {
+    title: "<b>Plex</b>",
+    url: "https://plex.test",
+    appid: appDetails && "plex",
+  };
   Object.defineProperty(input, "files", {
     value: [new window.File([JSON.stringify([item])], "export.json")],
   });
@@ -90,5 +95,24 @@ Object.entries({
       text(line),
       "Failed: <b>Plex</b> - Failed to create item: <b>Plex</b>"
     );
+  });
+});
+
+Object.entries({
+  "and refused": [
+    () => Response.json({ errors: { url: ["No url."] } }, { status: 422 }),
+    "Failed to find app id: plex No url.",
+  ],
+  "and fails": [
+    () => Response.json({}, { status: 500 }),
+    "Failed to find app id: plex",
+  ],
+}).forEach(([description, [response, reasons]]) => {
+  test(`an item whose app is missing ${description} is listed with why`, async (t) => {
+    const appDetails = Response.json({}, { status: 404 });
+    const line = await importWith(t, response(), appDetails);
+
+    assert.equal(line.className, "fail");
+    assert.equal(text(line), `Failed: <b>Plex</b> - ${reasons}`);
   });
 });
