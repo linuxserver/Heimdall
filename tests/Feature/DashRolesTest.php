@@ -381,8 +381,44 @@ class DashRolesTest extends TestCase
         $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertSee($crumb, false);
         $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertSee($crumb, false);
         $this->get('tag/infrastructure', $this->rolesHeaders('staff'))
-            ->assertStatus(200)
+            ->assertStatus(404)
             ->assertDontSee('Infrastructure');
+    }
+
+    public function test_a_tag_page_without_items_for_the_visitor_answers_like_an_unknown_one(): void
+    {
+        $this->seed();
+        config(['app.debug' => false]);
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
+        $this->addItemForRole('Unpinned', 'staff', $tag->id, ['pinned' => 0]);
+
+        $this->enableRolesMode();
+
+        $hidden = $this->get('tag/infrastructure', $this->rolesHeaders('staff'))->assertStatus(404);
+        $unknown = $this->get('tag/no-such-tag', $this->rolesHeaders('staff'))->assertStatus(404);
+        $this->assertSame($unknown->getContent(), $hidden->getContent());
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertStatus(200);
+    }
+
+    public function test_the_admin_role_opens_a_tag_page_without_items(): void
+    {
+        $this->seed();
+        $this->addTag('Infrastructure');
+
+        $this->enableRolesMode();
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertStatus(200);
+    }
+
+    public function test_an_item_has_no_tag_page(): void
+    {
+        $this->seed();
+        Item::factory()->create(['url' => 'plex']);
+
+        $this->get('tag/plex')->assertStatus(404);
     }
 
     public function test_with_roles_disabled_the_tag_page_lists_every_tag(): void

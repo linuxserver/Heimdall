@@ -562,6 +562,8 @@ class RolesAdminRoutesTest extends TestCase
     #[DataProvider('publicRoutes')]
     public function test_a_non_admin_role_keeps_the_public_routes(string $method, string $uri, int $status): void
     {
+        // A tag page is only there for a visitor with items in the tag.
+        $this->addItemForRole('Plex', 'media', $this->tag->id);
         $this->actingWithRoles('media');
 
         $this->send($method, $uri)->assertStatus($status);

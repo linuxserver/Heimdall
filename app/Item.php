@@ -54,6 +54,7 @@ use Symfony\Component\HttpFoundation\Response;
  * @method static Builder|Item ofType($type)
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
+ * @method static Builder|Item tagPage(?string $slug, \Illuminate\Http\Request $request)
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
@@ -164,6 +165,17 @@ class Item extends Model
         }
 
         return $query->whereHas('children', fn (Builder $query) => $query->forRoles($request)->pinned());
+    }
+
+    /**
+     * Scope a query to the tag whose page has the address $slug. In roles mode
+     * a visitor without the admin role only gets a tag that holds tiles for
+     * them. The admin role gets an empty one too, as its tag list links there.
+     */
+    public function scopeTagPage(Builder $query, ?string $slug, Request $request): Builder
+    {
+        return $query->ofType('tag')->where('url', $slug)
+            ->when(! adminControlsEnabled($request), fn (Builder $query) => $query->withTilesFor($request));
     }
 
     /**
