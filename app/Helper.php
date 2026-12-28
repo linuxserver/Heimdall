@@ -148,7 +148,8 @@ function sanitizeSvg(string $svg): ?string
     $sanitizer->removeRemoteReferences(true);
     $sanitized = $sanitizer->sanitize($svg);
 
-    if ($sanitized === false || stripos($sanitized, '<script') !== false) {
+    // false for a file that cannot be parsed, '' for an empty one
+    if (! $sanitized || stripos($sanitized, '<script') !== false) {
         return null;
     }
 

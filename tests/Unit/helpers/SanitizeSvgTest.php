@@ -67,5 +67,6 @@ class SanitizeSvgTest extends TestCase
     {
         $this->assertNull(sanitizeSvg(self::svg('<circle r="1">&nbsp;')));
         $this->assertNull(sanitizeSvg('not xml'));
+        $this->assertNull(sanitizeSvg(''));
     }
 }
