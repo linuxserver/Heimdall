@@ -140,30 +140,72 @@ class AppArchive
     }
 
     /**
-     * Files the zip does not have, such as the icon of an app that was added by
-     * hand, stay in place. When writing fails part way, a new app's folder is
-     * removed again: one that exists counts as installed. An update is tried
-     * again the next time, as the app keeps its old sha until then.
+     * Puts the files in place, or changes nothing. They are first written to a
+     * folder beside the app's, so a full disk stops this before the app is
+     * touched. An update that fails is tried again the next time, as the app
+     * keeps its old sha until then.
      *
      * @param array<string, string> $files
      */
     private static function write(array $files, string $name): void
     {
-        $folder = app_path('SupportedApps/'.$name);
-        $isNew = ! is_dir($folder);
+        $apps = app_path('SupportedApps');
+        $work = $apps.'/.'.$name.'-'.bin2hex(random_bytes(4));
 
         try {
             foreach ($files as $file => $contents) {
-                $path = app_path('SupportedApps/'.$file);
-                File::ensureDirectoryExists(dirname($path));
-                File::replace($path, $contents, 0666 & ~umask());
-            }
-        } catch (Throwable $e) {
-            if ($isNew) {
-                File::deleteDirectory($folder);
+                self::ensureFolderOf("$work/new/$file");
+                File::put("$work/new/$file", $contents);
             }
 
+            if (is_dir("$apps/$name")) {
+                self::replaceFiles(array_keys($files), $apps, $work);
+            } else {
+                File::move("$work/new/$name", "$apps/$name");
+            }
+        } catch (Throwable $e) {
             throw new RuntimeException('it could not be written: '.$e->getMessage(), 0, $e);
+        } finally {
+            File::deleteDirectory($work);
         }
+    }
+
+    /**
+     * Moves the new files over an installed version, and that version back if
+     * one of them cannot be moved. Files the zip does not have, such as the
+     * icon of an app that was added by hand, stay in place.
+     *
+     * @param string[] $files
+     */
+    private static function replaceFiles(array $files, string $apps, string $work): void
+    {
+        foreach ($files as $file) {
+            if (is_file("$apps/$file")) {
+                self::ensureFolderOf("$work/old/$file");
+                File::copy("$apps/$file", "$work/old/$file");
+            }
+        }
+
+        $moved = [];
+        try {
+            foreach ($files as $file) {
+                self::ensureFolderOf("$apps/$file");
+                File::move("$work/new/$file", "$apps/$file");
+                $moved[] = $file;
+            }
+        } catch (Throwable $e) {
+            foreach ($moved as $file) {
+                is_file("$work/old/$file")
+                    ? File::move("$work/old/$file", "$apps/$file")
+                    : File::delete("$apps/$file");
+            }
+
+            throw $e;
+        }
+    }
+
+    private static function ensureFolderOf(string $path): void
+    {
+        File::ensureDirectoryExists(dirname($path));
     }
 }

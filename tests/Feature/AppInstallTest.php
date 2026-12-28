@@ -129,6 +129,14 @@ class AppInstallTest extends TestCase
     }
 
     /**
+     * @return string[] everything in app/SupportedApps, hidden or not
+     */
+    private function appFolders(): array
+    {
+        return array_values(array_diff(scandir(app_path('SupportedApps')), ['.', '..']));
+    }
+
+    /**
      * Allowed
      */
 
@@ -161,6 +169,7 @@ class AppInstallTest extends TestCase
         $files = $this->installed();
         $this->assertSame('new', $files['SupportedApps/'.self::APP.'/livestats.blade.php']);
         $this->assertSame('icon', $files['SupportedApps/'.self::APP.'/icon.png']);
+        $this->assertSame([self::APP], $this->appFolders());
     }
 
     public function test_an_app_name_may_have_spaces_and_letters_outside_ascii(): void
@@ -283,14 +292,29 @@ class AppInstallTest extends TestCase
     public function test_an_install_that_cannot_be_written_is_not_left_half_done(): void
     {
         // "views" cannot be both a file and a folder.
-        $archive = $this->archive($this->appFiles([
+        $this->assertRefused($this->archive($this->appFiles([
             self::APP.'/views' => 'file',
             self::APP.'/views/part.blade.php' => 'part',
-        ]));
+        ])));
 
-        $this->assertFalse($this->install($archive));
+        $this->assertSame([self::APP], $this->appFolders());
+    }
 
-        $this->assertDirectoryDoesNotExist(app_path('SupportedApps/'.self::APP));
+    public function test_an_update_that_stops_part_way_is_undone(): void
+    {
+        $this->installOldVersion();
+        $this->putInFolder('views/part.blade.php', 'old');
+        $before = $this->installed();
+
+        // The last file cannot take the place of the "views" folder.
+        $this->assertFalse($this->install($this->archive($this->appFiles([
+            self::APP.'/livestats.blade.php' => 'new',
+            self::APP.'/new.txt' => 'new',
+            self::APP.'/views' => 'file',
+        ]))));
+
+        $this->assertSame($before, $this->installed());
+        $this->assertSame([self::APP], $this->appFolders());
     }
 
     public static function appsWithoutADownload(): array
