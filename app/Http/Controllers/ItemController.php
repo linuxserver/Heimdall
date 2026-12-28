@@ -191,12 +191,24 @@ class ItemController extends Controller
     }
 
     /**
+     * The item the item form edits. Tags have a form of their own, which saves
+     * other fields, so they are not found here.
+     */
+    private function editable(int $id): Item
+    {
+        $item = Item::findOrFail($id)->changeableOrFail();
+        abort_if((int)$item->type === 1, Response::HTTP_NOT_FOUND);
+
+        return $item;
+    }
+
+    /**
      * Show the form for editing the specified resource.
      */
     public function edit(int $id): View
     {
         // The form shows the item's stored config
-        $item = Item::findOrFail($id)->changeableOrFail();
+        $item = $this->editable($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
             $app = Application::where('class', $item->class)->first();
             if ($app) {
@@ -394,7 +406,7 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        Item::findOrFail($id)->changeableOrFail();
+        $this->editable($id);
         self::storelogic($request, $id);
         $route = route('dash', []);
 

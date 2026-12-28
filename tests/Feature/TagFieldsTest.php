@@ -88,6 +88,17 @@ class TagFieldsTest extends TestCase
         $this->assertDatabaseHas('items', ['id' => $item->id, 'title' => 'Plex', 'url' => 'http://plex.test', 'deleted_at' => null]);
     }
 
+    public function test_the_item_form_does_not_edit_tags(): void
+    {
+        $tag = Item::factory()->create(['type' => 1, 'title' => 'Media', 'url' => 'media']);
+
+        $this->get('items/'.$tag->id.'/edit')->assertStatus(404);
+        $this->patch('items/'.$tag->id, ['title' => 'Plex', 'url' => 'http://plex.test', 'appid' => 'null', 'config' => ['enabled' => true]])
+            ->assertStatus(404);
+
+        $this->assertStoredTag(['id' => $tag->id, 'title' => 'Media', 'url' => 'media']);
+    }
+
     public function test_an_item_saved_through_the_item_routes_stays_an_item(): void
     {
         $data = ['url' => 'http://plex.test', 'appid' => 'null', 'tags' => [0]] + self::OTHER;
