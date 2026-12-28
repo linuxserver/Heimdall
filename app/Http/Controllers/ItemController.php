@@ -657,7 +657,7 @@ class ItemController extends Controller
         } elseif ($item !== null) {
             $this->logLeftOut($item, match (true) {
                 // False is what json_encode() makes of invalid text
-                in_array($answer, [null, false, ''], true) => 'the app gave no answer',
+                in_array($answer, [false, ''], true) => 'the app gave no answer',
                 ! json_validate($json) => 'the answer is not JSON',
                 default => 'the answer has no html',
             });

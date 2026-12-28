@@ -230,7 +230,6 @@ class LiveStatsHtmlTest extends TestCase
     public function test_the_length_is_limited_when_the_images_cannot_be_found(): void
     {
         ini_set('pcre.jit', '0');
-        $pattern = (new \ReflectionClassConstant(LiveStatsHtml::class, 'IMAGE'))->getValue();
         $html = '<img src="data:image/png;base64,'.str_repeat('AAAA', 100_000).'"><b onclick="a()">5</b>';
         $failed = 0;
 
@@ -243,7 +242,7 @@ class LiveStatsHtmlTest extends TestCase
 
             foreach ($parser->parsed as $parsed) {
                 $this->assertLessThanOrEqual(self::MAX_MARKUP, strlen($parsed));
-                $failed += preg_replace($pattern, '', $html) === null ? 1 : 0;
+                $failed += str_contains($parsed, 'data:') ? 1 : 0;
             }
         }
         $this->assertGreaterThan(0, $failed, 'The images were always found');
