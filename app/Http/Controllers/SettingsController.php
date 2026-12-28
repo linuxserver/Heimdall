@@ -9,6 +9,7 @@ use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
 class SettingsController extends Controller
@@ -91,6 +92,10 @@ class SettingsController extends Controller
                 $setting_value = $data->value;
             }
 
+            if (! $setting->accepts($setting_value)) {
+                throw new Exception('not_an_option');
+            }
+
             $user->settings()->detach($setting->id);
             $user->settings()->save($setting, ['uservalue' => $setting_value]);
 
@@ -99,9 +104,15 @@ class SettingsController extends Controller
                     'success' => __('app.alert.success.setting_updated'),
                 ]);
         } catch (Exception $e) {
+            $error = $e->getMessage();
+            if ($e instanceof ValidationException) {
+                // PHP keeps no file when it is over upload_max_filesize
+                $error = $request->hasFile('value') ? 'file_not_image' : 'file_too_big';
+            }
+
             return redirect($route)
                 ->with([
-                    'errors' => collect([__('app.alert.error.' . $e->getMessage())]),
+                    'errors' => collect([__('app.alert.error.' . $error)]),
                 ]);
         }
     }
@@ -111,7 +122,11 @@ class SettingsController extends Controller
         $user = $this->user();
         $setting = $this->changeable($id);
         $user->settings()->detach($setting->id);
-        $user->settings()->save($setting, ['uservalue' => '']);
+        // Without a value of the user's own the default applies, which is what
+        // a setting that cannot be blank goes back to.
+        if ($setting->accepts('')) {
+            $user->settings()->save($setting, ['uservalue' => '']);
+        }
         $route = route('settings.index', []);
 
         return redirect($route)

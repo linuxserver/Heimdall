@@ -327,6 +327,18 @@ class Setting extends Model
     }
 
     /**
+     * Whether $value can be saved: for a select setting, one of its options.
+     */
+    public function accepts(mixed $value): bool
+    {
+        if (is_array($value)) {
+            return false;
+        }
+
+        return $this->type !== 'select' || array_key_exists((string) $value, $this->selectOptions());
+    }
+
+    /**
      * Whether the visitor may change this setting. Nobody changes the system
      * ones. custom_js and custom_css are for the admin: the admin role in
      * roles mode, user 1 otherwise. What others saved in them still applies.
