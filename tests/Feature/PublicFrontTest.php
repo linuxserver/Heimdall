@@ -11,6 +11,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 class PublicFrontTestSearchApp implements SearchInterface
@@ -30,9 +31,15 @@ class PublicFrontTestSearchApp implements SearchInterface
  */
 class PublicFrontTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
 
-    private const ADMIN_CONTROLS = ['id="pinlist"', 'id="config-buttons"', 'class="sidenav"', 'id="add-item"'];
+    private const ADMIN_CONTROLS = [
+        'id="pinlist"', 'class="sidenav"', 'id="add-item"',
+        'id="config-button"', 'id="dash"', 'id="users"', 'id="items"', 'id="folder"', 'id="settings"',
+    ];
+
+    private const LOGIN_LINK = '<a id="login"';
 
     private User $user;
 
@@ -75,9 +82,10 @@ class PublicFrontTest extends TestCase
      */
     private function assertHasEverything(TestResponse $response, string $path, string $mode): void
     {
-        foreach (['class="sidenav"', 'id="config-buttons"'] as $control) {
+        foreach (['class="sidenav"', 'id="config-button"', 'id="settings"'] as $control) {
             $response->assertSee($control, false);
         }
+        $response->assertDontSee(self::LOGIN_LINK, false);
         // Categories have no pin list on the dash
         if ($path !== '/' || $mode !== 'categories') {
             $response->assertSee('id="pinlist"', false)->assertSee('Router');
@@ -115,6 +123,7 @@ class PublicFrontTest extends TestCase
         foreach (['Router', 'Workshop', 'workshop'] as $unpinned) {
             $response->assertDontSee($unpinned);
         }
+        $response->assertSee(self::LOGIN_LINK, false)->assertSee('href="'.route('login').'"', false);
         // The home tag is not pinned either, but it is the dashboard itself
         if ($path === '/' && $mode === 'tags') {
             $response->assertSee('data-tag="tag-0-dash"', false)
@@ -144,6 +153,23 @@ class PublicFrontTest extends TestCase
         $this->withServerVariables(['REMOTE_USER' => $this->user->username]);
 
         $this->assertHasEverything($this->open($path, $mode), $path, $mode);
+    }
+
+    public function test_logging_in_from_the_public_dash_leads_back_to_it(): void
+    {
+        $this->get('/login')->assertOk()->assertDontSee(self::LOGIN_LINK, false);
+
+        $this->followingRedirects()->from('/login')->post('/login', ['password' => 'secret'])
+            ->assertOk()->assertSee('id="settings"', false);
+
+        $this->assertAuthenticatedAs($this->user);
+    }
+
+    public function test_in_roles_mode_a_public_dash_has_no_login_link(): void
+    {
+        $this->enableRolesMode();
+
+        $this->get('/', $this->rolesHeaders('media'))->assertOk()->assertDontSee(self::LOGIN_LINK, false);
     }
 
     public function test_an_unpinned_default_tag_is_only_named_to_the_user(): void

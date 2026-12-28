@@ -122,6 +122,12 @@
                         <a id="folder" class="config" href="{{ route('tags.index', []) }}"><i class="fas fa-tag"></i><div class="tooltip left">{{ __('app.apps.tag_list') }}</div></a>
                         <a id="settings" class="config" href="{{ route('settings.index', []) }}"><i class="fas fa-cogs"></i><div class="tooltip left">{{ __('app.dashboard.settings') }}</div></a>
                     </div>
+                    @elseif(! config('app.auth_roles_enable') && Auth::guest())
+                    {{-- A public dashboard: the controls above would lead to the login page, and nothing else does.
+                         Not in roles mode, where that page is turned off. --}}
+                    <div id="config-buttons">
+                        <a id="login" class="config" href="{{ route('login') }}"><i class="fas fa-user"></i><div class="tooltip left">Login</div></a>
+                    </div>
                     @endif
                 </main>
 
