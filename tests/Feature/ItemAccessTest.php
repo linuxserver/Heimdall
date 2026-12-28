@@ -268,6 +268,17 @@ class ItemAccessTest extends TestCase
         $this->assertNull($this->stored(0)->deleted_at);
     }
 
+    public function test_an_update_leaves_a_trashed_home_tag_in_the_trash(): void
+    {
+        $this->trash(0);
+
+        // What an update runs on the first request
+        $this->seed();
+
+        $this->assertNotNull($this->stored(0)->deleted_at);
+        $this->assertSame(1, DB::table('items')->where('type', 1)->count());
+    }
+
     public function test_nobody_deletes_a_trashed_home_tag_for_good(): void
     {
         $this->trash(0);
