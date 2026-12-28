@@ -4,9 +4,11 @@ namespace Tests\Feature;
 
 use App\Item;
 use App\Setting;
+use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
+use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
@@ -117,6 +119,31 @@ class SettingsUpdateTest extends TestCase
         $this->save('background_image', new UploadedFile('', 'bg.png', null, UPLOAD_ERR_INI_SIZE, true))
             ->assertSee('File is too big.')
             ->assertDontSee('app.alert.error');
+    }
+
+    public function test_saving_without_choosing_a_background_keeps_the_current_one(): void
+    {
+        $this->store('background_image', 'backgrounds/current.png');
+
+        $this->save('background_image', null)
+            ->assertSee('Choose a file first.')
+            ->assertDontSee('File is too big.');
+
+        $this->assertSame('backgrounds/current.png', $this->savedValue('background_image'));
+    }
+
+    public function test_a_background_that_cannot_be_stored_keeps_the_current_one(): void
+    {
+        $this->store('background_image', 'backgrounds/current.png');
+        $disk = Mockery::mock(FilesystemAdapter::class);
+        $disk->shouldReceive('putFileAs')->once()->andReturn(false);
+        Storage::set('public', $disk);
+
+        $this->save('background_image', UploadedFile::fake()->image('bg.png'))
+            ->assertSee('File could not be stored.')
+            ->assertDontSee(__('app.alert.success.setting_updated'));
+
+        $this->assertSame('backgrounds/current.png', $this->savedValue('background_image'));
     }
 
     public function test_a_png_background_is_stored(): void

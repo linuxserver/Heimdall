@@ -55,9 +55,10 @@ class SettingsController extends Controller
 
         try {
             if ($setting->type === 'image') {
-                // PHP keeps no file when it is over upload_max_filesize
+                // PHP keeps no file when it is over upload_max_filesize, but
+                // does say that there was one
                 if (!$request->hasFile('value')) {
-                    throw new \Exception('file_too_big');
+                    throw new \Exception($request->file('value') === null ? 'no_file' : 'file_too_big');
                 }
 
                 $request->validate([
@@ -82,7 +83,7 @@ class SettingsController extends Controller
 
                 $path = $image->store('backgrounds', 'public');
 
-                if ($path === null) {
+                if (! $path) {
                     throw new \Exception('file_not_stored');
                 }
 
