@@ -74,12 +74,14 @@ class LiveStatsHtml implements AttributeSanitizerInterface
     private const MAX_LENGTH = 1_000_000;
 
     /**
-     * An image inside the HTML: the whole value of a src attribute, between its
-     * quotes. Every repetition is possessive, so that a long text without a
-     * closing quote is read only once. It starts at the "=", as without its
-     * compiler PCRE looks for both cases of a letter up to the end each time.
+     * An image inside the HTML: the whole value of a src attribute, with or
+     * without quotes around it. Every repetition is possessive and stops where
+     * the next image could start, at a quote or else a "=", so that a long text
+     * is read only once. It starts at the "=", as without its compiler PCRE
+     * looks for both cases of a letter up to the end each time.
      */
-    private const IMAGE = '~(?<=\bsrc)=\s*+(["\'])\K\s*+data:[^"\'<>]*+(?=\1)~i';
+    private const IMAGE = '~(?<=\bsrc|\bsrc\s)=\s*+
+        (?:(["\'])\K\s*+data:[^"\'<>]*+(?=\1)|\Kdata:[^\s"\'<>=]*+=*+(?=[\s>]))~xi';
 
     /** @param array<string, string> $images Those taken out, by what is in their place */
     private function __construct(private array $images)
@@ -153,9 +155,17 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         return match ($attribute) {
             'class' => $this->classes($value),
             'style' => $this->style($value),
-            'src' => $this->plainValue($attribute, $this->images[$value] ?? $value),
+            'src' => $this->plainValue($attribute, $this->image($value) ?? $value),
             default => $this->plainValue($attribute, $value),
         };
+    }
+
+    /** The image that was taken out for this name, as the parser would have read it */
+    private function image(string $name): ?string
+    {
+        return isset($this->images[$name])
+            ? html_entity_decode($this->images[$name], ENT_QUOTES | ENT_HTML5, 'UTF-8')
+            : null;
     }
 
     private function plainValue(string $attribute, string $value): ?string

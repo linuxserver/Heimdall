@@ -9,6 +9,7 @@ use Dom\Node;
 use Dom\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\RunInSeparateProcess;
+use PHPUnit\Framework\Attributes\TestWith;
 use PHPUnit\Framework\TestCase;
 use Symfony\Component\HtmlSanitizer\Parser\NativeParser;
 use Symfony\Component\HtmlSanitizer\Parser\ParserInterface;
@@ -99,6 +100,15 @@ class LiveStatsHtmlTest extends TestCase
             'an image over several lines' => [
                 "<img src=\"\n    data:image/png;base64,AAAA\n    BBBB\n\">",
                 '<img src="data:image/png;base64,AAAABBBB" />',
+            ],
+            'an image with escaped characters' => [
+                '<img src="data:image&#47;png;base64,AA&#43;A&#10;AAA&#61;">',
+                '<img src="data:image/png;base64,AA&#43;AAAA&#61;" />',
+            ],
+            'an escaped drawing as an image' => ['<img src="data:image/svg&#43;xml;base64,AAAA">', '<img />'],
+            'an escaped quote in an image' => [
+                '<img src="data:image/png;base64,AAAA&quot; onerror=&quot;a()">',
+                '<img />',
             ],
             'a drawing as an image' => ['<img src="data:image/svg+xml;base64,AAAA">', '<img />'],
             'an icon file as an image' => [
@@ -225,6 +235,20 @@ class LiveStatsHtmlTest extends TestCase
         $this->assertLessThanOrEqual(self::MAX_MARKUP, strlen($parser->parsed[0]));
     }
 
+    #[TestWith(['src="data:'], 'with a quote')]
+    #[TestWith(['src=data:'], 'without quotes')]
+    #[TestWith(['src=data:=='], 'without quotes and with padding')]
+    public function test_the_starts_of_many_images_are_each_read_once(string $start): void
+    {
+        $html = str_repeat($start, intdiv(1_000_000, strlen($start)));
+        $time = microtime(true);
+
+        LiveStatsHtml::clean($html);
+
+        // It takes some milliseconds, and many seconds if each is read up to the end
+        $this->assertLessThan(2, microtime(true) - $time);
+    }
+
     /** In a process of its own, as PCRE keeps what it has compiled */
     #[RunInSeparateProcess]
     public function test_the_length_is_limited_when_the_images_cannot_be_found(): void
@@ -254,6 +278,19 @@ class LiveStatsHtmlTest extends TestCase
             .str_repeat('<img src="data:image/gif;base64,'.str_repeat('BBBB', 200).'" />', 100).'<b>6</b>';
 
         $this->assertSame($html, LiveStatsHtml::clean($html));
+    }
+
+    #[TestWith(['src=%s'], 'without quotes')]
+    #[TestWith(["src = '%s'"], 'with spaces and single quotes')]
+    #[TestWith(["SRC=\n\"%s\""], 'in upper case and on the next line')]
+    public function test_an_image_does_not_count_as_markup_however_it_is_written(string $attribute): void
+    {
+        $image = 'data:image/png;base64,'.str_repeat('AAAA', 100_000);
+
+        $this->assertSame(
+            '<img src="'.$image.'" title="a" /><b>5</b>',
+            LiveStatsHtml::clean('<img '.sprintf($attribute, $image).' title="a"><b>5</b>')
+        );
     }
 
     public function test_an_image_that_is_not_kept_does_not_count_as_markup(): void
