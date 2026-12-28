@@ -635,6 +635,89 @@ class ItemAccessTest extends TestCase
         $this->assertSame('stored-password', ItemAccessTestApp::$tested->password);
     }
 
+    private function addSharedItemWithConfig(Application $app): Item
+    {
+        return $this->addRow(0, [
+            'appid' => $app->appid,
+            'class' => Application::classFromName(self::APP_NAME),
+            'url' => 'http://app.test',
+            'description' => self::CONFIG,
+        ]);
+    }
+
+    public function test_appload_never_gives_a_shared_items_password(): void
+    {
+        $app = $this->addApp();
+        $item = $this->addSharedItemWithConfig($app);
+
+        foreach ([$this->user->id => null, 1 => '{"enabled":true,"apikey":"stored-key"}'] as $user => $config) {
+            $this->actAsUser($user);
+            $with = $this->post('appload', ['app' => $app->appid, 'item_id' => $item->id])->assertStatus(200);
+            $this->assertSame($config, $with->json('appvalue'));
+
+            foreach ([[], ['item_id' => '']] as $itemId) {
+                $without = $this->post('appload', ['app' => $app->appid] + $itemId)->assertStatus(200);
+                $this->assertNull($without->json('appvalue'));
+                $this->assertNotNull($without->json('custom'));
+            }
+        }
+    }
+
+    /**
+     * Whichever address is tested, the answer does not tell them whether the
+     * item has a password.
+     */
+    public function test_a_connection_test_has_no_shared_password_for_those_who_may_not_change_the_item(): void
+    {
+        $app = $this->addApp();
+        $item = $this->addSharedItemWithConfig($app);
+        $this->actAsUser($this->user->id);
+
+        foreach (['http://app.test', 'http://other.test'] as $url) {
+            foreach (['' => null, '*****' => '*****'] as $sent => $tested) {
+                ItemAccessTestApp::$tested = null;
+                $data = ['type' => $app->appid, 'id' => $item->id, 'url' => $url, 'password' => $sent];
+
+                $this->post('test_config', ['data' => $data])->assertStatus(200)->assertContent('');
+
+                $this->assertSame($tested, ItemAccessTestApp::$tested->password);
+            }
+        }
+
+        // Those who may change it are asked for the password at another address
+        ItemAccessTestApp::$tested = null;
+        $this->actAsUser(1);
+        $this->post('test_config', ['data' => $data])->assertStatus(200)
+            ->assertContent(__('app.alert.error.password_again'));
+        $this->assertNull(ItemAccessTestApp::$tested);
+    }
+
+    public function test_only_those_who_may_change_a_shared_item_save_it_with_its_password(): void
+    {
+        $app = $this->addApp();
+        $item = $this->addSharedItemWithConfig($app);
+        $save = fn (string $url) => $this->patch('items/'.$item->id, [
+            'title' => 'Saved',
+            'url' => $url,
+            'appid' => $app->appid,
+            'tags' => [0],
+            'config' => ['enabled' => '1', 'password' => ''],
+        ]);
+
+        $this->actAsUser($this->user->id);
+        $before = $this->stored($item->id);
+        foreach (['http://app.test', 'http://other.test'] as $url) {
+            $save($url)->assertStatus(403)->assertSessionMissing(['success', 'errors']);
+            $this->assertEquals($before, $this->stored($item->id));
+        }
+
+        $this->actAsUser(1);
+        $save('http://app.test')->assertRedirect(route('dash'))->assertSessionHasNoErrors();
+        $this->assertSame('stored-password', json_decode($this->stored($item->id)->description)->password);
+        $save('http://other.test')->assertRedirect(route('items.edit', $item->id))->assertSessionHasErrors('password');
+        $this->assertNull(json_decode($this->stored($item->id)->description)->password);
+    }
+
     public function test_exports_hold_a_shared_items_config_only_for_those_who_may_change_it(): void
     {
         $this->addRow(0, ['title' => 'Shared', 'url' => 'http://shared.test', 'description' => self::CONFIG]);
