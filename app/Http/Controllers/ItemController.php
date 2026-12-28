@@ -12,6 +12,7 @@ use App\Services\LiveStatsHtml;
 use App\User;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\TransferStats;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
 use Illuminate\Http\JsonResponse;
@@ -21,9 +22,11 @@ use Illuminate\Routing\Redirector;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
+use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
+use Symfony\Component\ErrorHandler\Error\FatalError;
 use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
@@ -619,56 +622,85 @@ class ItemController extends Controller
      */
     public function getStats(Request $request, $id): JsonResponse
     {
-        $graceful = response()->json(['status' => 'inactive', 'html' => '']);
-
         $item = Item::forRoles($request)->find($id);
         if ($item === null) {
-            return $graceful;
+            return $this->statsResponse(null);
         }
 
         try {
-            $stats = $this->liveStats($item, $graceful);
-            $html = $stats['html'] ?? null;
-            if (! is_string($html) && ! is_numeric($html)) {
-                return $graceful;
-            }
-            $status = $stats['status'] ?? null;
-
-            return response()->json([
-                'status' => is_string($status) ? $status : 'inactive',
-                'html' => LiveStatsHtml::clean((string) $html),
-            ]);
+            return $this->statsResponse($this->liveStats($item));
         } catch (\Throwable $e) {
             Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
-            return $graceful;
+            return $this->statsResponse(null);
         }
     }
 
     /**
-     * What an item's app answers for its tile, decoded, or null if it has no
-     * live stats. That is usually the JSON of getLiveStats(), but an app may
-     * build or print its own, or answer with something else.
+     * The response for a tile. Without HTML in the app's answer, that is an
+     * inactive, empty tile.
      *
-     * @param JsonResponse $graceful Sent if the app ends the script
+     * @param mixed $answer Usually the JSON of getLiveStats(), but an app may
+     *     build its own, or answer with something else
      */
-    private function liveStats(Item $item, JsonResponse $graceful): mixed
+    private function statsResponse(mixed $answer): JsonResponse
+    {
+        $stats = json_decode(is_string($answer) ? $answer : json_encode($answer), true);
+        $html = $stats['html'] ?? null;
+        if (! is_string($html) && ! is_numeric($html)) {
+            return new JsonResponse(['status' => 'inactive', 'html' => '']);
+        }
+        $status = $stats['status'] ?? null;
+
+        return new JsonResponse([
+            'status' => is_string($status) ? $status : 'inactive',
+            'html' => LiveStatsHtml::clean((string) $html),
+        ]);
+    }
+
+    /**
+     * What an item's app answers for its tile, or else prints. Null if it has
+     * no live stats.
+     */
+    private function liveStats(Item $item): mixed
     {
         // Printed text must not end up in front of the response, and an app's
-        // file and constructor can print as well. The callback is for a fatal
-        // error, which would send it after all.
+        // file and constructor can print as well. Text the app flushes counts
+        // as printed, text it clears does not.
+        $printed = '';
         $level = ob_get_level();
-        ob_start(fn () => '');
+        ob_start(function (string $text, int $phase) use (&$printed): string {
+            if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
+                $printed .= $text;
+            }
+
+            return '';
+        });
 
         // Tdarr, for one, ends the script when it cannot connect. Nothing below
-        // runs after that, "finally" included. A fatal error ends it as well,
-        // but then the error page has been sent by now.
-        $ended = true;
-        register_shutdown_function(function () use (&$ended, $level, $graceful) {
-            if ($ended && ! headers_sent()) {
+        // runs after that, "finally" included.
+        $running = true;
+        register_shutdown_function(function () use (&$running, &$printed, $level, $item) {
+            if ($running && ! headers_sent()) {
                 $this->closeBuffers($level);
-                SecurityHeaders::addTo($graceful)->send();
+                if (! json_validate($printed)) {
+                    Log::error('getStats failed for item '.$item->id.' ('.$item->class.'): the app ended the script. '
+                        .Str::limit($printed, 500));
+                }
+                SecurityHeaders::addTo($this->statsResponse($printed))->send();
             }
+        });
+
+        // A fatal error ends it as well. Laravel logs it, and then sends what
+        // this returns before it gets to the function above.
+        app(ExceptionHandler::class)->renderable(function (FatalError $e) use (&$running, $level) {
+            if (! $running) {
+                return null;
+            }
+            $running = false;
+            $this->closeBuffers($level);
+
+            return $this->statsResponse(null);
         });
 
         try {
@@ -681,33 +713,27 @@ class ItemController extends Controller
             $application->config = $item->getconfig();
             $answer = $application->livestats();
         } finally {
-            $ended = false;
-            $printed = $this->closeBuffers($level);
+            $running = false;
+            $this->closeBuffers($level);
         }
 
-        $answer ??= $printed;
-
-        return json_decode(is_string($answer) ? $answer : json_encode($answer), true);
+        return $answer ?? $printed;
     }
 
     /**
      * Close the output buffers opened since there were $level of them, also
-     * those an app left open, and return what was printed to them.
+     * those an app left open. Each passes its text on to the one around it.
      */
-    private function closeBuffers(int $level): string
+    private function closeBuffers(int $level): void
     {
-        // An app that closed the first of them printed the rest to the one
-        // around it.
-        if ($level > 0 && ob_get_level() === $level) {
+        while (ob_get_level() > $level) {
+            ob_end_flush();
+        }
+
+        // An app that closed the first of them printed to the one around it.
+        if (ob_get_length() > 0) {
             ob_clean();
         }
-
-        $printed = '';
-        while (ob_get_level() > $level) {
-            $printed = ob_get_clean().$printed;
-        }
-
-        return $printed;
     }
 
     /**

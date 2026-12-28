@@ -259,6 +259,26 @@ class GetStatsTest extends TestCase
 
                 return $stats;
             }, $cleaned],
+            'printed text between closing the buffer and opening another' => [function () use ($stats) {
+                ob_end_clean();
+                echo 'text';
+                ob_start();
+
+                return $stats;
+            }, $cleaned],
+            'printed JSON that is flushed' => [function () use ($stats) {
+                echo json_encode($stats);
+                ob_flush();
+            }, $cleaned],
+            'printed JSON in the buffer the app closes' => [function () use ($stats) {
+                echo json_encode($stats);
+                ob_end_flush();
+            }, $cleaned],
+            'printed text that is cleared before the JSON' => [function () use ($stats) {
+                echo 'text';
+                ob_clean();
+                echo json_encode($stats);
+            }, $cleaned],
             'an error with a buffer left open' => [function () {
                 ob_start();
                 echo 'text';
@@ -298,53 +318,56 @@ class GetStatsTest extends TestCase
 
     public static function endings(): array
     {
+        $inactive = '{"status":"inactive","html":""}';
+
         return [
-            'nothing sent yet' => ['', '{"status":"inactive","html":""}'],
-            // As Laravel does after a fatal error
-            'an error page sent first' => ['error page', 'error page'],
+            'after printing an error' => ['ob_start(); echo "no connection"; exit;', $inactive, 'no connection'],
+            'after printing its JSON' => [
+                'echo json_encode(["status" => "active", "html" => "<a>5</a>"]); exit;',
+                '{"status":"active","html":"5"}',
+                '',
+            ],
+            // Its class lacks the methods of the interface
+            'with a fatal error' => [
+                'echo "text"; eval("class Incomplete implements \\App\\EnhancedApps {}");',
+                $inactive,
+                'Class Incomplete contains 3 abstract methods',
+            ],
+            'by printing more than fits in memory' => [
+                'ini_set("memory_limit", "64M"); ob_start(); while (true) { echo str_repeat("text ", 200000); }',
+                $inactive,
+                'Allowed memory size',
+            ],
         ];
     }
 
-    #[DataProvider('endings')]
-    public function test_an_app_that_ends_the_script_leaves_one_answer(string $sentFirst, string $expected): void
+    /** Runs the live stats of an app with this code, see the fixture */
+    private function liveStatsProcess(array $options, string $code): Process
     {
-        // In a process of its own, as it would end the tests too
-        $process = new Process([PHP_BINARY, '--', $sentFirst], base_path(), input: <<<'PHP'
-            <?php
-            namespace App\SupportedApps\GetStatsEndingApp;
+        return new Process(
+            [PHP_BINARY, '-d', 'display_errors=0', ...$options, __DIR__.'/fixtures/live_stats.php'],
+            base_path(),
+            ['APP_RUNNING_IN_CONSOLE' => 'false', 'LOG_CHANNEL' => 'stderr', 'LIVE_STATS_CODE' => $code]
+        );
+    }
 
-            require 'vendor/autoload.php';
-
-            register_shutdown_function(function () use ($argv) {
-                if ($argv[1] !== '') {
-                    while (ob_get_level() > 0) {
-                        ob_end_clean();
-                    }
-                    echo $argv[1];
-                }
-            });
-
-            class GetStatsEndingApp extends \App\SupportedApps
-            {
-                public $config;
-
-                public function livestats()
-                {
-                    ob_start();
-                    echo 'no connection';
-                    exit;
-                }
-            }
-
-            (new \ReflectionMethod(\App\Http\Controllers\ItemController::class, 'liveStats'))->invoke(
-                new \App\Http\Controllers\ItemController,
-                new \App\Item(['class' => GetStatsEndingApp::class]),
-                new \Illuminate\Http\JsonResponse(['status' => 'inactive', 'html' => ''])
-            );
-            PHP);
-        $process->mustRun();
+    #[DataProvider('endings')]
+    public function test_an_app_that_ends_the_script_leaves_one_answer(
+        string $ending,
+        string $expected,
+        string $logged
+    ): void {
+        // It would end the tests too
+        $process = $this->liveStatsProcess([], $ending);
+        $process->run();
 
         $this->assertSame($expected, $process->getOutput());
+        // The reason is not lost
+        if ($logged === '') {
+            $this->assertSame('', $process->getErrorOutput());
+        } else {
+            $this->assertStringContainsString($logged, $process->getErrorOutput());
+        }
     }
 
     public function test_a_class_with_a_leading_backslash_still_works(): void
