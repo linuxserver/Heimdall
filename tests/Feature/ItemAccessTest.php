@@ -447,6 +447,22 @@ class ItemAccessTest extends TestCase
         }
     }
 
+    public function test_saving_an_item_keeps_it_under_its_tags_in_the_trash(): void
+    {
+        $tag = $this->addRow(1, ['type' => 1]);
+        $dropped = $this->addRow(1, ['type' => 1]);
+        $item = $this->addItemForRole('Plex', null, $tag->id);
+        $item->parents()->attach([0, $dropped->id]);
+        $this->trash($tag->id);
+
+        // The form only offers the home tag and the tags that are not in the trash
+        $data = ['title' => 'Plex', 'url' => 'http://plex.test', 'appid' => 'null', 'tags' => ['0']];
+        $this->patch('items/'.$item->id, $data)->assertRedirect(route('dash'));
+
+        $tags = DB::table('item_tag')->where('item_id', $item->id)->orderBy('tag_id')->pluck('tag_id')->all();
+        $this->assertSame([0, $tag->id], $tags);
+    }
+
     /**
      * Own rows, and those of another user
      */
