@@ -5,6 +5,7 @@ namespace Tests\Feature;
 use App\Helpers\AppSource;
 use App\Setting;
 use App\SupportedApps;
+use App\User;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
@@ -14,7 +15,7 @@ use Tests\TestCase;
 
 /**
  * The app source's certificate is checked. Only a self-hosted source may go
- * without, when skip_tls_verification is on.
+ * without, when user 1, the admin, has skip_tls_verification on.
  */
 class AppSourceTlsTest extends TestCase
 {
@@ -30,9 +31,10 @@ class AppSourceTlsTest extends TestCase
         $this->seed();
     }
 
-    private function skipTlsVerification(): void
+    private function skipTlsVerification(?User $user = null, string $value = '1'): void
     {
-        Setting::where('key', 'skip_tls_verification')->update(['value' => '1']);
+        $setting = Setting::where('key', 'skip_tls_verification')->first();
+        ($user ?? User::find(1))->settings()->save($setting, ['uservalue' => $value]);
     }
 
     /**
@@ -134,6 +136,55 @@ class AppSourceTlsTest extends TestCase
         $this->skipTlsVerification();
 
         $this->assertVerified(false, 'https://heimdall.local/');
+    }
+
+    /**
+     * Another user than the admin, who is the one that currentUser() gives.
+     */
+    private function otherUser(bool $inSession): User
+    {
+        User::query()->update(['public_front' => false]);
+        $user = User::factory()->create();
+        $user->public_front = ! $inSession;
+        $user->save();
+        session(['current_user' => $inSession ? $user : null]);
+        $this->assertTrue($user->is(User::currentUser()));
+
+        return $user;
+    }
+
+    public static function otherUsers(): array
+    {
+        return ['in the session' => [true], 'without a session, as in a queue worker' => [false]];
+    }
+
+    #[DataProvider('otherUsers')]
+    public function test_the_setting_of_the_admin_counts_for_another_user(bool $inSession): void
+    {
+        $this->skipTlsVerification();
+        $this->skipTlsVerification($this->otherUser($inSession), '0');
+
+        $this->assertVerified(false, 'https://heimdall.local/');
+    }
+
+    #[DataProvider('otherUsers')]
+    public function test_the_setting_of_another_user_does_not_count(bool $inSession): void
+    {
+        $this->skipTlsVerification($this->otherUser($inSession));
+
+        $this->assertVerified(true, 'https://heimdall.local/');
+
+        $this->skipTlsVerification(value: '0');
+
+        $this->assertVerified(true, 'https://heimdall.local/');
+    }
+
+    public function test_a_self_hosted_source_is_verified_while_there_is_no_admin(): void
+    {
+        $this->skipTlsVerification($this->otherUser(true));
+        User::whereKey(1)->delete();
+
+        $this->assertVerified(true, 'https://heimdall.local/');
     }
 
     public function test_a_self_hosted_source_is_verified_while_there_is_no_settings_table(): void

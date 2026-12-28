@@ -2,7 +2,7 @@
 
 namespace App\Helpers;
 
-use App\Setting;
+use App\User;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
@@ -130,14 +130,20 @@ class AppSource
 
     /**
      * Whether a self-hosted source may use a certificate that cannot be
-     * checked, by the setting that allows it for the user's other servers.
+     * checked, by the setting that allows it for the admin's other servers.
+     *
+     * The apps run for every user, and are also downloaded while Heimdall
+     * starts and in a queue worker. So this is always the value of user 1,
+     * never that of the user who happens to be asking.
      */
     private static function skipsVerification(): bool
     {
         try {
-            return (bool) Setting::fetch('skip_tls_verification');
+            $setting = User::find(1)?->settings()->where('key', 'skip_tls_verification')->first();
+
+            return (bool) $setting?->pivot->uservalue;
         } catch (Throwable) {
-            // There may be no settings yet while Heimdall is being set up.
+            // There may be no tables yet while Heimdall is being set up.
             return false;
         }
     }
