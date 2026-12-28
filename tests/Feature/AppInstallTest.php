@@ -11,6 +11,7 @@ use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\FakesAppSource;
@@ -388,6 +389,58 @@ class AppInstallTest extends TestCase
 
         $before['SupportedApps/'.self::APP.'/app.json'] = '{}';
         $this->assertSame($before, $this->installed());
+    }
+
+    /**
+     * What an install that was stopped left behind
+     */
+
+    private function workFolder(int $age): string
+    {
+        $folder = app_path('SupportedApps/.'.self::APP.'-01234567');
+        File::ensureDirectoryExists($folder.'/new/'.self::APP);
+        touch($folder, time() - $age);
+
+        return $folder;
+    }
+
+    public function test_an_install_deletes_what_an_earlier_one_left_behind(): void
+    {
+        $this->workFolder(2 * 3600);
+
+        $this->assertTrue($this->install($this->archive($this->appFiles())));
+
+        $this->assertSame([self::APP], $this->appFolders());
+    }
+
+    public function test_an_install_keeps_the_work_folder_of_one_that_is_still_running(): void
+    {
+        $folder = $this->workFolder(60);
+
+        $this->assertTrue($this->install($this->archive($this->appFiles())));
+
+        $this->assertSame([basename($folder), self::APP], $this->appFolders());
+    }
+
+    public function test_an_install_goes_on_when_the_work_folder_of_another_has_just_gone(): void
+    {
+        File::swap(new class extends Filesystem {
+            public function glob($pattern, $flags = 0)
+            {
+                return [str_replace('*', '01234567', $pattern)];
+            }
+        });
+
+        $this->assertTrue($this->install($this->archive($this->appFiles())));
+    }
+
+    public function test_registering_all_local_apps_skips_a_work_folder(): void
+    {
+        $this->workFolder(60);
+
+        Artisan::call('register:app', ['folder' => 'all']);
+
+        $this->assertSame('', Artisan::output());
     }
 
     public static function appsWithoutADownload(): array

@@ -162,6 +162,8 @@ class AppArchive
         $work = $apps.'/.'.$name.'-'.bin2hex(random_bytes(4));
 
         try {
+            self::deleteLeftovers($apps, $name);
+
             foreach ($files as $file => $contents) {
                 self::ensureFolderOf("$work/new/$file");
                 File::put("$work/new/$file", $contents);
@@ -232,6 +234,21 @@ class AppArchive
             }
         } catch (Throwable $e) {
             Log::error('The earlier version of '.$file.' could not be put back: '.$e->getMessage());
+        }
+    }
+
+    /**
+     * Deletes the work folders of installs that were stopped before they could
+     * do so. An install that is still running has a newer one.
+     */
+    private static function deleteLeftovers(string $apps, string $name): void
+    {
+        foreach (File::glob("$apps/.$name-*", GLOB_ONLYDIR) as $folder) {
+            // Gone by now if it is that of another install, which just ended
+            $time = @filemtime($folder);
+            if ($time !== false && $time < time() - 3600) {
+                File::deleteDirectory($folder);
+            }
         }
     }
 
