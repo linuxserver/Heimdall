@@ -452,6 +452,10 @@ class Item extends Model
      */
     public function fillPassword(array &$config, ?object $app, ?string ...$addresses): bool
     {
+        // The form's script shows stars for a password that it was not given
+        if (($config['password'] ?? null) === '*****') {
+            $config['password'] = null;
+        }
         if (! array_key_exists('password', $config) || $config['password'] !== null) {
             return true;
         }

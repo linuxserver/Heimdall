@@ -115,6 +115,8 @@ class StoredPasswordTest extends TestCase
         string $app = self::APP,
         string $username = 'me'
     ): TestResponse {
+        StoredPasswordApp::$tested = null;
+
         return $this->post('/test_config', ['data' => [
             'type' => $this->appId($app),
             'id' => $item->id,
@@ -366,6 +368,22 @@ class StoredPasswordTest extends TestCase
             $this->assertAsksForPassword($tested);
             $this->assertDropsPassword($item, $this->save($item, 'http://nas', username: $new), $new);
         }
+    }
+
+    /** The form shows stars, which can come back when the field was edited and restored */
+    public function test_the_stars_shown_for_a_password_count_as_blank(): void
+    {
+        $item = $this->addItem('http://nas');
+
+        $this->pressTest($item, 'http://nas', password: '*****')->assertStatus(200);
+        $this->assertTestedWith(self::PASSWORD);
+        $this->assertKeeps(self::PASSWORD, $item, $this->save($item, 'http://nas', password: '*****'));
+
+        $this->assertAsksForPassword($this->pressTest($item, 'http://other', password: '*****'));
+        $this->assertDropsPassword($item, $this->save($item, 'http://other', password: '*****'));
+
+        // With none stored, the stars are not saved as one
+        $this->assertKeeps(null, $item, $this->save($item, 'http://other', password: '*****'));
     }
 
     public function test_the_connection_test_checks_an_override_sent_next_to_the_address(): void
