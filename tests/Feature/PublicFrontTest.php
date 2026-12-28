@@ -146,6 +146,20 @@ class PublicFrontTest extends TestCase
         $this->assertHasEverything($this->open($path, $mode), $path, $mode);
     }
 
+    public function test_an_unpinned_default_tag_is_only_named_to_the_user(): void
+    {
+        Setting::where('key', 'default_tag')->update(['value' => 'workshop']);
+
+        $this->open('/tag/media', 'tags')->assertSee('data-default-tag=""', false)->assertDontSee('workshop');
+        $this->open('/', 'tags')->assertSee('data-default-tag=""', false)->assertDontSee('workshop');
+
+        $this->actingAs($this->user);
+        $this->open('/tag/media', 'tags')->assertSee('data-default-tag="workshop"', false);
+
+        Setting::where('key', 'default_tag')->update(['value' => 'media']);
+        $this->open('/', 'tags')->assertSee('data-default-tag="media"', false);
+    }
+
     public function test_an_empty_dash_only_offers_the_controls_to_the_user(): void
     {
         Item::where('id', '>', 0)->update(['pinned' => 0]);
