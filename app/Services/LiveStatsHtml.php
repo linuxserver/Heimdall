@@ -22,6 +22,13 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         'ul', 'ol', 'li', 'div', 'p', 'span', 'strong', 'b', 'em', 'i', 'small', 'sub', 'sup', 'br',
     ];
 
+    /** With the attributes each of them keeps */
+    private const IMAGE_ELEMENTS = [
+        'img' => ['class', 'style', 'title', 'src', 'alt', 'width', 'height'],
+        'svg' => ['class', 'viewbox', 'width', 'height', 'fill', 'role', 'aria-hidden'],
+        'path' => ['d', 'fill'],
+    ];
+
     private const DROPPED_ELEMENTS = [
         'script', 'style', 'title', 'template', 'textarea', 'select', 'iframe', 'object',
         'noscript', 'noembed', 'noframes', 'xmp',
@@ -51,7 +58,7 @@ class LiveStatsHtml implements AttributeSanitizerInterface
     private const STYLE_VALUE = '/^([a-z0-9#%.,+\s-]|\b(rgb|hsl)a?\([a-z0-9%.,\/\s-]*\))+(!\s*important)?$/iD';
 
     private const ATTRIBUTE_VALUES = [
-        'src' => '~^data:image/(png|gif|jpe?g|webp|avif|svg\+xml|x-icon);base64,[a-z0-9+/=\s]+$~iD',
+        'src' => '~^data:image/(png|gif|jpe?g|webp|avif|svg\+xml|x-icon);base64,[a-z0-9+/=]+$~iD',
         'fill' => '/^(#[0-9a-f]+|[a-z]+)$/iD',
     ];
 
@@ -68,14 +75,14 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         $config = (new HtmlSanitizerConfig)
             ->defaultAction(HtmlSanitizerAction::Block)
             ->allowMediaSchemes(['data'])
-            ->allowElement('img', ['class', 'style', 'title', 'src', 'alt', 'width', 'height'])
-            ->allowElement('svg', ['class', 'viewbox', 'width', 'height', 'fill', 'role', 'aria-hidden'])
-            ->allowElement('path', ['d', 'fill'])
             ->withAttributeSanitizer(new self)
             ->withMaxInputLength(self::MAX_LENGTH);
 
         foreach (self::TEXT_ELEMENTS as $element) {
             $config = $config->allowElement($element, ['class', 'style', 'title']);
+        }
+        foreach (self::IMAGE_ELEMENTS as $element => $attributes) {
+            $config = $config->allowElement($element, $attributes);
         }
         foreach (self::DROPPED_ELEMENTS as $element) {
             $config = $config->dropElement($element);
@@ -84,9 +91,13 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         return $config;
     }
 
+    /**
+     * All that are allowed. By name, as that puts this class before the
+     * package's own check of addresses, which refuses one with line breaks.
+     */
     public function getSupportedElements(): ?array
     {
-        return null;
+        return [...self::TEXT_ELEMENTS, ...array_keys(self::IMAGE_ELEMENTS)];
     }
 
     public function getSupportedAttributes(): ?array
@@ -100,8 +111,16 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         return match ($attribute) {
             'class' => $this->classes($value),
             'style' => $this->style($value),
-            default => preg_match(self::ATTRIBUTE_VALUES[$attribute], trim($value)) ? $value : null,
+            default => $this->plainValue($attribute, $value),
         };
+    }
+
+    private function plainValue(string $attribute, string $value): ?string
+    {
+        // An image can be spread over several lines
+        $value = preg_replace('/\s+/', '', $value);
+
+        return preg_match(self::ATTRIBUTE_VALUES[$attribute], $value) ? $value : null;
     }
 
     private function classes(string $value): ?string

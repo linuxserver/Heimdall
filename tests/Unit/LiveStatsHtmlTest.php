@@ -18,7 +18,11 @@ class LiveStatsHtmlTest extends TestCase
      */
     private function parsed(string $html): array
     {
-        $document = HTMLDocument::createFromString('<!DOCTYPE html><body><div>'.$html.'</div></body>', 0, 'UTF-8');
+        $document = HTMLDocument::createFromString(
+            '<!DOCTYPE html><body><div>'.$html.'</div></body>',
+            LIBXML_NOERROR,
+            'UTF-8'
+        );
 
         return $this->lines($document->querySelector('div'));
     }
@@ -86,6 +90,10 @@ class LiveStatsHtmlTest extends TestCase
             'an image from this site' => ['<img src="/a.png">', '<img />'],
             'a document as an image' => ['<img src="data:text/html;base64,AAAA">', '<img />'],
             'an image with other sources' => ['<img srcset="https://app.test/a.png 2x">', '<img />'],
+            'an image over several lines' => [
+                "<img src=\"\n    data:image/png;base64,AAAA\n    BBBB\n\">",
+                '<img src="data:image/png;base64,AAAABBBB" />',
+            ],
             'other elements of an icon' => [
                 '<svg><use href="#a"></use><style>a</style><path d="M0 0" fill="url(#a)"></path></svg>',
                 '<svg><path d="M0 0"></path></svg>',
