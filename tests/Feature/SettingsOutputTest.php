@@ -48,6 +48,24 @@ class SettingsOutputTest extends TestCase
         $this->get($path)->assertOk()->assertSee($escaped, false)->assertDontSee(self::TEXT, false);
     }
 
+    /**
+     * The search form with other providers in searchproviders.yaml, a file
+     * installs can edit.
+     */
+    private function searchFormWith(array $providers): string
+    {
+        $storage = sys_get_temp_dir().'/'.uniqid('heimdall-storage-');
+        File::ensureDirectoryExists($storage.'/app');
+        File::put($storage.'/app/searchproviders.yaml', Yaml::dump($providers));
+        $this->app->useStoragePath($storage);
+
+        try {
+            return Search::form();
+        } finally {
+            File::deleteDirectory($storage);
+        }
+    }
+
     public function test_text_settings_are_shown_as_typed(): void
     {
         foreach (['trianglify_seed', 'custom_css', 'custom_js'] as $key) {
@@ -130,21 +148,29 @@ class SettingsOutputTest extends TestCase
     {
         $this->store('homepage_search', '1');
         $this->store('search_provider', 'google');
-        // Installs can edit this file
-        $storage = sys_get_temp_dir().'/'.uniqid('heimdall-storage-');
-        File::ensureDirectoryExists($storage.'/app');
-        File::put($storage.'/app/searchproviders.yaml', Yaml::dump([
+        $form = $this->searchFormWith([
             self::TEXT => ['id' => self::TEXT, 'name' => 'Mine', 'url' => 'https://search.test'],
-        ]));
-        $this->app->useStoragePath($storage);
-
-        try {
-            $form = Search::form();
-        } finally {
-            File::deleteDirectory($storage);
-        }
+        ]);
 
         $this->assertStringContainsString('name="provider" value="'.self::ESCAPED.'"', $form);
+    }
+
+    public function test_option_values_are_output_as_text(): void
+    {
+        // Slugs hold no such characters, but this is also how the search
+        // providers are output, and installs can edit those
+        Item::factory()->create(['title' => 'Media', 'url' => self::TEXT, 'type' => 1, 'pinned' => 1]);
+        $this->assertStringContainsString(
+            '<option value="'.self::ESCAPED.'" >Media</option>',
+            $this->setting('default_tag')->edit_value
+        );
+
+        $this->store('homepage_search', '1');
+        $form = $this->searchFormWith([
+            'google' => ['id' => 'google', 'name' => 'Google', 'url' => 'https://search.test'],
+            self::TEXT => ['id' => self::TEXT, 'name' => 'Mine', 'url' => 'https://search.test'],
+        ]);
+        $this->assertStringContainsString('<option value="'.self::ESCAPED.'">Mine</option>', $form);
     }
 
     public function test_link_targets_are_output_as_text(): void
@@ -167,22 +193,46 @@ class SettingsOutputTest extends TestCase
 
     public function test_translated_labels_and_the_support_links_are_escaped_once(): void
     {
-        app('translator')->setLoaded(['*' => ['app' => ['en' => [
+        $labels = [
             'settings.window_target.one' => 'Same & "only" tab',
+            'settings.language' => 'Your & "my" language',
+            'settings.search' => 'Find & "go"',
+            'settings.view' => 'View & "see"',
+            'settings.remove' => 'Remove & "drop"',
+            'settings.reset' => 'Reset & "undo"',
             'options.yes' => 'Yes & yes',
-        ] + require lang_path('en/app.php')]]]);
+            'options.no' => 'No & no',
+            'options.none' => 'None & none',
+        ];
+        app('translator')->setLoaded(['*' => ['app' => ['en' => $labels + require lang_path('en/app.php')]]]);
         $this->store('homepage_search', '1');
         $window = $this->setting('window_target');
+        $background = $this->setting('background_image');
 
         $this->get('/settings')->assertOk()
             ->assertSee('Same &amp; &quot;only&quot; tab', false)
             ->assertSee('Yes &amp; yes', false)
+            ->assertSee('No &amp; no', false)
+            ->assertSee('title="Edit Your &amp; &quot;my&quot; language"', false)
             ->assertSee('<a rel="noopener" target="_blank" href="https://discord.gg/CCjHKn4">Discord</a> | ', false)
             ->assertSee('<a rel="noopener" target="_blank" href="https://www.paypal.me/heimdall">Paypal</a>', false)
             ->assertSee(config('app.version'));
 
         $this->get(route('settings.edit', $window->id))->assertOk()
             ->assertSee('<option value="heimdall" selected>Same &amp; &quot;only&quot; tab</option>', false);
+
+        $this->assertSame('None &amp; none', $background->list_value);
+        $this->store('background_image', 'backgrounds/mine.png');
+        $view = 'View &amp; &quot;see&quot;';
+        $this->assertStringEndsWith('" title="'.$view.'" target="_blank">'.$view.'</a>', $background->list_value);
+        $this->assertStringContainsString('title="'.$view.'"', $background->edit_value);
+        $this->assertStringContainsString(
+            'title="Remove &amp; &quot;drop&quot;">Reset &amp; &quot;undo&quot;</button>',
+            $background->edit_value
+        );
+
+        $this->assertStringContainsString('placeholder="Find &amp; &quot;go&quot;..."', Search::form());
+        $this->assertStringContainsString('<button type="submit">Find &amp; &quot;go&quot;</button>', Search::form());
     }
 
     public function test_the_trianglify_seed_is_output_as_json(): void
