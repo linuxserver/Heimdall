@@ -7,11 +7,13 @@ use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use App\Jobs\ProcessApps;
+use App\Services\LiveStatsHtml;
 use App\User;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Redirector;
@@ -610,10 +612,11 @@ class ItemController extends Controller
      * degrade gracefully to an inactive, empty tile instead of a 500. In roles
      * mode an item outside the visitor's roles is treated as missing.
      *
+     * Only a status and cleaned HTML are passed on, whatever the app answers.
+     *
      * @param  int|string  $id
-     * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
      */
-    public function getStats(Request $request, $id)
+    public function getStats(Request $request, $id): JsonResponse
     {
         $graceful = response()->json(['status' => 'inactive', 'html' => '']);
 
@@ -631,20 +634,50 @@ class ItemController extends Controller
             $config = $item->getconfig();
 
             // Guard against a stale/renamed class string from the remote apps repo.
-            if (! class_exists($item->class)) {
+            if (! Item::hasLiveStats($item->class)) {
                 return $graceful;
             }
 
             $application = new $item->class;
             $application->config = $config;
 
-            // livestats() returns a JSON string; return it verbatim (no re-encoding).
-            return response($application->livestats());
+            $stats = $this->liveStats($application);
+            $html = $stats['html'] ?? null;
+            if (! is_string($html) && ! is_int($html) && ! is_float($html)) {
+                return $graceful;
+            }
+            $status = $stats['status'] ?? null;
+
+            return response()->json([
+                'status' => is_string($status) ? $status : 'inactive',
+                'html' => LiveStatsHtml::clean((string) $html),
+            ]);
         } catch (\Throwable $e) {
             Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
             return $graceful;
         }
+    }
+
+    /**
+     * What an app answers for its tile, decoded. That is usually the JSON of
+     * getLiveStats(), but an app may build or print its own, or answer with
+     * something else.
+     */
+    private function liveStats(object $application): mixed
+    {
+        // Printed text must not end up in front of the response. The callback
+        // is for an app that ends the script, which would send it after all.
+        ob_start(fn () => '');
+        try {
+            $answer = $application->livestats();
+        } finally {
+            $printed = ob_get_clean();
+        }
+
+        $answer ??= $printed;
+
+        return json_decode(is_string($answer) ? $answer : json_encode($answer), true);
     }
 
     /**

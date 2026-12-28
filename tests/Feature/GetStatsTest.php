@@ -2,48 +2,136 @@
 
 namespace Tests\Feature;
 
+use App\EnhancedApps;
 use App\Item;
+use App\SupportedApps;
 use Database\Seeders\UsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\TestCase;
 
 /**
- * Fixture app whose live stats rendering throws, mirroring the Komga
- * failure from issue #1558 (broken remote blade / upstream API error).
+ * Fixture app whose live stats are whatever the test sets.
  */
-class ThrowingStatApp
+class GetStatsApp extends SupportedApps implements EnhancedApps
 {
+    /** Called for the answer of livestats() */
+    public static ?\Closure $answer = null;
+
+    public static int $created = 0;
+
     public $config;
+
+    public function __construct()
+    {
+        self::$created++;
+    }
+
+    public function test()
+    {
+    }
 
     public function livestats()
     {
-        throw new \Exception('boom');
+        return (self::$answer)($this);
+    }
+
+    public function url($endpoint)
+    {
+        return $endpoint;
     }
 }
 
 /**
- * Fixture app whose live stats rendering succeeds and returns the JSON
- * string the frontend expects.
+ * Fixture app that has live stats but does not say that it is an enhanced
+ * app, as UniFi and Monit do.
  */
-class HappyStatApp
+class GetStatsUndeclaredApp extends SupportedApps
 {
     public $config;
 
     public function livestats()
     {
-        return json_encode(['status' => 'active', 'html' => '<b>ok</b>']);
+        return json_encode(['status' => 'active', 'html' => 'undeclared']);
+    }
+}
+
+/**
+ * Fixture app without live stats. Items of such apps have a class as well.
+ */
+class GetStatsPlainApp extends SupportedApps
+{
+    public static int $created = 0;
+
+    public function __construct()
+    {
+        self::$created++;
+    }
+}
+
+/**
+ * Fixture class that is in the place of an app, but is not one.
+ */
+class GetStatsOtherClass
+{
+    public static int $created = 0;
+
+    public $config;
+
+    public function __construct()
+    {
+        self::$created++;
+    }
+
+    public function livestats()
+    {
+        return json_encode(['status' => 'active', 'html' => 'other']);
     }
 }
 
 class GetStatsTest extends TestCase
 {
+    use InstallsAppClasses;
     use RefreshDatabase;
+
+    /** The name of the class behind it, which getLiveStats() finds the view by */
+    private const APP = 'GetStatsApp';
 
     protected function setUp(): void
     {
         parent::setUp();
 
         $this->seed(UsersSeeder::class);
+
+        GetStatsApp::$answer = null;
+        GetStatsApp::$created = 0;
+        GetStatsPlainApp::$created = 0;
+        GetStatsOtherClass::$created = 0;
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory(app_path('SupportedApps/'.self::APP));
+
+        parent::tearDown();
+    }
+
+    /**
+     * The live stats of an item whose app answers with $answer().
+     */
+    private function statsFor(\Closure $answer): TestResponse
+    {
+        // Nothing may be sent in front of the response
+        $this->expectOutputString('');
+        GetStatsApp::$answer = $answer;
+        $item = Item::factory()->create(['class' => $this->installAppClass(GetStatsApp::class, self::APP)]);
+
+        return $this->get('get_stats/'.$item->id)
+            ->assertStatus(200)
+            ->assertHeader('Content-Type', 'application/json');
     }
 
     public function test_missing_item_id_does_not_500(): void
@@ -56,14 +144,11 @@ class GetStatsTest extends TestCase
 
     public function test_throwing_app_degrades_gracefully(): void
     {
-        $item = Item::factory()->create([
-            'class' => ThrowingStatApp::class,
-        ]);
+        // As the Komga failure from issue #1558: a broken view or API error
+        $this->statsFor(fn () => throw new \Exception('boom'))
+            ->assertExactJson(['status' => 'inactive', 'html' => '']);
 
-        $response = $this->get('get_stats/'.$item->id);
-
-        $response->assertStatus(200);
-        $response->assertJson(['status' => 'inactive', 'html' => '']);
+        $this->assertSame(1, GetStatsApp::$created);
     }
 
     public function test_item_with_no_class_degrades_gracefully(): void
@@ -78,18 +163,115 @@ class GetStatsTest extends TestCase
         $response->assertJson(['status' => 'inactive', 'html' => '']);
     }
 
-    public function test_happy_path_returns_livestats_output_verbatim(): void
+    public function test_the_rendered_view_of_an_app_is_returned(): void
     {
+        File::ensureDirectoryExists(app_path('SupportedApps/'.self::APP));
+        File::put(
+            app_path('SupportedApps/'.self::APP.'/livestats.blade.php'),
+            '<ul class="livestats"><li><span class="title">Queue</span><strong>{!! $queue !!}</strong></li></ul>'
+        );
+
+        $this->statsFor(fn ($app) => $app->getLiveStats('active', [
+            'queue' => '5 <span>MB</span><img src="x" onerror="alert(1)">',
+        ]))->assertExactJson([
+            'status' => 'active',
+            'html' => '<ul class="livestats"><li><span class="title">Queue</span>'
+                .'<strong>5 <span>MB</span><img /></strong></li></ul>',
+        ]);
+    }
+
+    public function test_json_an_app_builds_itself_is_cleaned(): void
+    {
+        $this->statsFor(fn () => json_encode([
+            'status' => 'active',
+            'html' => '<b onclick="alert(1)">ok</b><script>alert(1)</script>',
+            'extra' => '<script>alert(1)</script>',
+        ]))->assertExactJson(['status' => 'active', 'html' => '<b>ok</b>']);
+    }
+
+    public static function otherAnswers(): array
+    {
+        $html = '<b>5</b><script>alert(1)</script>';
+        $stats = ['status' => 'active', 'html' => $html];
+        $cleaned = ['status' => 'active', 'html' => '<b>5</b>'];
+        $empty = ['status' => 'inactive', 'html' => ''];
+
+        return [
+            'an array' => [fn () => $stats, $cleaned],
+            'an object' => [fn () => (object) $stats, $cleaned],
+            'printed JSON' => [function () use ($stats) {
+                echo json_encode($stats);
+            }, $cleaned],
+            'printed text before the JSON' => [function () use ($stats) {
+                echo '<script>alert(1)</script>';
+
+                return json_encode($stats);
+            }, $cleaned],
+            'a number as the html' => [fn () => ['status' => 'active', 'html' => 5], ['status' => 'active', 'html' => '5']],
+            'no status' => [fn () => ['html' => $html], ['status' => 'inactive', 'html' => '<b>5</b>']],
+            'a status that is not text' => [
+                fn () => ['status' => ['active'], 'html' => $html],
+                ['status' => 'inactive', 'html' => '<b>5</b>'],
+            ],
+            'html that is not text' => [fn () => ['status' => 'active', 'html' => [$html]], $empty],
+            'no html' => [fn () => ['status' => 'active'], $empty],
+            'only html' => [fn () => $html, $empty],
+            'a JSON string' => [fn () => json_encode($html), $empty],
+            'nothing' => [fn () => null, $empty],
+            'false, from json_encode() on invalid text' => [fn () => false, $empty],
+        ];
+    }
+
+    #[DataProvider('otherAnswers')]
+    public function test_any_other_answer_becomes_a_status_and_clean_html(\Closure $answer, array $expected): void
+    {
+        $this->statsFor($answer)->assertExactJson($expected);
+    }
+
+    public function test_a_class_with_a_leading_backslash_still_works(): void
+    {
+        // The form in which early versions stored it
+        GetStatsApp::$answer = fn () => ['status' => 'active', 'html' => 'ok'];
         $item = Item::factory()->create([
-            'class' => HappyStatApp::class,
+            'class' => '\\'.$this->installAppClass(GetStatsApp::class, self::APP),
         ]);
 
-        $expected = json_encode(['status' => 'active', 'html' => '<b>ok</b>']);
+        $this->get('get_stats/'.$item->id)->assertExactJson(['status' => 'active', 'html' => 'ok']);
+    }
 
-        $response = $this->get('get_stats/'.$item->id);
+    public function test_an_app_that_does_not_declare_its_live_stats_still_works(): void
+    {
+        $item = Item::factory()->create([
+            'class' => $this->installAppClass(GetStatsUndeclaredApp::class, 'GetStatsUndeclaredTestApp'),
+        ]);
 
-        $response->assertStatus(200);
-        $this->assertSame($expected, $response->getContent());
-        $response->assertJson(['status' => 'active', 'html' => '<b>ok</b>']);
+        $this->get('get_stats/'.$item->id)->assertExactJson(['status' => 'active', 'html' => 'undeclared']);
+    }
+
+    public function test_nothing_but_an_app_with_live_stats_is_created(): void
+    {
+        GetStatsApp::$answer = fn () => ['status' => 'active', 'html' => 'ok'];
+        $classes = [
+            // Not an app's class, although it could answer
+            GetStatsApp::class,
+            // An app's class without live stats
+            $this->installAppClass(GetStatsPlainApp::class, 'GetStatsPlainTestApp'),
+            // In the place of an app, but not one
+            $this->installAppClass(GetStatsOtherClass::class, 'GetStatsOtherTestClass'),
+            // Not installed
+            'App\SupportedApps\GetStatsMissingApp\GetStatsMissingApp',
+        ];
+
+        foreach ($classes as $class) {
+            $item = Item::factory()->create(['class' => $class]);
+
+            $this->get('get_stats/'.$item->id)
+                ->assertStatus(200)
+                ->assertExactJson(['status' => 'inactive', 'html' => '']);
+        }
+
+        $this->assertSame(0, GetStatsApp::$created);
+        $this->assertSame(0, GetStatsPlainApp::$created);
+        $this->assertSame(0, GetStatsOtherClass::$created);
     }
 }
