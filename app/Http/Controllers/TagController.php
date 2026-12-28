@@ -22,7 +22,9 @@ class TagController extends Controller
         $trash = (bool) $request->input('trash');
 
         $data['apps'] = Item::ofType('tag')->where('id', '>', 0)->orderBy('title', 'asc')->get();
-        $data['trash'] = Item::ofType('tag')->where('id', '>', 0)->onlyTrashed()->get();
+        // The home tag cannot be put in the trash, but if it is there this is
+        // where the admin restores it
+        $data['trash'] = Item::ofType('tag')->onlyTrashed()->get();
         if ($trash) {
             return view('tags.trash', $data);
         } else {
@@ -163,7 +165,7 @@ class TagController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->restore();
+        Item::ofType('tag')->withTrashed()->findOrFail($id)->arrangeableOrFail()->restore();
         $route = route('tags.index', []);
 
         return redirect($route)

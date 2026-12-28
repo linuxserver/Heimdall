@@ -179,13 +179,24 @@ class Item extends Model
     }
 
     /**
+     * Whether the visitor looks after the rows that are everyone's: the admin
+     * role in roles mode, user 1 otherwise.
+     */
+    private static function visitorIsAdmin(): bool
+    {
+        return config('app.auth_roles_enable')
+            ? adminControlsEnabled()
+            : User::currentUser()?->getId() === 1;
+    }
+
+    /**
      * Whether the visitor may change this item or tag, and read its stored
-     * config. Every route that does either asks this:
+     * config. Every route that does either asks this, or isArrangeable():
      *
      * - nobody changes the home tag (id 0), which all dashboards are built on;
-     * - in roles mode, the admin role changes every row it can see;
-     * - otherwise users change their own rows, and user 1 also the shared
-     *   ones (user_id 0).
+     * - the admin (visitorIsAdmin()) changes every other row they can see,
+     *   the shared ones (user_id 0) included;
+     * - with roles mode off, users also change their own rows.
      *
      * Filing an item under a tag changes the item, not the tag.
      */
@@ -195,14 +206,18 @@ class Item extends Model
             return false;
         }
 
-        if (config('app.auth_roles_enable')) {
-            return adminControlsEnabled();
-        }
+        return self::visitorIsAdmin()
+            || (! config('app.auth_roles_enable') && (int) $this->user_id === User::currentUser()?->getId());
+    }
 
-        $visitor = User::currentUser()?->getId();
-        $owner = (int) $this->user_id;
-
-        return $owner === $visitor || ($owner === 0 && $visitor === 1);
+    /**
+     * Whether the visitor may pin this item or tag, move it, or bring it back
+     * from the trash. The admin may do so with the home tag, which can be one
+     * of the categories; for any other row this is isChangeable().
+     */
+    public function isArrangeable(): bool
+    {
+        return $this->id === 0 ? self::visitorIsAdmin() : $this->isChangeable();
     }
 
     /**
@@ -211,6 +226,16 @@ class Item extends Model
     public function changeableOrFail(): static
     {
         abort_unless($this->isChangeable(), Response::HTTP_FORBIDDEN);
+
+        return $this;
+    }
+
+    /**
+     * This row, or a 403 response when the visitor may not arrange it.
+     */
+    public function arrangeableOrFail(): static
+    {
+        abort_unless($this->isArrangeable(), Response::HTTP_FORBIDDEN);
 
         return $this;
     }

@@ -54,7 +54,7 @@
                     @foreach($all_apps as $app)
                     <?php
                     $active = ((bool)$app->pinned === true) ? 'active' : '';
-                    if(! $app->isChangeable()) continue;
+                    if(! $app->isArrangeable()) continue;
                     ?>
                     <li>{{ $app->title }}<a class="{{ $active }}" data-url="{{ route('items.pintoggle', [$app->id, 'true', $tag ?? 0]) }}" href="#"><i class="fas fa-thumbtack"></i></a></li>
                     

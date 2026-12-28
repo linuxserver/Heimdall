@@ -67,21 +67,21 @@ class ItemController extends Controller
 
     /**
      * Set order on the dashboard. The list holds every tile on the page, so
-     * the ones the visitor may not change are skipped and the rest still move.
+     * the ones the visitor may not move are skipped and the rest still move.
      *
      * @return void
      */
     public function setOrder(Request $request)
     {
-        // Drop blanks only: "0" is the home dashboard tag. It keeps its own
-        // order, but still takes up a position when it is one of the categories.
+        // Drop blanks only: "0" is the home dashboard tag, which is a valid
+        // id when categories are being reordered.
         $order = array_filter(
             (array) $request->input('order', []),
             fn ($id) => $id !== null && $id !== ''
         );
         foreach (array_values($order) as $o => $id) {
             $item = Item::find($id);
-            if (! $item?->isChangeable()) {
+            if (! $item?->isArrangeable()) {
                 continue;
             }
             $item->order = $o;
@@ -96,7 +96,7 @@ class ItemController extends Controller
      */
     public function pin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id)->changeableOrFail();
+        $item = Item::findOrFail($id)->arrangeableOrFail();
         $item->pinned = true;
         $item->save();
         $route = route('dash', []);
@@ -111,7 +111,7 @@ class ItemController extends Controller
      */
     public function unpin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id)->changeableOrFail();
+        $item = Item::findOrFail($id)->arrangeableOrFail();
         $item->pinned = false;
         $item->save();
         $route = route('dash', []);
@@ -126,7 +126,7 @@ class ItemController extends Controller
      */
     public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
-        $item = Item::findOrFail($id)->changeableOrFail();
+        $item = Item::findOrFail($id)->arrangeableOrFail();
         $new = !(((bool)$item->pinned === true));
         $item->pinned = $new;
         $item->save();
@@ -421,7 +421,7 @@ class ItemController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        Item::withTrashed()->findOrFail($id)->changeableOrFail()->restore();
+        Item::withTrashed()->findOrFail($id)->arrangeableOrFail()->restore();
 
         $route = route('items.index', []);
 

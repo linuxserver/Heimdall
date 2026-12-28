@@ -27,7 +27,7 @@
                                 <td>{{ $app->title }}</td>
                                 <td>{{ __('app.url') }}</td>
                                 <td class="text-center">
-                                        @if($app->isChangeable())
+                                        @if($app->isArrangeable())
                                         {{ html()->form('POST', route('tags.restore', $app->id))->style('display:inline')->open() }}
                                         <button type="submit" title="{{ __('app.restore') }} {{ $app->title }}"><i class="fas fa-undo"></i></button>
                                         {{ html()->form()->close() }}

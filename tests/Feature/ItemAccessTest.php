@@ -33,8 +33,8 @@ class ItemAccessTestApp
 
 /**
  * Who may change an item or a tag, and read an item's stored config: users
- * their own, user 1 (or the admin role in roles mode) the shared ones too,
- * and nobody the home tag.
+ * their own, user 1 (or the admin role in roles mode) the shared ones too.
+ * Nobody changes the home tag, but those two may pin, move and restore it.
  */
 class ItemAccessTest extends TestCase
 {
@@ -121,10 +121,24 @@ class ItemAccessTest extends TestCase
     }
 
     /**
-     * Every route that changes one item or tag, as
+     * Every route that pins an item or tag, as
      * [method, uri, data, type of the row, attributes it starts with].
      */
-    public static function changes(): array
+    public static function pinning(): array
+    {
+        return [
+            'items pin' => ['POST', 'items/pin/{id}', [], 0, ['pinned' => 0]],
+            'items unpin' => ['POST', 'items/unpin/{id}', [], 0],
+            'items pintoggle' => ['POST', 'items/pintoggle/{id}', [], 0],
+            'items pintoggle ajax' => ['POST', 'items/pintoggle/{id}/true/0', [], 0],
+            'tags pintoggle' => ['POST', 'items/pintoggle/{id}/true/0', [], 1],
+        ];
+    }
+
+    /**
+     * Every route that edits or deletes an item or tag, listed the same way.
+     */
+    public static function edits(): array
     {
         $item = ['title' => 'Changed', 'url' => 'http://changed.test', 'appid' => 'null', 'tags' => [0]];
 
@@ -132,14 +146,28 @@ class ItemAccessTest extends TestCase
             'items update' => ['PATCH', 'items/{id}', $item, 0],
             'items destroy' => ['DELETE', 'items/{id}', [], 0],
             'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
-            'items pin' => ['POST', 'items/pin/{id}', [], 0, ['pinned' => 0]],
-            'items unpin' => ['POST', 'items/unpin/{id}', [], 0],
-            'items pintoggle' => ['POST', 'items/pintoggle/{id}', [], 0],
-            'items pintoggle ajax' => ['POST', 'items/pintoggle/{id}/true/0', [], 0],
             'tags update' => ['PATCH', 'tags/{id}', ['title' => 'Changed'], 1],
             'tags destroy' => ['DELETE', 'tags/{id}', [], 1],
             'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
-            'tags pintoggle' => ['POST', 'items/pintoggle/{id}/true/0', [], 1],
+        ];
+    }
+
+    /**
+     * Every route that changes one item or tag.
+     */
+    public static function changes(): array
+    {
+        return self::pinning() + self::edits();
+    }
+
+    /**
+     * Every route that brings a row back from the trash.
+     */
+    public static function restores(): array
+    {
+        return [
+            'items restore' => ['POST', 'items/restore/{id}', [], 0],
+            'tags restore' => ['POST', 'tag/restore/{id}', [], 1],
         ];
     }
 
@@ -148,10 +176,8 @@ class ItemAccessTest extends TestCase
      */
     public static function trashChanges(): array
     {
-        return [
-            'items restore' => ['POST', 'items/restore/{id}', [], 0],
+        return self::restores() + [
             'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
-            'tags restore' => ['POST', 'tag/restore/{id}', [], 1],
             'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
         ];
     }
@@ -182,8 +208,8 @@ class ItemAccessTest extends TestCase
     /**
      * The home tag
      */
-    #[DataProvider('changes')]
-    public function test_the_home_tag_stays_as_it_is_for_every_user(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    #[DataProvider('edits')]
+    public function test_nobody_edits_or_deletes_the_home_tag(string $method, string $uri, array $data, int $type): void
     {
         $this->actAsUser($this->user->id);
         $this->assertRefused($method, $uri, $data, 0);
@@ -195,16 +221,113 @@ class ItemAccessTest extends TestCase
         $this->assertRefused($method, $uri, $data, 0);
     }
 
+    #[DataProvider('pinning')]
+    public function test_other_users_do_not_pin_the_home_tag(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        DB::table('items')->where('id', 0)->update($attributes + ['pinned' => 1]);
+        $this->actAsUser($this->user->id);
+
+        $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    #[DataProvider('pinning')]
+    public function test_user_1_pins_the_home_tag(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        DB::table('items')->where('id', 0)->update($attributes + ['pinned' => 1]);
+
+        $this->assertChanges($method, $uri, $data, 0);
+    }
+
+    #[DataProvider('pinning')]
+    public function test_the_admin_role_pins_the_home_tag(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        DB::table('items')->where('id', 0)->update($attributes + ['pinned' => 1]);
+        $this->actAsAdminRole();
+
+        $this->assertChanges($method, $uri, $data, 0);
+    }
+
     #[DataProvider('trashChanges')]
-    public function test_a_trashed_home_tag_stays_as_it_is(string $method, string $uri, array $data, int $type): void
+    public function test_other_users_leave_a_trashed_home_tag_in_the_trash(string $method, string $uri, array $data, int $type): void
+    {
+        $this->trash(0);
+        $this->actAsUser($this->user->id);
+
+        $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    #[DataProvider('restores')]
+    public function test_the_admin_restores_a_trashed_home_tag(string $method, string $uri, array $data, int $type): void
+    {
+        $this->trash(0);
+        $this->change($method, $uri, $data, 0)->assertStatus(302);
+        $this->assertNull($this->stored(0)->deleted_at);
+
+        $this->trash(0);
+        $this->actAsAdminRole();
+        $this->change($method, $uri, $data, 0)->assertStatus(302);
+        $this->assertNull($this->stored(0)->deleted_at);
+    }
+
+    public function test_nobody_deletes_a_trashed_home_tag_for_good(): void
     {
         $this->trash(0);
 
-        $this->actAsUser($this->user->id);
-        $this->assertRefused($method, $uri, $data, 0);
+        foreach (['items/{id}', 'tags/{id}'] as $uri) {
+            $this->actAsUser(1);
+            $this->assertRefused('DELETE', $uri, ['force' => 1], 0);
+        }
 
+        $this->actAsAdminRole();
+        foreach (['items/{id}', 'tags/{id}'] as $uri) {
+            $this->assertRefused('DELETE', $uri, ['force' => 1], 0);
+        }
+    }
+
+    /**
+     * The routes already refuse a visitor without the admin role, so this asks
+     * the rule itself, which the pages every role sees go by.
+     */
+    public function test_in_roles_mode_only_the_admin_role_changes_or_arranges_a_row(): void
+    {
         $this->actAsUser(1);
-        $this->assertRefused($method, $uri, $data, 0);
+        $home = Item::find(0);
+        $own = $this->addRow(1);
+        $this->enableRolesMode();
+
+        foreach (['media' => false, 'media,admin' => true] as $roles => $admin) {
+            request()->headers->set(self::ROLES_HEADER, $roles);
+            $this->assertSame($admin, $home->isArrangeable());
+            $this->assertFalse($home->isChangeable());
+            $this->assertSame($admin, $own->isArrangeable());
+            $this->assertSame($admin, $own->isChangeable());
+        }
+    }
+
+    public function test_only_the_admin_gets_the_home_tag_in_the_pin_list(): void
+    {
+        $link = 'data-url="'.route('items.pintoggle', [0, 'true', 0]).'"';
+        $page = fn () => (string) $this->withViewErrors([])->view('layouts.app', ['all_apps' => Item::whereKey(0)->get()]);
+
+        $this->assertStringContainsString($link, $page());
+
+        $this->actAsUser($this->user->id);
+        $this->assertStringNotContainsString($link, $page());
+    }
+
+    public function test_the_trash_offers_only_the_admin_to_restore_the_home_tag(): void
+    {
+        $this->get('tags?trash=1')->assertStatus(200)->assertDontSee(route('tags.restore', 0), false);
+        $this->trash(0);
+
+        foreach ([$this->user->id => false, 1 => true] as $user => $admin) {
+            $this->actAsUser($user);
+            $response = $this->get('tags?trash=1')->assertStatus(200)
+                ->assertDontSee('"'.route('tags.destroy', 0).'"', false);
+            $admin
+                ? $response->assertSee(route('tags.restore', 0), false)
+                : $response->assertDontSee(route('tags.restore', 0), false);
+        }
     }
 
     public function test_the_home_tag_has_no_edit_form(): void
@@ -358,7 +481,13 @@ class ItemAccessTest extends TestCase
         $this->post('order', $order)->assertStatus(200);
 
         $this->assertSame(1, $this->stored($shared->id)->order);
-        $this->assertSame(23, $this->stored(0)->order);
+        $this->assertSame(2, $this->stored(0)->order);
+
+        DB::table('items')->where('id', 0)->update(['order' => 23]);
+        $this->actAsAdminRole();
+        $this->post('order', $order)->assertStatus(200);
+
+        $this->assertSame(2, $this->stored(0)->order);
     }
 
     /**
