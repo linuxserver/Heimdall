@@ -83,6 +83,9 @@ class Item extends Model
 
     use HasFactory;
 
+    /** What the item form starts with */
+    public const DEFAULT_COLOUR = '#161b1f';
+
     protected static function boot(): void
     {
         parent::boot();
@@ -190,6 +193,24 @@ class Item extends Model
     {
         return Attribute::make(
             get: fn (mixed $value) => ($value === 'app.dashboard' ? __('app.dashboard') : $value),
+        );
+    }
+
+    /**
+     * Only ever a hex colour, or blank when none is set. Rows saved before
+     * colours were checked can hold anything: an app then gets the default, and
+     * a tag none, as its colour can be that of text on the background.
+     */
+    protected function colour(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value, array $attributes) {
+                if (blank($value) || preg_match('/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iD', $value)) {
+                    return $value;
+                }
+
+                return (int) ($attributes['type'] ?? 0) === 1 ? null : self::DEFAULT_COLOUR;
+            },
         );
     }
 

@@ -248,6 +248,7 @@ class ItemController extends Controller
                     $fail('This kind of URL is not allowed.');
                 }
             }],
+            'colour' => 'nullable|hex_color',
             // SVG icons are accepted here because they are sanitized below.
             'file' => 'image:allow_svg'
         ]);
