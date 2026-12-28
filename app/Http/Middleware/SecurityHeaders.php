@@ -23,8 +23,11 @@ class SecurityHeaders
 
     public function handle(Request $request, Closure $next): Response
     {
-        $response = $next($request);
+        return self::addTo($next($request));
+    }
 
+    public static function addTo(Response $response): Response
+    {
         foreach (self::HEADERS as $name => $value) {
             if (! $response->headers->has($name)) {
                 $response->headers->set($name, $value);

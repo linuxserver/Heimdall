@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -51,6 +52,29 @@ class SecurityHeadersTest extends TestCase
         $response->assertStatus(500);
         $response->assertHeader('X-Content-Type-Options', 'nosniff');
         $response->assertHeader('Referrer-Policy', 'same-origin');
+    }
+
+    public function test_an_answer_of_other_middleware_has_the_headers(): void
+    {
+        // Answered before it gets to a route
+        $response = $this->call('OPTIONS', '/api/user', server: [
+            'HTTP_ORIGIN' => 'https://app.test',
+            'HTTP_ACCESS_CONTROL_REQUEST_METHOD' => 'GET',
+        ]);
+
+        $response->assertStatus(204);
+        $response->assertHeader('X-Content-Type-Options', 'nosniff');
+        $response->assertHeader('Referrer-Policy', 'same-origin');
+    }
+
+    public function test_an_error_page_made_without_middleware_has_the_headers(): void
+    {
+        // As when starting up fails, for example without a usable database
+        $response = $this->app->make(ExceptionHandler::class)->render(request(), new \RuntimeException('boom'));
+
+        $this->assertSame(500, $response->getStatusCode());
+        $this->assertSame('nosniff', $response->headers->get('X-Content-Type-Options'));
+        $this->assertSame('same-origin', $response->headers->get('Referrer-Policy'));
     }
 
     public function test_a_header_the_response_already_has_is_kept(): void
