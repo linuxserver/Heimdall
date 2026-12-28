@@ -350,18 +350,13 @@ $.when($.ready).then(() => {
     })
     .on("click", "#test_config", (e) => {
       e.preventDefault();
-      let apiurl = $("#create input[name=url]").val();
-
-      const overrideUrl = $(
-        '#sapconfig input[name="config[override_url]"]'
-      ).val();
-
-      if (typeof overrideUrl === "string" && overrideUrl !== "") {
-        apiurl = overrideUrl;
-      }
+      // Saving trims what is typed, so an override of only spaces is none
+      const overrideUrl = (
+        $('#sapconfig input[name="config[override_url]"]').val() || ""
+      ).trim();
 
       const data = {};
-      data.url = apiurl;
+      data.url = overrideUrl || $("#create input[name=url]").val();
       $(".config-item").each(function () {
         const config = $(this).data("config");
         // For checkboxes, use checked state instead of value attribute

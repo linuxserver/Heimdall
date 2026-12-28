@@ -4708,11 +4708,9 @@ $.when($.ready).then(() => {
 		$("#app").removeClass("sidebar");
 	}).on("click", "#test_config", (e) => {
 		e.preventDefault();
-		let apiurl = $("#create input[name=url]").val();
-		const overrideUrl = $("#sapconfig input[name=\"config[override_url]\"]").val();
-		if (typeof overrideUrl === "string" && overrideUrl !== "") apiurl = overrideUrl;
+		const overrideUrl = ($("#sapconfig input[name=\"config[override_url]\"]").val() || "").trim();
 		const data = {};
-		data.url = apiurl;
+		data.url = overrideUrl || $("#create input[name=url]").val();
 		$(".config-item").each(function() {
 			const config = $(this).data("config");
 			if ($(this).is(":checkbox")) data[config] = $(this).is(":checked") ? "1" : "0";
