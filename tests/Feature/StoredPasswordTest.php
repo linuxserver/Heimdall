@@ -53,13 +53,7 @@ class StoredPasswordTest extends TestCase
         StoredPasswordApp::$tested = null;
 
         foreach ([self::APP, self::OTHER_APP] as $name) {
-            $app = new Application;
-            $app->appid = $this->appId($name);
-            $app->name = $name;
-            $app->sha = $app->appid;
-            $app->icon = 'stored-password-test.png';
-            $app->enhanced = true;
-            $app->save();
+            $this->addApp($name);
 
             $class = Application::classFromName($name);
             if (! class_exists($class, false)) {
@@ -85,6 +79,17 @@ class StoredPasswordTest extends TestCase
     private function appId(string $name): string
     {
         return str_slug($name);
+    }
+
+    private function addApp(string $name): void
+    {
+        $app = new Application;
+        $app->appid = $this->appId($name);
+        $app->name = $name;
+        $app->sha = $app->appid;
+        $app->icon = 'stored-password-test.png';
+        $app->enhanced = true;
+        $app->save();
     }
 
     private function appFolder(string $name): string
@@ -449,29 +454,20 @@ class StoredPasswordTest extends TestCase
     public static function appsWithoutATest(): array
     {
         return [
-            'none chosen' => ['null'],
-            'left out' => [null],
-            'not known' => ['this-app-does-not-exist'],
-            'not installed' => ['not-installed-app'],
+            'none chosen' => [['type' => 'null']],
+            'left out' => [[]],
+            'not known' => [['type' => 'this-app-does-not-exist']],
+            'not installed' => [['type' => 'not-installed-app']],
         ];
     }
 
     #[DataProvider('appsWithoutATest')]
-    public function test_the_connection_test_says_when_the_app_is_not_installed(?string $type): void
+    public function test_the_connection_test_says_when_the_app_is_not_installed(array $type): void
     {
-        $app = new Application;
-        $app->appid = 'not-installed-app';
-        $app->name = 'Not Installed App';
-        $app->sha = 'not-installed-app';
-        $app->save();
+        $this->addApp('Not Installed App');
         $item = $this->addItem('http://nas');
 
-        $data = ['id' => $item->id, 'url' => 'http://nas', 'password' => ''];
-        if ($type !== null) {
-            $data['type'] = $type;
-        }
-
-        $this->post('/test_config', ['data' => $data])
+        $this->post('/test_config', ['data' => $type + ['id' => $item->id, 'url' => 'http://nas', 'password' => '']])
             ->assertStatus(200)
             ->assertContent(__('app.alert.error.app_not_installed'));
 

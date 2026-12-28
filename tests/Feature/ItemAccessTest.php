@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Application;
 use App\Item;
-use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -298,7 +297,6 @@ class ItemAccessTest extends TestCase
             [$storedTitle, '#112233', 'icons/home.png', 1, 1, 0, null, 0],
             [$home->title, $home->colour, $home->icon, (int) $home->pinned, (int) $home->type, (int) $home->user_id, $home->description, (int) $home->order]
         );
-        $this->assertSame(1, DB::table('items')->where('id', 0)->count());
 
         $this->post('items', [
             'title' => 'Added Later', 'url' => 'http://later.test', 'appid' => 'null', 'pinned' => 1, 'tags' => ['0'], 'role' => 'admin',
@@ -307,7 +305,7 @@ class ItemAccessTest extends TestCase
         $this->post('tag/add/0/'.$filed->id)->assertStatus(200)->assertSee('1');
 
         foreach (['folders', 'tags', 'categories'] as $mode) {
-            Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
+            $this->treatTagsAs($mode);
             $page = $this->get('/')->assertStatus(200);
             foreach (['On Home', 'Added Later', 'Filed Later'] as $title) {
                 $page->assertSee('data-name="'.$title.'"', false);

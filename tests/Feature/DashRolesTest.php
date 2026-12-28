@@ -33,11 +33,6 @@ class DashRolesTest extends TestCase
         return $this->get('/', $this->rolesHeaders($callerRoles));
     }
 
-    private function treatTagsAs(string $mode): void
-    {
-        Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
-    }
-
     /**
      * The leak: items the visitor has no role for
      */

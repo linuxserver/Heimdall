@@ -195,7 +195,7 @@ class Item extends Model
     public function scopeTagPage(Builder $query, string $slug, Request $request): Builder
     {
         return $query->ofType('tag')->where('url', $slug)->openTo($request)
-            ->orderByRaw('case when id = 0 then 1 else 0 end');
+            ->orderByRaw('id = 0');
     }
 
     /**
