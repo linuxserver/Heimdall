@@ -153,9 +153,9 @@ abstract class SupportedApps
     }
 
     /**
-     * @return ResponseInterface|null null when the app source cannot be reached
+     * @return string|null null when the app source did not give the list
      */
-    public static function getList(): ?ResponseInterface
+    public static function getList(): ?string
     {
         return app(AppSource::class)->get('list.json');
     }
@@ -187,15 +187,13 @@ abstract class SupportedApps
             return false;
         }
 
-        $res = app(AppSource::class)->get('files/'.$sha.'.zip', 60);
-
-        // Something went wrong?
-        if ($res?->getStatusCode() !== 200) {
+        $archive = app(AppSource::class)->get('files/'.$sha.'.zip', 60);
+        if ($archive === null) {
             return false;
         }
 
         try {
-            AppArchive::install((string) $res->getBody(), $name);
+            AppArchive::install($archive, $name);
         } catch (Throwable $e) {
             Log::error('The archive of '.$app->name.' was not installed: '.$e->getMessage());
 

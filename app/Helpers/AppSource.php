@@ -8,7 +8,6 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\HandlerStack;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
-use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
 /**
@@ -33,12 +32,13 @@ class AppSource
     }
 
     /**
-     * Returns null when the app source cannot be reached. Heimdall asks for the
-     * list while it starts, so that must not be an exception.
+     * The contents of a file, or null when the app source does not have it or
+     * cannot be reached. Heimdall asks for the list while it starts, so that
+     * must not be an exception.
      *
      * @param string $path relative to the app source, such as "list.json"
      */
-    public function get(string $path, int $timeout = 15): ?ResponseInterface
+    public function get(string $path, int $timeout = 15): ?string
     {
         $isDefault = self::isDefault();
 
@@ -58,13 +58,24 @@ class AppSource
         }
 
         try {
-            return (new Client($options))->request('GET', config('app.appsource').$path);
+            $response = (new Client($options))->request('GET', config('app.appsource').$path);
         } catch (GuzzleException | InvalidArgumentException $e) {
             // The second is an APP_SOURCE that is not a valid address.
             Log::error('The app source could not be reached: '.$e->getMessage(), ['file' => $path]);
 
             return null;
         }
+
+        if ($response->getStatusCode() !== 200) {
+            Log::error('The app source did not give the file.', [
+                'file' => $path,
+                'status' => $response->getStatusCode(),
+            ]);
+
+            return null;
+        }
+
+        return (string) $response->getBody();
     }
 
     /**

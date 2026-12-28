@@ -48,8 +48,6 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
     {
         Log::debug('Process Apps dispatched');
         $localapps = Application::whereNull('class')->get();
-        $refreshed = $this->refreshList();
-
         foreach ($localapps as $app) {
             $app->class = $app->class();
             $app->save();
@@ -57,7 +55,7 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
 
         // This also runs while Heimdall starts, so do not wait for one
         // download after the other when the app source just failed.
-        if (! $refreshed) {
+        if (! $this->refreshList()) {
             return;
         }
 
@@ -79,16 +77,9 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
      */
     private function refreshList(): bool
     {
-        $response = SupportedApps::getList();
-        if ($response === null) {
-            return false;
-        }
-
-        $json = (string) $response->getBody();
-        if ($response->getStatusCode() !== 200 || ! self::isAppList($json)) {
-            Log::error('The app source did not answer with a list of apps, so the stored one is kept.', [
-                'status' => $response->getStatusCode(),
-            ]);
+        $json = SupportedApps::getList();
+        if ($json === null || ! self::isAppList($json)) {
+            Log::error('The app source did not answer with a list of apps, so the stored one is kept.');
 
             return false;
         }
