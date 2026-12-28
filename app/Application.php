@@ -2,7 +2,6 @@
 
 namespace App;
 
-use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
@@ -103,8 +102,10 @@ class Application extends Model
 
     public static function apps(): Collection
     {
-        $json = json_decode(file_get_contents(storage_path('app/supportedapps.json'))) ?? [];
-        $apps = collect($json->apps);
+        // No list, or not a readable one, until a refresh first brings it
+        $path = storage_path('app/supportedapps.json');
+        $json = is_file($path) ? json_decode(file_get_contents($path)) : null;
+        $apps = collect($json->apps ?? []);
 
         return $apps->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
     }
@@ -126,7 +127,6 @@ class Application extends Model
     /**
      * @param $appid
      * @return mixed|null
-     * @throws GuzzleException
      */
     public static function getApp($appid)
     {

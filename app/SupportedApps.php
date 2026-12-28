@@ -151,10 +151,9 @@ abstract class SupportedApps
     }
 
     /**
-     * @return ResponseInterface
-     * @throws GuzzleException
+     * @return ResponseInterface|null null when the app source cannot be reached
      */
-    public static function getList(): ResponseInterface
+    public static function getList(): ?ResponseInterface
     {
         return app(AppSource::class)->get('list.json');
     }
@@ -171,7 +170,6 @@ abstract class SupportedApps
     /**
      * @param $app
      * @return bool|false
-     * @throws GuzzleException
      */
     public static function getFiles($app): bool
     {
@@ -180,7 +178,7 @@ abstract class SupportedApps
         $res = app(AppSource::class)->get('files/'.$app->sha.'.zip', 60);
 
         // Something went wrong?
-        if ($res->getStatusCode() !== 200) {
+        if ($res?->getStatusCode() !== 200) {
             return false;
         }
 
