@@ -311,22 +311,25 @@ class ItemController extends Controller
             ]);
         }
 
-        $config = Item::checkConfig($request->input('config'));
+        $config = $request->input('config');
 
-        // Don't overwrite the stored password if it wasn't submitted when updating the item
-        if ($id !== null && strpos($config, '"password":null') !== false) {
+        // The form does not get the stored password, so a blank one keeps it,
+        // unless the item is now for another app or server.
+        if ($id !== null && is_array($config) &&
+            array_key_exists('password', $config) && $config['password'] === null
+        ) {
             $storedItem = Item::find($id);
-            $storedConfigObject = json_decode($storedItem->getAttribute('description'));
-
-            $configObject = json_decode($config);
-            if ($storedConfigObject && property_exists($storedConfigObject, 'password')) {
-                $configObject->password = $storedConfigObject->password;
-            } else {
-                $configObject->password = null;
+            $address = ($config['override_url'] ?? null) ?: $request->input('url');
+            $password = $storedItem->storedPassword();
+            if ($password !== null && $storedItem->isForAppAt($application, $address)) {
+                $config['password'] = $password;
+            } elseif ($password !== null) {
+                // For update(), which asks for it again
+                $request->attributes->set('password_dropped', true);
             }
-
-            $config = json_encode($configObject);
         }
+
+        $config = Item::checkConfig($config);
 
         $request->merge([
             'description' => $config,
@@ -389,6 +392,13 @@ class ItemController extends Controller
     public function update(Request $request, int $id): RedirectResponse
     {
         self::storelogic($request, $id);
+
+        if ($request->attributes->get('password_dropped')) {
+            return redirect(route('items.edit', $id))
+                ->with('success', __('app.alert.success.item_updated'))
+                ->withErrors(['password' => __('app.alert.error.password_again')]);
+        }
+
         $route = route('dash', []);
 
         return redirect($route)
@@ -501,30 +511,40 @@ class ItemController extends Controller
     }
 
     /**
-     * @return void
+     * Run the app's connection test, which prints its result.
      */
-    public function testConfig(Request $request)
+    public function testConfig(Request $request): ?Response
     {
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
         $single = Application::single($data['type']);
         $app = $single->class;
 
-        // If password is not resubmitted fill it from the database when in edit mode
+        // If password is not resubmitted fill it from the database when in edit
+        // mode, but only to test the app and server it was entered for
         if (array_key_exists('password', $data) &&
             $data['password'] === null &&
             array_key_exists('id', $data)
         ) {
             $item = Item::find($data['id']);
-            if ($item) {
-                $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password ?? null;
+            $password = $item?->storedPassword();
+            if ($password !== null) {
+                // The app is given all of $data, so an override counts as well
+                $url = $data['url'] ?? null;
+                if (! $item->isForAppAt($single, $url) ||
+                    ! $item->isForAppAt($single, ($data['override_url'] ?? null) ?: $url)
+                ) {
+                    return response(__('app.alert.error.password_again'));
+                }
+                $data['password'] = $password;
             }
         }
 
         $app_details = new $app();
         $app_details->config = (object)$data;
         $app_details->test();
+
+        return null;
     }
 
     /**

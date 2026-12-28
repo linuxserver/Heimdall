@@ -2,6 +2,9 @@
 
 namespace App;
 
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriComparator;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -409,6 +412,64 @@ class Item extends Model
         }
 
         return $config;
+    }
+
+    /**
+     * The password in the item's config, or null when it holds none.
+     */
+    public function storedPassword(): mixed
+    {
+        return json_decode((string) $this->description)->password ?? null;
+    }
+
+    /**
+     * Whether the item is for the given app, at the server of the given
+     * address. The stored password may only be used while both stay the same.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     */
+    public function isForAppAt(?object $app, ?string $address): bool
+    {
+        // Items from before app ids only have a class. With neither, there is
+        // no telling which app the item was for.
+        $sameApp = $app !== null && (
+            ($this->appid !== null && $this->appid === $app->appid) ||
+            ($this->class !== null && $this->class === $app->class)
+        );
+
+        return $sameApp && self::isSameServer((string) ($this->getconfig()->url ?? $this->url), (string) $address);
+    }
+
+    /**
+     * Whether two addresses have the same scheme, host and port. Ones that
+     * cannot be compared only count as the same when they are identical.
+     */
+    private static function isSameServer(string $first, string $second): bool
+    {
+        [$first, $second] = [trim($first), trim($second)];
+        if ($first === $second) {
+            return true;
+        }
+
+        $uris = [];
+        foreach ([$first, $second] as $address) {
+            // Without a scheme ("nas:8080", "nas/app"), Guzzle and curl use http
+            if (preg_match('~^[^/?#:]+(:\d+)?([/?#]|$)~', $address)) {
+                $address = 'http://'.$address;
+            }
+
+            try {
+                $uri = new Uri($address);
+            } catch (MalformedUriException) {
+                return false;
+            }
+            if ($uri->getScheme() === '' || $uri->getHost() === '') {
+                return false;
+            }
+            $uris[] = $uri;
+        }
+
+        return ! UriComparator::isCrossOrigin(...$uris);
     }
 
     /**

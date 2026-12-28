@@ -8,6 +8,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
@@ -27,7 +28,8 @@ class StoredPasswordApp
 }
 
 /**
- * A stored password never goes back to the item form.
+ * A stored password never goes back to the item form. Left blank there, it
+ * stays in use, but only for the app and the server it was entered for.
  */
 class StoredPasswordTest extends TestCase
 {
@@ -103,6 +105,78 @@ class StoredPasswordTest extends TestCase
         ]);
     }
 
+    /** Press "Test" in the item's edit form, as resources/assets/js/app.js does */
+    private function pressTest(
+        Item $item,
+        string $url,
+        ?string $override = null,
+        string $password = '',
+        string $app = self::APP
+    ): TestResponse {
+        return $this->post('/test_config', ['data' => [
+            'type' => $this->appId($app),
+            'id' => $item->id,
+            'url' => $override ?: $url,
+            'username' => 'me',
+            'password' => $password,
+        ]]);
+    }
+
+    /** Save the item's edit form. Without $password the app has no such field. */
+    private function save(
+        Item $item,
+        string $url,
+        ?string $override = null,
+        ?string $password = '',
+        string $app = self::APP
+    ): TestResponse {
+        $config = ['enabled' => '1', 'override_url' => (string) $override, 'username' => 'me'];
+        if ($password !== null) {
+            $config['password'] = $password;
+        }
+
+        return $this->patch(route('items.update', $item->id), [
+            'title' => 'Saved',
+            'url' => $url,
+            'appid' => $this->appId($app),
+            'pinned' => 1,
+            'tags' => [0],
+            'config' => $config,
+        ]);
+    }
+
+    private function assertTestedWith(?string $password): void
+    {
+        $this->assertNotNull(StoredPasswordApp::$tested);
+        $this->assertSame($password, StoredPasswordApp::$tested->password);
+    }
+
+    private function assertAsksForPassword(TestResponse $response): void
+    {
+        $this->assertNull(StoredPasswordApp::$tested);
+        $response->assertStatus(200);
+        $this->assertSame(__('app.alert.error.password_again'), $response->getContent());
+    }
+
+    private function assertKeeps(?string $password, Item $item, TestResponse $response): void
+    {
+        $response->assertSessionHasNoErrors();
+        $response->assertRedirect(route('dash'));
+        $this->assertSame('Saved', $item->refresh()->title);
+        $this->assertSame($password, $item->getconfig()->password);
+    }
+
+    private function assertDropsPassword(Item $item, TestResponse $response): void
+    {
+        $this->assertNull($item->refresh()->getconfig()->password);
+        // Everything else is saved
+        $this->assertSame('Saved', $item->title);
+        $this->assertSame('me', $item->getconfig()->username);
+        $response->assertRedirect(route('items.edit', $item->id));
+        $response->assertSessionHas('success', __('app.alert.success.item_updated'));
+        $response->assertSessionHasErrors(['password' => __('app.alert.error.password_again')]);
+    }
+
     /**
      * Filling the form
      */
@@ -141,5 +215,231 @@ class StoredPasswordTest extends TestCase
             ['enabled' => '1', 'override_url' => 'http://nas/api', 'username' => 'me', 'apikey' => 'key'],
             json_decode($response->json('appvalue'), true)
         );
+    }
+
+    /**
+     * Leaving the password blank
+     */
+
+    /** Stored url and override_url, then those in the form */
+    public static function sameServer(): array
+    {
+        return [
+            'nothing changed' => ['http://nas:8080', null, 'http://nas:8080', null],
+            'case of scheme and host' => ['http://nas:8080', null, 'HTTP://NAS:8080', null],
+            'default http port added' => ['http://nas', null, 'http://nas:80/', null],
+            'default https port removed' => ['https://nas:443', null, 'https://nas', null],
+            'another path' => ['http://nas:8080/a', null, 'http://nas:8080/b/?c=d', null],
+            'scheme added' => ['nas:8080', null, 'http://nas:8080', null],
+            'scheme added, no port' => ['nas/app', null, 'http://nas/app', null],
+            'address behind the override changed' => ['http://a.test', 'http://nas', 'http://b.test', 'http://nas'],
+            'override of the same server added' => ['http://nas/app', null, 'http://nas/app', 'http://nas/api'],
+            'override of the same server emptied' => ['http://nas/app', 'http://nas/api', 'http://nas/app', null],
+            'stored with a space' => ['http://nas ', null, 'http://nas', null],
+            'not an address, unchanged' => ['http:///nas', null, 'http:///nas', null],
+        ];
+    }
+
+    /** Stored url and override_url, then those in the form */
+    public static function anotherServer(): array
+    {
+        return [
+            'another host' => ['http://nas', null, 'http://other', null],
+            'a longer host' => ['http://nas.test', null, 'http://nas.test.example', null],
+            'the old host as user name' => ['http://nas', null, 'http://nas@other', null],
+            'another port' => ['http://nas:8080', null, 'http://nas:9090', null],
+            'port removed' => ['http://nas:8080', null, 'http://nas', null],
+            'another scheme' => ['https://nas', null, 'http://nas', null],
+            'another scheme on the same port' => ['https://nas:8443', null, 'http://nas:8443', null],
+            'override added' => ['http://nas', null, 'http://nas', 'http://other'],
+            'override changed' => ['http://nas', 'http://a.test', 'http://nas', 'http://b.test'],
+            'override emptied' => ['http://nas', 'http://other', 'http://nas', null],
+            'https scheme added' => ['nas', null, 'https://nas', null],
+            'another host, no schemes' => ['nas', null, 'other', null],
+            'another host and port, no schemes' => ['nas:8080', null, 'other:8080', null],
+            'not addresses' => ['http:/nas', null, 'http:/other', null],
+            'no longer an address' => ['http://nas', null, 'http://nas:99999', null],
+        ];
+    }
+
+    #[DataProvider('sameServer')]
+    public function test_the_connection_test_uses_the_stored_password_for_its_server(
+        string $url,
+        ?string $override,
+        string $newUrl,
+        ?string $newOverride
+    ): void {
+        $response = $this->pressTest($this->addItem($url, $override), $newUrl, $newOverride);
+
+        $response->assertStatus(200);
+        $this->assertTestedWith(self::PASSWORD);
+    }
+
+    #[DataProvider('anotherServer')]
+    public function test_the_connection_test_asks_for_the_password_for_another_server(
+        string $url,
+        ?string $override,
+        string $newUrl,
+        ?string $newOverride
+    ): void {
+        $response = $this->pressTest($this->addItem($url, $override), $newUrl, $newOverride);
+
+        $this->assertAsksForPassword($response);
+    }
+
+    public function test_the_connection_test_checks_an_override_sent_next_to_the_address(): void
+    {
+        $item = $this->addItem('http://nas');
+        $data = ['type' => $this->appId(self::APP), 'id' => $item->id, 'url' => 'http://nas', 'password' => ''];
+
+        $this->assertAsksForPassword($this->post('/test_config', [
+            'data' => $data + ['override_url' => 'http://other'],
+        ]));
+
+        $this->post('/test_config', ['data' => $data + ['override_url' => '']])->assertStatus(200);
+        $this->assertTestedWith(self::PASSWORD);
+    }
+
+    public function test_the_connection_test_asks_for_the_password_for_another_app(): void
+    {
+        $item = $this->addItem('http://nas');
+
+        $this->assertAsksForPassword($this->pressTest($item, 'http://nas', app: self::OTHER_APP));
+        $this->assertAsksForPassword($this->pressTest($item, '', app: self::OTHER_APP));
+    }
+
+    public function test_the_connection_test_uses_a_password_that_was_typed_in(): void
+    {
+        $this->pressTest($this->addItem('http://nas'), 'http://other', password: 'typed')->assertStatus(200);
+
+        $this->assertTestedWith('typed');
+    }
+
+    public function test_the_connection_test_runs_without_a_password_when_none_is_stored(): void
+    {
+        $item = $this->addItem('http://nas', config: ['password' => null]);
+
+        $this->pressTest($item, 'http://other')->assertStatus(200);
+
+        $this->assertTestedWith(null);
+    }
+
+    #[DataProvider('sameServer')]
+    public function test_saving_keeps_the_stored_password_for_its_server(
+        string $url,
+        ?string $override,
+        string $newUrl,
+        ?string $newOverride
+    ): void {
+        $item = $this->addItem($url, $override);
+
+        $response = $this->save($item, $newUrl, $newOverride);
+
+        $this->assertKeeps(self::PASSWORD, $item, $response);
+    }
+
+    #[DataProvider('anotherServer')]
+    public function test_saving_drops_the_stored_password_for_another_server(
+        string $url,
+        ?string $override,
+        string $newUrl,
+        ?string $newOverride
+    ): void {
+        $item = $this->addItem($url, $override);
+
+        $response = $this->save($item, $newUrl, $newOverride);
+
+        $this->assertDropsPassword($item, $response);
+    }
+
+    /** Most translations do not have this message yet */
+    public function test_the_message_is_readable_in_every_language(): void
+    {
+        foreach (array_map(basename(...), glob(lang_path('*'), GLOB_ONLYDIR)) as $locale) {
+            $this->assertStringContainsString(' ', __('app.alert.error.password_again', [], $locale), $locale);
+        }
+    }
+
+    public function test_saving_drops_the_stored_password_for_another_app(): void
+    {
+        $item = $this->addItem('http://nas');
+
+        $response = $this->save($item, 'http://nas', app: self::OTHER_APP);
+
+        $this->assertDropsPassword($item, $response);
+    }
+
+    public function test_saving_an_app_without_a_password_asks_for_none(): void
+    {
+        $item = $this->addItem('http://nas');
+
+        $this->save($item, 'http://nas', password: null, app: self::OTHER_APP)
+            ->assertSessionHasNoErrors()
+            ->assertRedirect(route('dash'));
+
+        $this->assertStringNotContainsString(self::PASSWORD, $item->refresh()->description);
+    }
+
+    public function test_saving_stores_a_password_that_was_typed_in(): void
+    {
+        $item = $this->addItem('http://nas');
+
+        $response = $this->save($item, 'http://other', password: 'typed');
+
+        $this->assertKeeps('typed', $item, $response);
+    }
+
+    public function test_saving_asks_for_no_password_when_none_was_stored(): void
+    {
+        $item = $this->addItem('http://nas', config: ['password' => null]);
+
+        $response = $this->save($item, 'http://other');
+
+        $this->assertKeeps(null, $item, $response);
+    }
+
+    public function test_an_item_without_a_config_can_be_tested_and_saved(): void
+    {
+        $item = $this->addItem('http://nas', attributes: ['description' => null]);
+
+        $this->pressTest($item, 'http://nas')->assertStatus(200);
+        $this->assertTestedWith(null);
+
+        $this->assertKeeps(null, $item, $this->save($item, 'http://nas'));
+    }
+
+    /** Items from before app ids only have a class to tell their app by */
+    public function test_an_item_without_an_app_id_keeps_its_password(): void
+    {
+        $item = $this->addItem('http://nas', attributes: ['appid' => null]);
+
+        $this->pressTest($item, 'http://nas')->assertStatus(200);
+        $this->assertTestedWith(self::PASSWORD);
+
+        $this->assertKeeps(self::PASSWORD, $item, $this->save($item, 'http://nas'));
+    }
+
+    public function test_an_item_whose_app_is_not_known_does_not_keep_its_password(): void
+    {
+        $item = $this->addItem('http://nas', attributes: ['appid' => null, 'class' => null]);
+
+        $this->assertAsksForPassword($this->pressTest($item, 'http://nas'));
+        $this->assertDropsPassword($item, $this->save($item, 'http://nas'));
+    }
+
+    /** The import page creates items through the same logic, with their own password */
+    public function test_an_imported_item_keeps_the_password_it_comes_with(): void
+    {
+        $this->post('/api/item', [
+            'title' => 'Imported',
+            'url' => 'http://nas',
+            'appid' => $this->appId(self::APP),
+            'pinned' => 1,
+            'tags' => [0],
+            'config' => ['enabled' => '1', 'password' => 'imported'],
+        ])->assertStatus(200)->assertJson(['status' => 'OK']);
+
+        $item = Item::where('title', 'Imported')->firstOrFail();
+        $this->assertSame('imported', $item->getconfig()->password);
     }
 }

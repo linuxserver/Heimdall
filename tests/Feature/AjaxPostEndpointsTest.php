@@ -158,6 +158,8 @@ class AjaxPostEndpointsTest extends TestCase
         $app->sha = 'recording-test-config-sha';
         $app->save();
         $item = Item::factory()->create([
+            'appid' => $app->appid,
+            'url' => 'http://app.test',
             'description' => $config === null ? null : json_encode($config),
         ]);
 
