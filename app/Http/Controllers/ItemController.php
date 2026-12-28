@@ -351,12 +351,14 @@ class ItemController extends Controller
             ]);
         }
 
+        // The type is not the request's to choose: a new row is an item, and
+        // an update keeps the type it has
         if ($id === null) {
-            $item = Item::create($request->all());
+            $item = Item::create($request->except(['type']));
         } else {
             $item = Item::find($id);
             // Exclude user_id so an update can never reassign ownership
-            $item->update($request->except(['user_id']));
+            $item->update($request->except(['user_id', 'type']));
         }
 
         $item->parents()->sync($request->tags);

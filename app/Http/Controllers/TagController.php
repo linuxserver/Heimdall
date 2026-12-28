@@ -43,6 +43,20 @@ class TagController extends Controller
     }
 
     /**
+     * The fields the tag form sends, plus the tag's address, made from its
+     * title. The form only has a role field in roles mode.
+     */
+    private function fields(Request $request): array
+    {
+        $names = ['title', 'colour', 'icon', 'pinned'];
+        if (config('app.auth_roles_enable')) {
+            $names[] = 'role';
+        }
+
+        return ['url' => str_slug($request->title, '-', 'en_US')] + $request->only($names);
+    }
+
+    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request): RedirectResponse
@@ -59,18 +73,10 @@ class TagController extends Controller
             ]);
         }
 
-        $slug = str_slug($request->title, '-', 'en_US');
-
-        $current_user = User::currentUser();
-
-        // set item type to tag
-        $request->merge([
-            'type' => '1',
-            'url' => $slug,
-            'user_id' => $current_user->getId(),
+        Item::create($this->fields($request) + [
+            'type' => 1,
+            'user_id' => User::currentUser()->getId(),
         ]);
-        //die(print_r($request->all()));
-        Item::create($request->all());
 
         $route = route('dash', []);
 
@@ -127,14 +133,7 @@ class TagController extends Controller
             ]);
         }
 
-        $slug = str_slug($request->title, '-', 'en_US');
-        // set item type to tag
-        $request->merge([
-            'url' => $slug,
-        ]);
-
-        // Exclude user_id so an update can never reassign ownership
-        $tag->update($request->except(['user_id']));
+        $tag->update($this->fields($request));
 
         $route = route('dash', []);
 
