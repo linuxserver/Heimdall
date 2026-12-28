@@ -84,7 +84,7 @@ class ItemController extends Controller
         $o = 0;
         foreach ($order as $id) {
             $item = Item::find($id);
-            if ($item && ! $item->isArrangeable()) {
+            if ($item && ! $item->isChangeable()) {
                 $o = max($o, (int)$item->order);
             } elseif ($item) {
                 $item->order = $o;
@@ -101,7 +101,7 @@ class ItemController extends Controller
      */
     public function pin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id)->arrangeableOrFail();
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = true;
         $item->save();
         $route = route('dash', []);
@@ -116,7 +116,7 @@ class ItemController extends Controller
      */
     public function unpin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id)->arrangeableOrFail();
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = false;
         $item->save();
         $route = route('dash', []);
@@ -131,7 +131,7 @@ class ItemController extends Controller
      */
     public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
-        $item = Item::findOrFail($id)->arrangeableOrFail();
+        $item = Item::findOrFail($id)->changeableOrFail();
         $new = !(((bool)$item->pinned === true));
         $item->pinned = $new;
         $item->save();
@@ -441,9 +441,9 @@ class ItemController extends Controller
     public function destroy(Request $request, int $id): RedirectResponse
     {
         if ($request->input('force')) {
-            Item::withTrashed()->findOrFail($id)->changeableOrFail()->forceDelete();
+            Item::withTrashed()->findOrFail($id)->deletableOrFail()->forceDelete();
         } else {
-            Item::findOrFail($id)->changeableOrFail()->delete();
+            Item::findOrFail($id)->deletableOrFail()->delete();
         }
 
         $route = route('items.index', []);
@@ -457,7 +457,7 @@ class ItemController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        Item::withTrashed()->findOrFail($id)->arrangeableOrFail()->restore();
+        Item::withTrashed()->findOrFail($id)->changeableOrFail()->restore();
 
         $route = route('items.index', []);
 

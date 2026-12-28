@@ -189,11 +189,13 @@ class Item extends Model
 
     /**
      * Scope a query to the tag whose page has the address $slug, when it opens
-     * for the visitor.
+     * for the visitor. Addresses are made from titles, so the home tag can get
+     * that of another tag. It comes last then, as it has the dashboard.
      */
     public function scopeTagPage(Builder $query, string $slug, Request $request): Builder
     {
-        return $query->ofType('tag')->where('url', $slug)->openTo($request);
+        return $query->ofType('tag')->where('url', $slug)->openTo($request)
+            ->orderByRaw('case when id = 0 then 1 else 0 end');
     }
 
     /**
@@ -209,33 +211,31 @@ class Item extends Model
 
     /**
      * Whether the visitor may change this item or tag, and read its stored
-     * config. Every route that does either asks this, or isArrangeable():
+     * config. Every route that does either asks this, or isDeletable():
      *
-     * - nobody changes the home tag (id 0), which all dashboards are built on;
-     * - the admin (visitorIsAdmin()) changes every other row they can see,
-     *   the shared ones (user_id 0) included;
-     * - with roles mode off, users also change their own rows.
+     * - the admin (visitorIsAdmin()) changes every row they can see, the
+     *   shared ones (user_id 0) and the home tag (id 0) included;
+     * - with roles mode off, users also change their own rows. The home tag is
+     *   everyone's, whichever user it was once saved for.
      *
      * Filing an item under a tag changes the item, not the tag.
      */
     public function isChangeable(): bool
     {
-        if ($this->id === 0) {
-            return false;
-        }
-
-        return self::visitorIsAdmin()
-            || (! config('app.auth_roles_enable') && (int) $this->user_id === User::currentUser()?->getId());
+        return self::visitorIsAdmin() || (
+            ! config('app.auth_roles_enable') &&
+            $this->id !== 0 &&
+            (int) $this->user_id === User::currentUser()?->getId()
+        );
     }
 
     /**
-     * Whether the visitor may pin this item or tag, move it, or bring it back
-     * from the trash. The admin may do so with the home tag, which can be one
-     * of the categories; for any other row this is isChangeable().
+     * Whether the visitor may delete this item or tag: any that they may
+     * change, but the home tag, which all dashboards are built on.
      */
-    public function isArrangeable(): bool
+    public function isDeletable(): bool
     {
-        return $this->id === 0 ? self::visitorIsAdmin() : $this->isChangeable();
+        return $this->id !== 0 && $this->isChangeable();
     }
 
     /**
@@ -249,11 +249,11 @@ class Item extends Model
     }
 
     /**
-     * This row, or a 403 response when the visitor may not arrange it.
+     * This row, or a 403 response when the visitor may not delete it.
      */
-    public function arrangeableOrFail(): static
+    public function deletableOrFail(): static
     {
-        abort_unless($this->isArrangeable(), Response::HTTP_FORBIDDEN);
+        abort_unless($this->isDeletable(), Response::HTTP_FORBIDDEN);
 
         return $this;
     }

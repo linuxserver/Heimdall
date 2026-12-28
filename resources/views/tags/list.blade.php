@@ -38,7 +38,7 @@
                                         @endif
                                 </td>
                                 <td class="text-center">
-                                        @if($app->isChangeable())
+                                        @if($app->isDeletable())
                                         {{ html()->form('DELETE', route('tags.destroy', $app->id))->style('display:inline')->open() }}
                                         <button class="link" type="submit"><i class="fa fa-trash-alt"></i></button>
                                         {{ html()->form()->close() }}

@@ -34,7 +34,7 @@
                                         @endif
                                 </td>
                                 <td class="text-center">
-                                        @if($app->isChangeable())
+                                        @if($app->isDeletable())
                                         {{ html()->form('DELETE', route('items.destroy', $app->id))->style('display:inline')->open() }}
                                         <input type="hidden" name="force" value="1" />
                                         <button type="submit"><i class="fa fa-trash-alt"></i></button>

@@ -64,7 +64,7 @@ class TagController extends Controller
     public function store(Request $request): RedirectResponse
     {
         $validatedData = $request->validate([
-            'title' => 'required|max:255',
+            'title' => 'required|string|max:255',
             'file' => 'image'
         ]);
 
@@ -125,7 +125,7 @@ class TagController extends Controller
         $tag = Item::ofType('tag')->findOrFail($id)->changeableOrFail();
 
         $validatedData = $request->validate([
-            'title' => 'required|max:255',
+            'title' => 'required|string|max:255',
             'file' => 'image'
         ]);
 
@@ -136,7 +136,13 @@ class TagController extends Controller
             ]);
         }
 
-        $tag->update($this->fields($request));
+        $fields = $this->fields($request);
+        // The home tag's title is a translation key until it is changed, and
+        // the form shows it translated
+        if ($request->title === $tag->title) {
+            unset($fields['title']);
+        }
+        $tag->update($fields);
 
         $route = route('dash', []);
 
@@ -150,9 +156,9 @@ class TagController extends Controller
     public function destroy(Request $request, int $id): RedirectResponse
     {
         if ($request->input('force')) {
-            Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->forceDelete();
+            Item::ofType('tag')->withTrashed()->findOrFail($id)->deletableOrFail()->forceDelete();
         } else {
-            Item::ofType('tag')->findOrFail($id)->changeableOrFail()->delete();
+            Item::ofType('tag')->findOrFail($id)->deletableOrFail()->delete();
         }
 
         $route = route('tags.index', []);
@@ -166,7 +172,7 @@ class TagController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        Item::ofType('tag')->withTrashed()->findOrFail($id)->arrangeableOrFail()->restore();
+        Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->restore();
         $route = route('tags.index', []);
 
         return redirect($route)

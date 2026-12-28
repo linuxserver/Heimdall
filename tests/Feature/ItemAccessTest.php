@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Application;
 use App\Item;
+use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -32,8 +33,8 @@ class ItemAccessTestApp
 
 /**
  * Who may change an item or a tag, and read an item's stored config: users
- * their own, user 1 (or the admin role in roles mode) the shared ones too.
- * Nobody changes the home tag, but those two may pin, move and restore it.
+ * their own, user 1 (or the admin role in roles mode) the shared ones and the
+ * home tag too. Nobody deletes the home tag.
  */
 class ItemAccessTest extends TestCase
 {
@@ -135,19 +136,28 @@ class ItemAccessTest extends TestCase
     }
 
     /**
-     * Every route that edits or deletes an item or tag, listed the same way.
+     * Every route that deletes an item or tag, listed the same way.
+     */
+    public static function deletions(): array
+    {
+        return [
+            'items destroy' => ['DELETE', 'items/{id}', [], 0],
+            'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
+            'tags destroy' => ['DELETE', 'tags/{id}', [], 1],
+            'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
+        ];
+    }
+
+    /**
+     * Every route that edits or deletes an item or tag.
      */
     public static function edits(): array
     {
         $item = ['title' => 'Changed', 'url' => 'http://changed.test', 'appid' => 'null', 'tags' => [0]];
 
-        return [
+        return self::deletions() + [
             'items update' => ['PATCH', 'items/{id}', $item, 0],
-            'items destroy' => ['DELETE', 'items/{id}', [], 0],
-            'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
             'tags update' => ['PATCH', 'tags/{id}', ['title' => 'Changed'], 1],
-            'tags destroy' => ['DELETE', 'tags/{id}', [], 1],
-            'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
         ];
     }
 
@@ -186,11 +196,11 @@ class ItemAccessTest extends TestCase
         return $this->{strtolower($method)}(str_replace('{id}', $id, $uri), $data);
     }
 
-    private function assertRefused(string $method, string $uri, array $data, int $id): void
+    private function assertRefused(string $method, string $uri, array $data, int $id, int $status = 403): void
     {
         $before = [DB::table('items')->get()->all(), DB::table('item_tag')->get()->all()];
 
-        $this->change($method, $uri, $data, $id)->assertStatus(403);
+        $this->change($method, $uri, $data, $id)->assertStatus($status);
 
         $this->assertEquals($before, [DB::table('items')->get()->all(), DB::table('item_tag')->get()->all()]);
     }
@@ -208,16 +218,173 @@ class ItemAccessTest extends TestCase
      * The home tag
      */
     #[DataProvider('edits')]
-    public function test_nobody_edits_or_deletes_the_home_tag(string $method, string $uri, array $data, int $type): void
+    public function test_other_users_do_not_edit_or_delete_the_home_tag(string $method, string $uri, array $data, int $type): void
     {
         $this->actAsUser($this->user->id);
         $this->assertRefused($method, $uri, $data, 0);
 
+        // Nor when it was once saved as theirs
+        DB::table('items')->where('id', 0)->update(['user_id' => $this->user->id]);
+        $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    #[DataProvider('deletions')]
+    public function test_nobody_deletes_the_home_tag(string $method, string $uri, array $data, int $type): void
+    {
         $this->actAsUser(1);
         $this->assertRefused($method, $uri, $data, 0);
 
         $this->actAsAdminRole();
         $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    public function test_the_item_form_does_not_edit_the_home_tag(): void
+    {
+        [$method, $uri, $data] = self::edits()['items update'];
+
+        $this->get('items/0/edit')->assertStatus(404);
+        $this->assertRefused($method, $uri, $data, 0, 404);
+
+        $this->actAsAdminRole();
+        $this->get('items/0/edit')->assertStatus(404);
+        $this->assertRefused($method, $uri, $data, 0, 404);
+    }
+
+    public function test_only_the_admin_opens_the_home_tag_in_the_tag_form(): void
+    {
+        $form = 'action="'.route('tags.update', 0).'"';
+
+        $this->get('tags/0/edit')->assertStatus(200)
+            ->assertSee($form, false)
+            ->assertSee('value="'.__('app.dashboard').'"', false);
+
+        $this->actAsUser($this->user->id);
+        $this->get('tags/0/edit')->assertStatus(403);
+
+        $this->actAsAdminRole();
+        $this->get('tags/0/edit')->assertStatus(200)->assertSee($form, false);
+    }
+
+    /**
+     * Titles for the home tag, with the one that is stored
+     */
+    public static function homeTitles(): array
+    {
+        return [
+            'a new title' => ['Start', 'Start'],
+            'the title of another tag' => ['Media', 'Media'],
+            'a title no address can be made from' => ['!!!', '!!!'],
+            'a zero' => ['0', '0'],
+            'the title the form shows' => ['Home dashboard', 'app.dashboard'],
+        ];
+    }
+
+    private function editHomeTag(string $title): void
+    {
+        $form = ['title' => $title, 'colour' => '#112233', 'icon' => 'icons/home.png', 'pinned' => '1'];
+        $other = ['url' => 'http://other.test', 'type' => '0', 'user_id' => '1', 'description' => '{"enabled":true}', 'order' => '7'];
+
+        $this->patch('tags/0', $form + $other)->assertRedirect(route('dash'))->assertSessionHasNoErrors();
+    }
+
+    /**
+     * The home tag has its new look, and the dashboard still finds the items
+     * under it in every mode, the ones added after the edit included.
+     */
+    private function assertHomeTagWorks(string $storedTitle, string $shownTitle): void
+    {
+        $home = $this->stored(0);
+        $this->assertSame(
+            [$storedTitle, '#112233', 'icons/home.png', 1, 1, 0, null, 0],
+            [$home->title, $home->colour, $home->icon, (int) $home->pinned, (int) $home->type, (int) $home->user_id, $home->description, (int) $home->order]
+        );
+        $this->assertSame(1, DB::table('items')->where('id', 0)->count());
+
+        $this->post('items', [
+            'title' => 'Added Later', 'url' => 'http://later.test', 'appid' => 'null', 'pinned' => 1, 'tags' => ['0'], 'role' => 'admin',
+        ])->assertRedirect(route('dash'));
+        $filed = $this->addRow(1, ['title' => 'Filed Later', 'role' => 'admin']);
+        $this->post('tag/add/0/'.$filed->id)->assertStatus(200)->assertSee('1');
+
+        foreach (['folders', 'tags', 'categories'] as $mode) {
+            Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
+            $page = $this->get('/')->assertStatus(200);
+            foreach (['On Home', 'Added Later', 'Filed Later'] as $title) {
+                $page->assertSee('data-name="'.$title.'"', false);
+            }
+            if ($mode === 'tags') {
+                $page->assertSee('data-tag="tag-0-dash">'.$shownTitle.'<', false)
+                    ->assertSee('class="item-container tag-0-dash" data-name="On Home"', false);
+            } else {
+                $page->assertSee('data-name="'.$shownTitle.'"', false);
+            }
+        }
+    }
+
+    #[DataProvider('homeTitles')]
+    public function test_the_dashboard_works_after_user_1_edits_the_home_tag(string $title, string $stored): void
+    {
+        $this->addTag('Media', ['user_id' => 1]);
+        $this->addItemForRole('On Home', 'admin');
+
+        $this->editHomeTag($title);
+
+        $this->assertHomeTagWorks($stored, $title);
+    }
+
+    public function test_the_dashboard_works_after_the_admin_role_edits_the_home_tag(): void
+    {
+        $this->addItemForRole('On Home', 'admin', 0, ['user_id' => 0]);
+        $this->actAsAdminRole();
+
+        $this->editHomeTag('Start');
+
+        // The rows this adds are those of user 1, who can have the role too
+        $this->actAsUser(1);
+        $this->assertHomeTagWorks('Start', 'Start');
+    }
+
+    public function test_a_title_that_is_a_list_is_refused(): void
+    {
+        $before = $this->stored(0);
+
+        $this->patch('tags/0', ['title' => ['Start'], 'pinned' => '1'])->assertSessionHasErrors('title');
+        $this->assertEquals($before, $this->stored(0));
+
+        $this->post('tags', ['title' => ['Start'], 'pinned' => '1'])->assertSessionHasErrors('title');
+        $this->assertSame(1, DB::table('items')->where('type', 1)->count());
+    }
+
+    public function test_the_home_tag_does_not_take_the_page_of_another_tag(): void
+    {
+        $tag = $this->addTag('Media', ['user_id' => 1]);
+        $this->addItemForRole('In Media', null, $tag->id);
+        $this->addItemForRole('On Home', null);
+
+        $this->editHomeTag('Media');
+        $this->get('tag/media')->assertStatus(200)
+            ->assertSee('data-name="In Media"', false)
+            ->assertDontSee('data-name="On Home"', false);
+
+        // With an address of its own it has a page as well
+        $this->editHomeTag('Start');
+        $this->get('tag/start')->assertStatus(200)->assertSee('data-name="On Home"', false);
+    }
+
+    public function test_the_dashboard_offers_only_the_admin_to_edit_the_home_tag(): void
+    {
+        DB::table('items')->where('id', 0)->update(['pinned' => 1]);
+        $tile = 'data-name="'.__('app.dashboard').'"';
+        $link = 'href="'.route('tags.edit', 0).'"';
+
+        $this->get('/')->assertSee($tile, false)->assertSee($link, false);
+
+        $this->actAsUser($this->user->id);
+        $this->get('/')->assertSee($tile, false)->assertDontSee($link, false);
+
+        $this->addItemForRole('On Home', 'admin', 0, ['user_id' => 0]);
+        $this->actAsAdminRole();
+        $this->get('/')->assertSee($tile, false)->assertSee($link, false);
     }
 
     #[DataProvider('pinning')]
@@ -298,7 +465,7 @@ class ItemAccessTest extends TestCase
      * The routes already refuse a visitor without the admin role, so this asks
      * the rule itself, which the pages every role sees go by.
      */
-    public function test_in_roles_mode_only_the_admin_role_changes_or_arranges_a_row(): void
+    public function test_in_roles_mode_only_the_admin_role_changes_or_deletes_a_row(): void
     {
         $this->actAsUser(1);
         $home = Item::find(0);
@@ -307,10 +474,10 @@ class ItemAccessTest extends TestCase
 
         foreach (['media' => false, 'media,admin' => true] as $roles => $admin) {
             request()->headers->set(self::ROLES_HEADER, $roles);
-            $this->assertSame($admin, $home->isArrangeable());
-            $this->assertFalse($home->isChangeable());
-            $this->assertSame($admin, $own->isArrangeable());
+            $this->assertSame($admin, $home->isChangeable());
+            $this->assertFalse($home->isDeletable());
             $this->assertSame($admin, $own->isChangeable());
+            $this->assertSame($admin, $own->isDeletable());
         }
     }
 
@@ -338,12 +505,6 @@ class ItemAccessTest extends TestCase
                 ? $response->assertSee(route('tags.restore', 0), false)
                 : $response->assertDontSee(route('tags.restore', 0), false);
         }
-    }
-
-    public function test_the_home_tag_has_no_edit_form(): void
-    {
-        $this->get('items/0/edit')->assertStatus(403);
-        $this->get('tags/0/edit')->assertStatus(403);
     }
 
     public function test_users_file_their_items_under_the_home_tag(): void
