@@ -55,6 +55,8 @@ There is also a multi-arch Docker which supports x86-64, armhf and arm64, instru
 ## Updating
 To update your instance, simply clone this repository or download the zip/tar file with the new version and copy it over the old installation.
 
+**If you use a reverse proxy:** Heimdall no longer trusts proxies on private addresses by default. If your proxy handles HTTPS and connects to Heimdall over plain HTTP, set `TRUSTED_PROXIES` when you update, otherwise the browser blocks Heimdall's styles, scripts and forms. See [Trusted proxies](#trusted-proxies). Your existing `.env` is not changed by an update.
+
 ## Quick launcher
 Press `Cmd+K` (`Ctrl+K` on Windows and Linux) on any page to open a quick launcher that finds any of your apps, pinned or not. Use the arrow keys and `Enter` to open one, or `Esc` to close it. Apps you open most recently are listed first (this history is kept in your browser, so it isn't shared between devices). If a default search provider is set for the homepage search, the launcher offers a web search for anything it can't find. On touch devices a search button in the bottom left corner opens it.
 
@@ -174,6 +176,45 @@ location / {
     proxy_pass http://heimdall;
 }
 ```
+
+### Trusted proxies
+A reverse proxy tells Heimdall the visitor's address and whether they use HTTPS in the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port` headers. Anyone can send these headers, so Heimdall only believes them from the addresses in `TRUSTED_PROXIES`. By default that is nobody.
+
+You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. You do not need it for HTTPS links if you open Heimdall directly, or if the proxy connects to Heimdall's own HTTPS port, but without it Heimdall takes the proxy's address for the visitor's.
+
+Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges. Container and host names do not work.
+
+- Proxy in a container on the same Docker network: the address of that container, or the range of the network. `docker network inspect <network>` shows both.
+- Proxy on another machine: the address of that machine.
+- Proxy on the same machine, without Docker: `127.0.0.1`
+
+An example for a proxy container in the same Docker network, with a fixed address so that it stays the same:
+
+```yaml
+services:
+  heimdall:
+    image: lscr.io/linuxserver/heimdall:latest
+    environment:
+      - TRUSTED_PROXIES=172.30.0.200
+    networks:
+      - proxy
+
+  swag:
+    image: lscr.io/linuxserver/swag:latest
+    networks:
+      proxy:
+        ipv4_address: 172.30.0.200
+
+networks:
+  proxy:
+    ipam:
+      config:
+        - subnet: 172.30.0.0/24
+```
+
+You can set it as an environment variable of the container, as above, or in `.env` (`/config/www/.env` in the docker image). If you cached the configuration with `php artisan config:cache`, a value in `.env` is not read until you run `php artisan config:clear`.
+
+`TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default, and `*` trusts everyone. With either, anyone who reaches Heimdall from those addresses without passing the proxy can choose the address and scheme Heimdall sees.
 
 ### Self-signed certificates and local CAs
 Per default Heimdall uses the standard certificate bundle file (`ca-certificates.crt`) to verify HTTPS sites and will ignore additional certificates placed in `/etc/ssl/certs`. If you wish to use enhanced apps with HTTPS sites that use a self-signed certificate or certs signed with your own local CA, you can override the default bundle:

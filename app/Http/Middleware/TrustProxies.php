@@ -8,13 +8,6 @@ use Illuminate\Http\Request;
 class TrustProxies extends Middleware
 {
     /**
-     * The default trusted proxies used when the TRUSTED_PROXIES env var is unset.
-     *
-     * @var array
-     */
-    protected $defaultProxies = ['192.168.0.0/16', '172.16.0.0/12', '10.0.0.0/8', '127.0.0.1'];
-
-    /**
      * The trusted proxies for this application.
      *
      * @var array<int, string>|string|null
@@ -36,24 +29,38 @@ class TrustProxies extends Middleware
      * Create a new middleware instance.
      *
      * The set of trusted proxies is read from the TRUSTED_PROXIES env var
-     * (comma-separated CIDRs/IPs). When unset it falls back to the historic
-     * default list. The special value "*" trusts all proxies.
+     * (comma-separated CIDRs/IPs). When it is unset or empty no proxy is
+     * trusted. The special value "*" trusts all proxies.
      *
      * @return void
      */
     public function __construct()
     {
-        $trustedProxies = env('TRUSTED_PROXIES');
+        $trustedProxies = trim((string) env('TRUSTED_PROXIES'));
 
-        if ($trustedProxies === null || trim((string) $trustedProxies) === '') {
-            $this->proxies = $this->defaultProxies;
-        } elseif (trim((string) $trustedProxies) === '*') {
+        if ($trustedProxies === '*') {
             $this->proxies = '*';
         } else {
             $this->proxies = array_values(array_filter(
-                array_map('trim', explode(',', (string) $trustedProxies)),
+                array_map('trim', explode(',', $trustedProxies)),
                 fn ($proxy) => $proxy !== ''
             ));
+        }
+    }
+
+    /**
+     * Sets the trusted proxies on the request.
+     *
+     * Without a list the framework falls back to trusting every proxy on
+     * hosting platforms, some of which it recognises by the Host header alone.
+     * That header is the client's to choose, so no list means no trust here.
+     *
+     * @return void
+     */
+    protected function setTrustedProxyIpAddresses(Request $request)
+    {
+        if (! empty($this->proxies())) {
+            parent::setTrustedProxyIpAddresses($request);
         }
     }
 }
