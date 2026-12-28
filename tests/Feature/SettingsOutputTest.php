@@ -6,12 +6,11 @@ use App\Item;
 use App\Providers\AppServiceProvider;
 use App\Search;
 use App\SearchInterface;
-use App\Setting;
-use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
 class SettingsOutputTestSearchApp implements SearchInterface
@@ -30,6 +29,7 @@ class SettingsOutputTestSearchApp implements SearchInterface
  */
 class SettingsOutputTest extends TestCase
 {
+    use InteractsWithSettings;
     use RefreshDatabase;
 
     private const TEXT = '"><b class=\'x\'>A & B</b>';
@@ -41,19 +41,6 @@ class SettingsOutputTest extends TestCase
         parent::setUp();
 
         $this->seed();
-    }
-
-    /**
-     * Store a value for the current user, whether or not it is one that could
-     * be saved now.
-     */
-    private function store(string $key, ?string $value): Setting
-    {
-        $setting = Setting::where('key', $key)->firstOrFail();
-        User::find(1)->settings()->detach($setting->id);
-        User::find(1)->settings()->attach($setting->id, ['uservalue' => $value]);
-
-        return $setting;
     }
 
     private function assertShownAsText(string $path, string $escaped = self::ESCAPED): void
@@ -183,7 +170,7 @@ class SettingsOutputTest extends TestCase
             'options.yes' => 'Yes & yes',
         ] + require lang_path('en/app.php')]]]);
         $this->store('homepage_search', '1');
-        $window = Setting::where('key', 'window_target')->firstOrFail();
+        $window = $this->setting('window_target');
 
         $this->get('/settings')->assertOk()
             ->assertSee('Same &amp; &quot;only&quot; tab', false)

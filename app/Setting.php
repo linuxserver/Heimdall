@@ -120,7 +120,11 @@ class Setting extends Model
                 }
                 break;
             case 'select':
-                $value = e($this->selectOptions()[(string) $this->value] ?? __('app.options.none'));
+                // Reading the search providers takes a while: only for a value
+                $label = in_array($this->value, [null, '', 'none'], true)
+                    ? null
+                    : ($this->selectOptions()[(string) $this->value] ?? null);
+                $value = e($label ?? __('app.options.none'));
                 break;
             default:
                 // SettingsSeeder writes these two, and they hold links

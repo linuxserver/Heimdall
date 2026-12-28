@@ -4,15 +4,16 @@ namespace Tests\Feature;
 
 use App\Item;
 use App\Setting;
-use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
 class SettingsUpdateTest extends TestCase
 {
+    use InteractsWithSettings;
     use RefreshDatabase;
 
     protected function setUp(): void
@@ -21,16 +22,6 @@ class SettingsUpdateTest extends TestCase
 
         $this->seed();
         Storage::fake('public');
-    }
-
-    private function setting(string $key): Setting
-    {
-        return Setting::where('key', $key)->firstOrFail();
-    }
-
-    private function savedValue(string $key): ?string
-    {
-        return User::find(1)->settings()->where('key', $key)->first()?->pivot->uservalue;
     }
 
     private function save(string $key, mixed $value)

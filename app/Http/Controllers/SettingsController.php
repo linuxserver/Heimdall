@@ -44,7 +44,6 @@ class SettingsController extends Controller
 
         return view('settings.edit')->with([
             'setting' => $setting,
-            'value' => $setting->value,
         ]);
     }
 
@@ -56,13 +55,14 @@ class SettingsController extends Controller
 
         try {
             if ($setting->type === 'image') {
-                $validatedData = $request->validate([
-                    'value' => 'image',
-                ]);
-
+                // PHP keeps no file when it is over upload_max_filesize
                 if (!$request->hasFile('value')) {
                     throw new \Exception('file_too_big');
                 }
+
+                $request->validate([
+                    'value' => 'image',
+                ]);
 
                 $image = $request->file('value');
                 $extension = $image->getClientOriginalExtension();
@@ -104,11 +104,7 @@ class SettingsController extends Controller
                     'success' => __('app.alert.success.setting_updated'),
                 ]);
         } catch (Exception $e) {
-            $error = $e->getMessage();
-            if ($e instanceof ValidationException) {
-                // PHP keeps no file when it is over upload_max_filesize
-                $error = $request->hasFile('value') ? 'file_not_image' : 'file_too_big';
-            }
+            $error = $e instanceof ValidationException ? 'file_not_image' : $e->getMessage();
 
             return redirect($route)
                 ->with([

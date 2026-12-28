@@ -70,10 +70,20 @@ class PublicFrontTest extends TestCase
         return $this->get($path)->assertOk()->assertSee('Jellyfin');
     }
 
-    private function assertHasAdminControls(TestResponse $response): void
+    /**
+     * The controls, and the unpinned item and tag wherever the page has them.
+     */
+    private function assertHasEverything(TestResponse $response, string $path, string $mode): void
     {
         foreach (['class="sidenav"', 'id="config-buttons"'] as $control) {
             $response->assertSee($control, false);
+        }
+        // Categories have no pin list on the dash
+        if ($path !== '/' || $mode !== 'categories') {
+            $response->assertSee('id="pinlist"', false)->assertSee('Router');
+        }
+        if ($path !== '/' && $mode === 'tags') {
+            $response->assertSee('data-tag="tag-workshop"', false);
         }
     }
 
@@ -117,16 +127,7 @@ class PublicFrontTest extends TestCase
     {
         $this->actingAs($this->user);
 
-        $response = $this->open($path, $mode);
-
-        $this->assertHasAdminControls($response);
-        // Categories have no pin list on the dash
-        if ($path !== '/' || $mode !== 'categories') {
-            $response->assertSee('id="pinlist"', false)->assertSee('Router');
-        }
-        if ($path !== '/' && $mode === 'tags') {
-            $response->assertSee('data-tag="tag-workshop"', false);
-        }
+        $this->assertHasEverything($this->open($path, $mode), $path, $mode);
     }
 
     #[DataProvider('pages')]
@@ -134,7 +135,7 @@ class PublicFrontTest extends TestCase
     {
         $this->user->forceFill(['password' => null])->save();
 
-        $this->assertHasAdminControls($this->open($path, $mode));
+        $this->assertHasEverything($this->open($path, $mode), $path, $mode);
     }
 
     #[DataProvider('pages')]
@@ -142,15 +143,7 @@ class PublicFrontTest extends TestCase
     {
         $this->withServerVariables(['REMOTE_USER' => $this->user->username]);
 
-        $response = $this->open($path, $mode);
-
-        $this->assertHasAdminControls($response);
-        if ($path !== '/' || $mode !== 'categories') {
-            $response->assertSee('id="pinlist"', false)->assertSee('Router');
-        }
-        if ($path !== '/' && $mode === 'tags') {
-            $response->assertSee('data-tag="tag-workshop"', false);
-        }
+        $this->assertHasEverything($this->open($path, $mode), $path, $mode);
     }
 
     public function test_an_empty_dash_only_offers_the_controls_to_the_user(): void

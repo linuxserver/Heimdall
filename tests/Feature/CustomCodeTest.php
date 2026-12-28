@@ -2,13 +2,13 @@
 
 namespace Tests\Feature;
 
-use App\Setting;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
+use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
 /**
@@ -18,6 +18,7 @@ use Tests\TestCase;
 class CustomCodeTest extends TestCase
 {
     use InteractsWithRoles;
+    use InteractsWithSettings;
     use RefreshDatabase;
 
     private const SAVED = [
@@ -32,23 +33,13 @@ class CustomCodeTest extends TestCase
         $this->seed();
     }
 
-    private function setting(string $key): Setting
-    {
-        return Setting::where('key', $key)->firstOrFail();
-    }
-
-    private function savedValue(User $user, string $key): ?string
-    {
-        return $user->settings()->where('key', $key)->first()?->pivot->uservalue;
-    }
-
     /**
      * Save custom code for $user, as it was before only the admin could.
      */
     private function saveCustomCode(User $user): void
     {
         foreach (self::SAVED as $key => $value) {
-            $user->settings()->attach($this->setting($key)->id, ['uservalue' => $value]);
+            $this->store($key, $value, $user);
         }
     }
 
@@ -87,14 +78,13 @@ class CustomCodeTest extends TestCase
     {
         $user = User::find(1);
         $user->forceFill(['password' => Hash::make('secret')])->save();
-        $image = $this->setting('background_image')->id;
-        $user->settings()->attach($image, ['uservalue' => 'backgrounds/mine.png']);
+        $this->store('background_image', 'backgrounds/mine.png');
 
         $this->get('/login')->assertOk()
             ->assertSee('style="background-image: url(storage/backgrounds/mine.png)"', false)
             ->assertSee('id="config-buttons"', false);
 
-        $user->settings()->attach($this->setting('trianglify')->id, ['uservalue' => '1']);
+        $this->store('trianglify', '1');
 
         $this->get('/login')->assertOk()
             ->assertSee('js/trianglify.js', false)
@@ -124,10 +114,10 @@ class CustomCodeTest extends TestCase
         $this->get($edit)->assertOk()->assertSee('<textarea name="value"', false);
 
         $this->patch($edit, ['value' => 'mine'])->assertRedirect(route('settings.index'));
-        $this->assertSame('mine', $this->savedValue($user, $key));
+        $this->assertSame('mine', $this->savedValue($key, $user));
 
         $this->post(route('settings.clear', $setting->id))->assertRedirect(route('settings.index'));
-        $this->assertSame('', $this->savedValue($user, $key));
+        $this->assertSame('', $this->savedValue($key, $user));
     }
 
     #[DataProvider('keys')]
@@ -148,7 +138,7 @@ class CustomCodeTest extends TestCase
         $this->patch($edit, ['value' => 'changed'])->assertForbidden();
         $this->post(route('settings.clear', $setting->id))->assertForbidden();
 
-        $this->assertSame(self::SAVED[$key], $this->savedValue($user, $key));
+        $this->assertSame(self::SAVED[$key], $this->savedValue($key, $user));
     }
 
     #[DataProvider('keys')]
@@ -162,10 +152,10 @@ class CustomCodeTest extends TestCase
             $this->visitAs($user);
 
             $this->patch($edit, ['value' => 'changed'], $this->rolesHeaders('media'))->assertForbidden();
-            $this->assertNull($this->savedValue($user, $key));
+            $this->assertNull($this->savedValue($key, $user));
 
             $this->patch($edit, ['value' => 'mine'], $this->rolesHeaders('admin'))->assertRedirect();
-            $this->assertSame('mine', $this->savedValue($user, $key));
+            $this->assertSame('mine', $this->savedValue($key, $user));
         }
     }
 }
