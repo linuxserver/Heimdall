@@ -2,6 +2,7 @@
 
 namespace App;
 
+use App\Helpers\AppSource;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
@@ -155,11 +156,7 @@ abstract class SupportedApps
      */
     public static function getList(): ResponseInterface
     {
-        // $list_url = 'https://apps.heimdall.site/list';
-        $list_url = config('app.appsource').'list.json';
-        $client = new Client(['http_errors' => false, 'verify' => false, 'timeout' => 15, 'connect_timeout' => 15]);
-
-        return $client->request('GET', $list_url);
+        return app(AppSource::class)->get('list.json');
     }
 
     public static function configValue($item = null, $key = null)
@@ -180,10 +177,7 @@ abstract class SupportedApps
     {
         Log::debug("Download triggered for ".print_r($app, true));
 
-        $zipurl = config('app.appsource').'files/'.$app->sha.'.zip';
-
-        $client = new Client(['http_errors' => false, 'timeout' => 60, 'connect_timeout' => 15, 'verify' => false]);
-        $res = $client->request('GET', $zipurl);
+        $res = app(AppSource::class)->get('files/'.$app->sha.'.zip', 60);
 
         // Something went wrong?
         if ($res->getStatusCode() !== 200) {
