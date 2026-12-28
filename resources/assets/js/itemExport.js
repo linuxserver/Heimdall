@@ -22,23 +22,34 @@ function triggerFileDownload(fileName, data) {
 }
 
 /**
- * Data only: the item list as JSON, built in the browser from api/item.
+ * Data only: the item list as JSON, built in the browser from api/item. Any
+ * other answer than that list shows one of the messages instead.
+ *
+ * @param {{error: string, errorSession: string}} messages
  */
-const exportData = () =>
-  fetch(EXPORT_API_URL)
+const exportData = (messages) => {
+  let message = messages.error;
+
+  // Asking for JSON gets a 401 when a login is needed, not the login page
+  return fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } })
     .then((response) => {
-      if (response.status !== 200) {
-        // eslint-disable-next-line no-alert
-        window.alert("An error occurred while exporting...");
-      }
+      if (response.status === 401) message = messages.errorSession;
+      if (!response.ok) throw new Error(`Export failed: ${response.status}`);
 
       return response.json();
     })
     .then((data) => {
-      const exportedJson = JSON.stringify(data, null, 2);
+      if (!Array.isArray(data)) throw new Error("Not a list of items");
 
-      triggerFileDownload(EXPORT_FILE_NAME, exportedJson);
+      triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
+    })
+    .catch((error) => {
+      // eslint-disable-next-line no-console
+      console.error(error);
+      // eslint-disable-next-line no-alert
+      window.alert(message);
     });
+};
 
 const exportButton = document.querySelector("#item-export");
 const exportModalElement = document.querySelector("#export-modal");
@@ -60,7 +71,7 @@ if (exportButton && exportModalElement) {
       // Data and icons: the server builds the zip and sends it as a download
       window.location.href = exportModalElement.dataset.backupUrl;
     } else {
-      exportData();
+      exportData(exportModalElement.dataset);
     }
   });
 }

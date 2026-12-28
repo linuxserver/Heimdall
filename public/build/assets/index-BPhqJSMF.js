@@ -5054,14 +5054,25 @@ function triggerFileDownload(fileName, data) {
 	a.click();
 }
 /**
-* Data only: the item list as JSON, built in the browser from api/item.
+* Data only: the item list as JSON, built in the browser from api/item. Any
+* other answer than that list shows one of the messages instead.
+*
+* @param {{error: string, errorSession: string}} messages
 */
-var exportData = () => fetch(EXPORT_API_URL).then((response) => {
-	if (response.status !== 200) window.alert("An error occurred while exporting...");
-	return response.json();
-}).then((data) => {
-	triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
-});
+var exportData = (messages) => {
+	let message = messages.error;
+	return fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } }).then((response) => {
+		if (response.status === 401) message = messages.errorSession;
+		if (!response.ok) throw new Error(`Export failed: ${response.status}`);
+		return response.json();
+	}).then((data) => {
+		if (!Array.isArray(data)) throw new Error("Not a list of items");
+		triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
+	}).catch((error) => {
+		console.error(error);
+		window.alert(message);
+	});
+};
 var exportButton = document.querySelector("#item-export");
 var exportModalElement = document.querySelector("#export-modal");
 if (exportButton && exportModalElement) {
@@ -5075,7 +5086,7 @@ if (exportButton && exportModalElement) {
 		if (!choice) return;
 		modal.close();
 		if (choice.dataset.export === "zip") window.location.href = exportModalElement.dataset.backupUrl;
-		else exportData();
+		else exportData(exportModalElement.dataset);
 	});
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutPropertiesLoose.js
