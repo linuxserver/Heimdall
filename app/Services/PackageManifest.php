@@ -15,7 +15,9 @@ use Illuminate\Support\Arr;
  *
  * Left out when the list is read rather than with "dont-discover" in
  * composer.json: that is only looked at when the list is written, and an
- * install that is updated in place keeps the one it has.
+ * install that is updated in place keeps the one it has. For the same reason
+ * this has to stay when the package is removed from vendor/: such a list still
+ * names its service provider, and a missing one stops every request.
  */
 class PackageManifest extends BasePackageManifest
 {
