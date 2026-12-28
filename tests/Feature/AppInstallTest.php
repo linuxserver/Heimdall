@@ -240,6 +240,19 @@ class AppInstallTest extends TestCase
         $this->assertRefused(str_replace(pack('V', 5000), pack('V', 50), $archive));
     }
 
+    public static function sameNames(): array
+    {
+        return ['the same' => ['a.txt'], 'in another case' => ['A.txt']];
+    }
+
+    #[DataProvider('sameNames')]
+    public function test_an_archive_with_two_files_of_one_name_is_refused(string $name): void
+    {
+        $archive = $this->archive($this->appFiles([self::APP.'/a.txt' => '1', self::APP.'/b.txt' => '2']));
+
+        $this->assertRefused(str_replace(self::APP.'/b.txt', self::APP.'/'.$name, $archive));
+    }
+
     public function test_an_archive_without_the_apps_class_is_refused(): void
     {
         $this->assertRefused($this->archive([self::APP.'/app.json' => '{}']));

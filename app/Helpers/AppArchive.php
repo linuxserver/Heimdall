@@ -83,6 +83,7 @@ class AppArchive
         }
 
         $entries = [];
+        $names = [];
         $total = 0;
         for ($index = 0; $index < $zip->numFiles; $index++) {
             $entry = $zip->statIndex($index);
@@ -97,6 +98,13 @@ class AppArchive
             if ($entry['size'] < 0 || $total > self::MAX_BYTES) {
                 throw new RuntimeException('it is too large');
             }
+
+            // On some disks "a" and "A" are the same file.
+            $lowercase = mb_strtolower($entry['name']);
+            if (isset($names[$lowercase])) {
+                throw new RuntimeException('it holds two files with the same name');
+            }
+            $names[$lowercase] = true;
 
             if (! str_ends_with($entry['name'], '/')) {
                 $entries[$index] = $entry;
