@@ -8,7 +8,6 @@ use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use App\Jobs\ProcessApps;
 use App\User;
-use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -444,8 +443,6 @@ class ItemController extends Controller
 
     /**
      * Return details for supported apps
-     *
-     * @throws GuzzleException
      */
     public function appload(Request $request): \Illuminate\Http\JsonResponse|string|null
     {
