@@ -94,6 +94,11 @@ class LiveStatsHtmlTest extends TestCase
                 "<img src=\"\n    data:image/png;base64,AAAA\n    BBBB\n\">",
                 '<img src="data:image/png;base64,AAAABBBB" />',
             ],
+            'a drawing as an image' => ['<img src="data:image/svg+xml;base64,AAAA">', '<img />'],
+            'an icon file as an image' => [
+                '<img src="data:image/vnd.microsoft.icon;base64,AAAA">',
+                '<img src="data:image/vnd.microsoft.icon;base64,AAAA" />',
+            ],
             'other elements of an icon' => [
                 '<svg><use href="#a"></use><style>a</style><path d="M0 0" fill="url(#a)"></path></svg>',
                 '<svg><path d="M0 0"></path></svg>',

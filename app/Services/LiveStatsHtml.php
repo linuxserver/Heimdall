@@ -58,7 +58,8 @@ class LiveStatsHtml implements AttributeSanitizerInterface
     private const STYLE_VALUE = '/^([a-z0-9#%.,+\s-]|\b(rgb|hsl)a?\([a-z0-9%.,\/\s-]*\))+(!\s*important)?$/iD';
 
     private const ATTRIBUTE_VALUES = [
-        'src' => '~^data:image/(png|gif|jpe?g|webp|avif|svg\+xml|x-icon);base64,[a-z0-9+/=]+$~iD',
+        // Images made of pixels only, so no SVG
+        'src' => '~^data:image/(png|gif|jpe?g|webp|avif|bmp|x-icon|vnd\.microsoft\.icon);base64,[a-z0-9+/=]+$~iD',
         'fill' => '/^(#[0-9a-f]+|[a-z]+)$/iD',
     ];
 
