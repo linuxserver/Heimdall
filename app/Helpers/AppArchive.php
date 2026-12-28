@@ -1,0 +1,161 @@
+<?php
+
+namespace App\Helpers;
+
+use Illuminate\Support\Facades\File;
+use RuntimeException;
+use Throwable;
+use ZipArchive;
+
+/**
+ * Installs an app from the zip the app source has for it.
+ *
+ * The zip may only hold the app's own folder, app/SupportedApps/<name>. All of
+ * it is checked and read before the first file is written, so a zip that is
+ * refused changes nothing.
+ */
+class AppArchive
+{
+    // The largest app has 6 entries and unpacks to 20 KB.
+    private const MAX_ENTRIES = 200;
+
+    private const MAX_BYTES = 10 * 1024 * 1024;
+
+    /**
+     * @param string $contents the zip itself
+     * @param string $name the app's class name, which is also its folder
+     * @throws RuntimeException when the zip is refused or cannot be written
+     */
+    public static function install(string $contents, string $name): void
+    {
+        $path = tempnam(sys_get_temp_dir(), 'heimdall-app');
+        try {
+            File::put($path, $contents);
+            $files = self::read($path, $name);
+        } finally {
+            File::delete($path);
+        }
+
+        self::write($files, $name);
+    }
+
+    /**
+     * @return array<string, string> path below app/SupportedApps => contents
+     */
+    private static function read(string $path, string $name): array
+    {
+        $zip = new ZipArchive;
+        if ($zip->open($path, ZipArchive::RDONLY) !== true) {
+            throw new RuntimeException('it is not a zip');
+        }
+
+        try {
+            $files = [];
+            foreach (self::checkedEntries($zip, $name) as $index => $entry) {
+                // Never reads past the size that was checked. A zip that
+                // understates it has a checksum for more than was read.
+                $contents = $entry['size'] > 0 ? $zip->getFromIndex($index) : '';
+                if ($contents === false || crc32($contents) !== $entry['crc']) {
+                    throw new RuntimeException('it is damaged');
+                }
+                $files[$entry['name']] = $contents;
+            }
+        } finally {
+            $zip->close();
+        }
+
+        if (! isset($files["$name/$name.php"])) {
+            throw new RuntimeException('it does not hold the class of the app');
+        }
+
+        return $files;
+    }
+
+    /**
+     * The files in the zip by their index, once every entry has been checked.
+     *
+     * @return array<int, array> as given by ZipArchive::statIndex()
+     */
+    private static function checkedEntries(ZipArchive $zip, string $name): array
+    {
+        if ($zip->numFiles > self::MAX_ENTRIES) {
+            throw new RuntimeException('it has too many entries');
+        }
+
+        $entries = [];
+        $total = 0;
+        for ($index = 0; $index < $zip->numFiles; $index++) {
+            $entry = $zip->statIndex($index);
+            if ($entry === false) {
+                throw new RuntimeException('it is damaged');
+            }
+            if (! self::isInFolder($entry['name'], $name) || ! self::isFileOrFolder($zip, $index)) {
+                throw new RuntimeException('it holds something other than the files of the app');
+            }
+
+            $total += $entry['size'];
+            if ($entry['size'] < 0 || $total > self::MAX_BYTES) {
+                throw new RuntimeException('it is too large');
+            }
+
+            if (! str_ends_with($entry['name'], '/')) {
+                $entries[$index] = $entry;
+            }
+        }
+
+        return $entries;
+    }
+
+    /**
+     * Whether an entry is $folder itself or a plain path below it.
+     */
+    private static function isInFolder(string $entry, string $folder): bool
+    {
+        if (! str_starts_with($entry, $folder.'/') || preg_match('/[\\\\\x00-\x1f]/', $entry)) {
+            return false;
+        }
+
+        $segments = explode('/', str_ends_with($entry, '/') ? substr($entry, 0, -1) : $entry);
+
+        return array_intersect($segments, ['', '.', '..']) === [];
+    }
+
+    /**
+     * Whether an entry is not a link or a device. The type is in the Unix mode,
+     * which is zero in a zip made without one, as the app source's are.
+     */
+    private static function isFileOrFolder(ZipArchive $zip, int $index): bool
+    {
+        $zip->getExternalAttributesIndex($index, $system, $attributes);
+
+        return in_array(($attributes >> 16) & 0170000, [0, 0040000, 0100000], true);
+    }
+
+    /**
+     * Files the zip does not have, such as the icon of an app that was added by
+     * hand, stay in place. When writing fails part way, a new app's folder is
+     * removed again: one that exists counts as installed. An update is tried
+     * again the next time, as the app keeps its old sha until then.
+     *
+     * @param array<string, string> $files
+     */
+    private static function write(array $files, string $name): void
+    {
+        $folder = app_path('SupportedApps/'.$name);
+        $isNew = ! is_dir($folder);
+
+        try {
+            foreach ($files as $file => $contents) {
+                $path = app_path('SupportedApps/'.$file);
+                File::ensureDirectoryExists(dirname($path));
+                File::replace($path, $contents, 0666 & ~umask());
+            }
+        } catch (Throwable $e) {
+            if ($isNew) {
+                File::deleteDirectory($folder);
+            }
+
+            throw new RuntimeException('it could not be written: '.$e->getMessage(), 0, $e);
+        }
+    }
+}

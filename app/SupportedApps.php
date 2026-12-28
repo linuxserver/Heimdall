@@ -2,6 +2,7 @@
 
 namespace App;
 
+use App\Helpers\AppArchive;
 use App\Helpers\AppSource;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -9,6 +10,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\ServerException;
 use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface;
+use Throwable;
 
 abstract class SupportedApps
 {
@@ -168,37 +170,38 @@ abstract class SupportedApps
     }
 
     /**
+     * Download an app and install it, over an earlier version if there is one.
+     *
      * @param $app
-     * @return bool|false
+     * @return bool false when nothing was installed; an earlier version stays
      */
     public static function getFiles($app): bool
     {
         Log::debug("Download triggered for ".print_r($app, true));
 
-        $res = app(AppSource::class)->get('files/'.$app->sha.'.zip', 60);
+        $name = (string) className($app->name);
+        $sha = (string) ($app->sha ?? '');
+
+        // A private app has no sha, and nothing to download.
+        if ($name === '' || ! preg_match('/\A[0-9a-f]{40}\z/i', $sha)) {
+            return false;
+        }
+
+        $res = app(AppSource::class)->get('files/'.$sha.'.zip', 60);
 
         // Something went wrong?
         if ($res?->getStatusCode() !== 200) {
             return false;
         }
 
-        if (! file_exists(app_path('SupportedApps'))) {
-            mkdir(app_path('SupportedApps'), 0777, true);
-        }
+        try {
+            AppArchive::install((string) $res->getBody(), $name);
+        } catch (Throwable $e) {
+            Log::error('The archive of '.$app->name.' was not installed: '.$e->getMessage());
 
-        $src = app_path('SupportedApps/'.className($app->name).'.zip');
-        file_put_contents($src, $res->getBody());
-
-        $zip = new \ZipArchive();
-        $x = $zip->open($src);  // open the zip file to extract
-        if ($x === true) {
-            $zip->extractTo(app_path('SupportedApps')); // place in the directory with same name
-            $zip->close();
-            unlink($src); //Deleting the Zipped file
-        } else {
-            var_dump($x);
             return false;
         }
+
         return true;
     }
 

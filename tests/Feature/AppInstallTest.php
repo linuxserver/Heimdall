@@ -1,0 +1,410 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Application;
+use App\Helpers\AppSource;
+use App\SupportedApps;
+use Composer\Autoload\ClassLoader;
+use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\File;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+use ZipArchive;
+
+/**
+ * An app's archive only fills the app's own folder. One that holds anything
+ * else is refused as a whole and leaves an installed version as it was.
+ */
+class AppInstallTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const APP = 'InstallTestApp';
+
+    private const SHA = '0371d3bff0265d5a33bbcb8d6b06869420acc184';
+
+    private const NEXT_SHA = '117c99331aaf637b8fd2274814bdc3c166419edf';
+
+    private const APP_CLASS = '<?php namespace App\SupportedApps\InstallTestApp; class InstallTestApp extends \App\SupportedApps {}';
+
+    private string $folder;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        // Apps are installed in a folder of the test's own, and loaded from it.
+        $this->folder = sys_get_temp_dir().'/heimdall-apps-'.getmypid();
+        File::deleteDirectory($this->folder);
+        File::ensureDirectoryExists($this->folder);
+        $this->app->useAppPath($this->folder);
+        $this->loadAppsFrom([$this->folder.'/SupportedApps']);
+    }
+
+    protected function tearDown(): void
+    {
+        $this->loadAppsFrom([]);
+        File::deleteDirectory($this->folder);
+
+        parent::tearDown();
+    }
+
+    private function loadAppsFrom(array $folders): void
+    {
+        foreach (ClassLoader::getRegisteredLoaders() as $loader) {
+            $loader->setPsr4('App\\SupportedApps\\', $folders);
+        }
+    }
+
+    /**
+     * @param array<string, string> $files name => contents; a name that ends
+     *     in a slash is a folder
+     */
+    private function archive(array $files, ?callable $change = null): string
+    {
+        $path = tempnam(sys_get_temp_dir(), 'heimdall-test');
+        $zip = new ZipArchive;
+        $zip->open($path, ZipArchive::OVERWRITE);
+        foreach ($files as $name => $contents) {
+            str_ends_with($name, '/') ? $zip->addEmptyDir($name) : $zip->addFromString($name, $contents);
+        }
+        if ($change !== null) {
+            $change($zip);
+        }
+        $zip->close();
+
+        try {
+            return file_get_contents($path);
+        } finally {
+            unlink($path);
+        }
+    }
+
+    private function appFiles(array $extra = []): array
+    {
+        return [
+            self::APP.'/' => '',
+            self::APP.'/'.self::APP.'.php' => self::APP_CLASS,
+            self::APP.'/app.json' => '{}',
+        ] + $extra;
+    }
+
+    private function answerWith(Response|ConnectException ...$answers): MockHandler
+    {
+        $mock = new MockHandler($answers);
+        $this->app->instance(AppSource::class, new AppSource(HandlerStack::create($mock)));
+
+        return $mock;
+    }
+
+    private function install(string $archive, string $name = self::APP): bool
+    {
+        $this->answerWith(new Response(200, [], $archive));
+
+        return SupportedApps::getFiles((object) ['name' => $name, 'sha' => self::SHA]);
+    }
+
+    private function installOldVersion(): void
+    {
+        $this->putInFolder(self::APP.'.php', self::APP_CLASS);
+        $this->putInFolder('livestats.blade.php', 'old');
+    }
+
+    private function putInFolder(string $file, string $contents): void
+    {
+        $path = app_path('SupportedApps/'.self::APP.'/'.$file);
+        File::ensureDirectoryExists(dirname($path));
+        File::put($path, $contents);
+    }
+
+    /**
+     * @return array<string, string> every file below the app folder => contents
+     */
+    private function installed(): array
+    {
+        $files = [];
+        foreach (File::allFiles($this->folder, true) as $file) {
+            $files[str_replace($this->folder.'/', '', $file->getPathname())] = $file->getContents();
+        }
+        ksort($files);
+
+        return $files;
+    }
+
+    /**
+     * Allowed
+     */
+
+    public function test_an_app_is_installed_in_its_own_folder(): void
+    {
+        $this->assertTrue($this->install($this->archive($this->appFiles([
+            self::APP.'/views/part.blade.php' => 'part',
+            self::APP.'/empty.txt' => '',
+        ]))));
+
+        $this->assertSame([
+            'SupportedApps/'.self::APP.'/'.self::APP.'.php' => self::APP_CLASS,
+            'SupportedApps/'.self::APP.'/app.json' => '{}',
+            'SupportedApps/'.self::APP.'/empty.txt' => '',
+            'SupportedApps/'.self::APP.'/views/part.blade.php' => 'part',
+        ], $this->installed());
+
+        foreach (['SupportedApps', 'SupportedApps/'.self::APP, 'SupportedApps/'.self::APP.'/views'] as $folder) {
+            $this->assertSame(0, fileperms(app_path($folder)) & 0022, $folder.' is only writable by its owner');
+        }
+    }
+
+    public function test_an_update_replaces_the_archives_files_and_keeps_the_others(): void
+    {
+        $this->installOldVersion();
+        $this->putInFolder('icon.png', 'icon');
+
+        $this->assertTrue($this->install($this->archive($this->appFiles([self::APP.'/livestats.blade.php' => 'new']))));
+
+        $files = $this->installed();
+        $this->assertSame('new', $files['SupportedApps/'.self::APP.'/livestats.blade.php']);
+        $this->assertSame('icon', $files['SupportedApps/'.self::APP.'/icon.png']);
+    }
+
+    public function test_an_app_name_may_have_spaces_and_letters_outside_ascii(): void
+    {
+        $this->assertTrue($this->install($this->archive(['RompЯ/RompЯ.php' => '<?php']), 'Romp Я'));
+
+        $this->assertSame(['SupportedApps/RompЯ/RompЯ.php' => '<?php'], $this->installed());
+    }
+
+    /**
+     * Refused
+     */
+
+    public static function otherEntries(): array
+    {
+        return [
+            'another app' => ['Emby/Emby.php'],
+            'beside the app folders' => ['notes.txt'],
+            'a folder that starts the same' => [self::APP.'2/file.php'],
+            'the folder in another case' => [strtolower(self::APP).'/file.php'],
+            'a file in place of the folder' => [self::APP],
+            'an empty folder of another app' => ['Emby/'],
+            'a parent folder' => ['../file.php'],
+            'a parent folder further on' => [self::APP.'/../Emby/Emby.php'],
+            'a parent folder at the end' => [self::APP.'/..'],
+            'an absolute path' => ['/'.self::APP.'/file.php'],
+            'the same folder' => ['./'.self::APP.'/file.php'],
+            'the same folder further on' => [self::APP.'/./file.php'],
+            'a folder without a name' => [self::APP.'//file.php'],
+            'a backslash' => [self::APP.'/..\\file.php'],
+            'a line break' => [self::APP."/file\n.php"],
+        ];
+    }
+
+    #[DataProvider('otherEntries')]
+    public function test_an_archive_with_an_entry_elsewhere_is_refused(string $name): void
+    {
+        $this->assertRefused($this->archive($this->appFiles([$name => ''])));
+    }
+
+    public function test_an_archive_with_a_link_is_refused(): void
+    {
+        $this->assertRefused($this->archive(
+            $this->appFiles([self::APP.'/link' => '/etc']),
+            fn (ZipArchive $zip) => $zip->setExternalAttributesName(
+                self::APP.'/link',
+                ZipArchive::OPSYS_UNIX,
+                0120777 << 16
+            )
+        ));
+    }
+
+    public function test_an_archive_with_too_many_entries_is_refused(): void
+    {
+        $files = [];
+        for ($i = 0; $i < 200; $i++) {
+            $files[self::APP.'/'.$i.'.txt'] = '';
+        }
+
+        $this->assertRefused($this->archive($this->appFiles($files)));
+    }
+
+    public function test_an_archive_that_unpacks_to_too_much_is_refused(): void
+    {
+        $half = str_repeat('0', 5 * 1024 * 1024);
+
+        $this->assertRefused($this->archive($this->appFiles([self::APP.'/a' => $half, self::APP.'/b' => $half])));
+    }
+
+    public function test_an_archive_that_understates_a_size_is_refused(): void
+    {
+        $archive = $this->archive(
+            $this->appFiles([self::APP.'/large.txt' => str_repeat('0', 5000)]),
+        );
+        $this->assertSame(2, substr_count($archive, pack('V', 5000)));
+
+        $this->assertRefused(str_replace(pack('V', 5000), pack('V', 50), $archive));
+    }
+
+    public function test_an_archive_without_the_apps_class_is_refused(): void
+    {
+        $this->assertRefused($this->archive([self::APP.'/app.json' => '{}']));
+    }
+
+    public function test_an_answer_that_is_not_an_archive_is_refused(): void
+    {
+        $this->expectOutputString('');
+
+        $this->assertRefused('<html>Log in to the network</html>');
+    }
+
+    /**
+     * Refused both as a first install and as an update, with nothing written.
+     */
+    private function assertRefused(string $archive): void
+    {
+        $this->assertFalse($this->install($archive));
+        $this->assertSame([], $this->installed());
+        $this->assertDirectoryDoesNotExist(app_path('SupportedApps/'.self::APP));
+
+        $this->installOldVersion();
+        $before = $this->installed();
+        $this->assertFalse($this->install($archive));
+        $this->assertSame($before, $this->installed());
+    }
+
+    public function test_an_install_that_cannot_be_written_is_not_left_half_done(): void
+    {
+        // "views" cannot be both a file and a folder.
+        $archive = $this->archive($this->appFiles([
+            self::APP.'/views' => 'file',
+            self::APP.'/views/part.blade.php' => 'part',
+        ]));
+
+        $this->assertFalse($this->install($archive));
+
+        $this->assertDirectoryDoesNotExist(app_path('SupportedApps/'.self::APP));
+    }
+
+    public static function appsWithoutADownload(): array
+    {
+        return [
+            'no sha' => [self::APP, null],
+            'empty sha' => [self::APP, ''],
+            'short sha' => [self::APP, substr(self::SHA, 1)],
+            'long sha' => [self::APP, self::SHA.'0'],
+            'sha with a line break' => [self::APP, self::SHA."\n"],
+            'sha that is a path' => [self::APP, '../icons/'.self::SHA],
+            'name without letters' => ['!?', self::SHA],
+        ];
+    }
+
+    #[DataProvider('appsWithoutADownload')]
+    public function test_nothing_is_requested_without_a_valid_sha_and_name(string $name, ?string $sha): void
+    {
+        $mock = $this->answerWith(new Response(200, [], $this->archive($this->appFiles())));
+
+        $this->assertFalse(SupportedApps::getFiles((object) ['name' => $name, 'sha' => $sha]));
+
+        $this->assertSame(1, $mock->count());
+        $this->assertSame([], $this->installed());
+    }
+
+    /**
+     * Installing and updating by app id
+     */
+
+    private function listApp(array $details): void
+    {
+        $storage = $this->folder.'/storage';
+        File::ensureDirectoryExists($storage.'/app');
+        $this->app->useStoragePath($storage);
+        File::put($storage.'/app/supportedapps.json', json_encode(['apps' => [$details + $this->details()]]));
+    }
+
+    private function details(): array
+    {
+        return [
+            'appid' => 'install-test',
+            'name' => self::APP,
+            'icon' => 'icon.png',
+            'website' => 'https://example.com',
+            'license' => 'MIT',
+            'tile_background' => 'dark',
+        ];
+    }
+
+    private function registerLocally(): void
+    {
+        $this->putInFolder(self::APP.'.php', self::APP_CLASS);
+        SupportedApps::saveApp((object) $this->details(), new Application);
+    }
+
+    public static function failedUpdates(): array
+    {
+        return [
+            'not found' => [new Response(404)],
+            'refused' => [new Response(200, [], 'not an archive')],
+            'unreachable' => [new ConnectException('Unreachable', new Request('GET', 'files'))],
+        ];
+    }
+
+    #[DataProvider('failedUpdates')]
+    public function test_a_failed_update_keeps_the_installed_version_and_is_tried_again(
+        Response|ConnectException $failure
+    ): void {
+        $this->listApp(['sha' => self::SHA]);
+        $this->answerWith(
+            new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '1']))),
+            $failure,
+            new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2'])))
+        );
+        $version = app_path('SupportedApps/'.self::APP.'/version');
+        $sha = fn () => Application::find('install-test')->sha;
+
+        Application::getApp('install-test');
+        $this->assertSame(['1', self::SHA], [File::get($version), $sha()]);
+
+        $this->listApp(['sha' => self::NEXT_SHA]);
+        Application::getApp('install-test');
+        $this->assertSame(['1', self::SHA], [File::get($version), $sha()]);
+
+        Application::getApp('install-test');
+        $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
+    }
+
+    public function test_a_private_app_works_without_the_app_source(): void
+    {
+        $this->registerLocally();
+        $mock = $this->answerWith(new Response(404));
+
+        $this->assertSame(self::APP, Application::getApp('install-test')->name);
+
+        $this->assertSame(1, $mock->count());
+    }
+
+    public function test_a_listed_app_without_a_sha_uses_the_local_folder(): void
+    {
+        $this->registerLocally();
+        $this->listApp([]);
+        $mock = $this->answerWith(new Response(404));
+
+        $this->assertSame(self::APP, Application::getApp('install-test')->name);
+
+        $this->assertSame(1, $mock->count());
+    }
+
+    public function test_a_private_app_whose_folder_is_gone_does_not_fail(): void
+    {
+        $this->registerLocally();
+        File::deleteDirectory(app_path('SupportedApps/'.self::APP));
+        $mock = $this->answerWith(new Response(404));
+
+        $this->assertSame(self::APP, Application::getApp('install-test')->name);
+
+        $this->assertSame(1, $mock->count());
+    }
+}

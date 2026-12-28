@@ -140,7 +140,7 @@ class Application extends Model
         // Files missing? || app not in db || old sha version
         if (! file_exists(app_path('SupportedApps/'.className($app->name))) ||
             ! $localapp ||
-            $localapp->sha !== $app->sha
+            $localapp->sha !== ($app->sha ?? null)
         ) {
             $gotFiles = SupportedApps::getFiles($app);
             if ($gotFiles) {
