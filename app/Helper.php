@@ -102,6 +102,8 @@ function title_color($hex): string
 }
 
 /**
+ * The "Link opens in" setting as the target attribute of a link or form
+ *
  * @return string
  */
 function getLinkTargetAttribute(): string
@@ -111,7 +113,7 @@ function getLinkTargetAttribute(): string
     if ($target === 'current') {
         return '';
     } else {
-        return ' target="' . $target . '"';
+        return ' target="' . e($target) . '"';
     }
 }
 

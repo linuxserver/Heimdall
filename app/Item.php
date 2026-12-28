@@ -60,6 +60,7 @@ use Symfony\Component\HttpFoundation\Response;
  * @method static Builder|Item openTo(\Illuminate\Http\Request $request)
  * @method static Builder|Item tagPage(string $slug, \Illuminate\Http\Request $request)
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
+ * @method static Builder|Item shownToVisitor()
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
  * @method static Builder|Item whereRole($value)
@@ -133,6 +134,33 @@ class Item extends Model
     public function scopePinned(Builder $query): Builder
     {
         return $query->where('pinned', 1);
+    }
+
+    /**
+     * Scope a query to the items the visitor may know of. That is every item,
+     * unless the user has a password and the visitor has not logged in: then
+     * it is the pinned ones of a public dashboard (public_front), and none of
+     * a private one.
+     */
+    public function scopeShownToVisitor(Builder $query): Builder
+    {
+        $user = User::currentUser();
+        if ($user?->isOpenToVisitor()) {
+            return $query;
+        }
+
+        return $user?->public_front ? $query->pinned() : $query->whereIn('id', []);
+    }
+
+    /**
+     * Whether the visitor may know of this item or tag, as in
+     * scopeShownToVisitor(), for the pages a visitor can open. The home tag is
+     * the dashboard itself. The web server's login is only taken on when a
+     * page is output, so views ask this instead of the controller.
+     */
+    public function isShownToVisitor(): bool
+    {
+        return $this->id === 0 || $this->pinned || User::currentUser()?->isOpenToVisitor();
     }
 
     /**
@@ -316,12 +344,19 @@ class Item extends Model
         );
     }
 
+    /**
+     * The CSS classes the taglist filters tiles by, one for each tag the
+     * visitor is shown.
+     */
     public function getTagClass(): string
     {
         $tags = $this->tags();
         $slugs = [];
 
         foreach ($tags as $tag) {
+            if (! $tag->isShownToVisitor()) {
+                continue;
+            }
             if ($tag->id === 0) {
                 $tag->url = '0-dash';
             }
@@ -392,13 +427,7 @@ class Item extends Model
 
     public function getLinkTargetAttribute(): string
     {
-        $target = Setting::fetch('window_target');
-
-        if ((int) $this->type === 1 || $target === 'current') {
-            return '';
-        } else {
-            return ' target="'.$target.'"';
-        }
+        return (int) $this->type === 1 ? '' : \getLinkTargetAttribute();
     }
 
     public function getLinkIconAttribute(): string

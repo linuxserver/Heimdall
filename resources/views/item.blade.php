@@ -21,7 +21,7 @@
                             @endif
                             */ ?>
                         </div>
-                        @if($app->isChangeable())
+                        @if($enable_auth_admin_controls && $app->isChangeable())
                         <a class="item-edit" href="{{ route($app->link_type.'.edit', [ $app->id ]) }}"><i class="fas fa-pencil"></i></a>
                         @endif
                         @if((string)$app->appdescription !== '')<div class="tooltip">{{ $app->appdescription }}</div>@endif

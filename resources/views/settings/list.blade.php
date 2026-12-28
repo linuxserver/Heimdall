@@ -32,14 +32,14 @@
                                 <td>{{ __($setting->label) }}</td>
                                 <td>
                                     @if($setting->type === "textarea")
-                                    <pre>{{ $setting->list_value }}</pre>
+                                    <pre>{!! $setting->list_value !!}</pre>
                                     @else
                                     {!! $setting->list_value !!}
                                     @endif
                                 </td>
                                 <td class="text-center">
-                                    @if((bool)$setting->system !== true)
-                                    <a href="{!! route('settings.edit', ['id' => $setting->id]) !!}" title="{{ __('app.settings.edit') }} {!! $setting->label !!}" class="secondary"><i class="fa fa-pencil"></i></a>
+                                    @if($setting->isChangeable())
+                                    <a href="{!! route('settings.edit', ['id' => $setting->id]) !!}" title="{{ __('app.settings.edit') }} {{ __($setting->label) }}" class="secondary"><i class="fa fa-pencil"></i></a>
                                     @endif
                                 </td>
                             </tr>

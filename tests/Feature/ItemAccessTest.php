@@ -999,4 +999,32 @@ class ItemAccessTest extends TestCase
             ->assertSee(route('items.edit', $own->id), false)
             ->assertSee(route('items.pintoggle', $own->id), false);
     }
+
+    /**
+     * A public dashboard shows its pinned items to everyone. Its controls are
+     * for the logged in user, and only on the rows that user may change.
+     */
+    public function test_a_public_dashboard_offers_its_user_only_the_rows_they_may_change(): void
+    {
+        $shared = $this->addItemForRole('Shared Item', null, 0, ['user_id' => 0]);
+        $own = $this->addItemForRole('Own Item', null, 0, ['user_id' => $this->user->id]);
+        $this->user->forceFill(['password' => 'secret', 'public_front' => 1])->save();
+        $this->actAsUser($this->user->id);
+
+        $changes = fn (Item $item) => [route('items.edit', $item->id), route('items.pintoggle', $item->id)];
+        $offers = function (array $offered, array $notOffered) {
+            $response = $this->get('/')->assertStatus(200)->assertSee('Shared Item')->assertSee('Own Item');
+            foreach ($offered as $link) {
+                $response->assertSee($link, false);
+            }
+            foreach ($notOffered as $link) {
+                $response->assertDontSee($link, false);
+            }
+        };
+
+        $offers([], [...$changes($shared), ...$changes($own)]);
+
+        $this->actingAs($this->user);
+        $offers($changes($own), $changes($shared));
+    }
 }

@@ -98,7 +98,8 @@ class TagController extends Controller
         $data['apps'] = $item->children()->forRoles($request)->openTo($request)
             ->pinned()->orderBy('order', 'asc')->get();
         $data['tag'] = $item->id;
-        $data['all_apps'] = $item->children;
+        // Only read when the pin list is output, which visitors do not get
+        $data['all_apps'] = $item->children()->cursor();
 
         $data['taglist'] = Item::ofType('tag')->where('id', '>', 0)->withTilesFor($request)
             ->orderBy('title', 'asc')->get();
