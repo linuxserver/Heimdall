@@ -4760,7 +4760,7 @@ var openFirstNonHiddenItem = (event) => {
 	const item = document.querySelector("#sortable section.item-container:not([style=\"display: none;\"]) a");
 	if ("href" in item) {
 		event.preventDefault();
-		window.open(item.href);
+		window.open(item.href, "_blank", "noopener,noreferrer");
 	}
 };
 var KEY_BINDINGS = {
