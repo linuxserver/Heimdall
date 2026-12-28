@@ -235,7 +235,7 @@ class ItemController extends Controller
      *
      * @throws ValidationException
      */
-    public static function validateItem(Request $request): void
+    private static function validateItem(Request $request): void
     {
         $request->validate([
             'title' => 'required|max:255',

@@ -41,20 +41,20 @@ class ItemRestController extends Controller
             ]);
         }
 
-        // Before the tags, so that an item that is refused leaves none behind
-        ItemController::validateItem($request);
-
         // Imports pass tags as an array of tag titles so they can round-trip
-        // across instances. Resolve those titles into local tag ids (creating
-        // any that don't yet exist) before handing off to the shared store
-        // logic. When no tags are supplied we keep the previous behaviour.
-        if ($request->has('tags')) {
-            $request->merge([
-                'tags' => $this->resolveTags($request->input('tags')),
-            ]);
-        }
+        // across instances. They are resolved into local tag ids (creating any
+        // that don't yet exist) only once the item is saved, so that an item
+        // that is refused leaves no tags behind.
+        // When no tags are supplied the item gets none.
+        $hasTags = $request->has('tags');
+        $tags = $request->input('tags');
+        $request->merge(['tags' => []]);
 
         $item = ItemController::storelogic($request);
+
+        if ($hasTags) {
+            $item->parents()->sync($this->resolveTags($tags));
+        }
 
         if ($item) {
             return (object) ['status' => 'OK'];

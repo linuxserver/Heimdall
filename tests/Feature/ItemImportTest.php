@@ -94,6 +94,16 @@ class ItemImportTest extends TestCase
         $this->assertSame(0, Item::where('type', 1)->where('id', '>', 0)->count());
     }
 
+    public function test_an_item_refused_over_its_icon_creates_no_tags(): void
+    {
+        $this->seed();
+
+        $this->postJson('api/item', $this->importPayload(['icon' => 'http://127.0.0.1/a.png', 'tags' => ['Media']]))
+            ->assertJsonValidationErrors('file');
+
+        $this->assertSame(0, Item::where('type', 1)->where('id', '>', 0)->count());
+    }
+
     public function test_import_with_root_tag_only_creates_no_tags(): void
     {
         $this->seed();
@@ -115,6 +125,16 @@ class ItemImportTest extends TestCase
         $this->assertTrue(
             ItemTag::where('item_id', $item->id)->where('tag_id', 0)->exists()
         );
+    }
+
+    public function test_import_with_blank_tags_goes_to_the_home_dashboard(): void
+    {
+        $this->seed();
+
+        $this->postJson('api/item', $this->importPayload(['tags' => null]))->assertStatus(200);
+
+        $item = Item::where('type', 0)->where('title', 'Item A')->firstOrFail();
+        $this->assertSame([0], ItemTag::where('item_id', $item->id)->pluck('tag_id')->map(intval(...))->all());
     }
 
     public function test_import_saves_unpinned_item(): void
