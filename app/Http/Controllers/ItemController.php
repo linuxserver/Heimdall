@@ -5,21 +5,27 @@ namespace App\Http\Controllers;
 use App\Application;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
+use App\Http\Middleware\SecurityHeaders;
 use App\Item;
 use App\Jobs\ProcessApps;
+use App\Services\LiveStatsHtml;
 use App\User;
 use GuzzleHttp\TransferStats;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Redirector;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
+use Symfony\Component\ErrorHandler\Error\FatalError;
 
 class ItemController extends Controller
 {
@@ -683,40 +689,182 @@ class ItemController extends Controller
      * degrade gracefully to an inactive, empty tile instead of a 500. In roles
      * mode an item outside the visitor's roles is treated as missing.
      *
+     * Only a status and cleaned HTML are passed on, whatever the app answers.
+     *
      * @param  int|string  $id
-     * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
      */
-    public function getStats(Request $request, $id)
+    public function getStats(Request $request, $id): JsonResponse
     {
-        $graceful = response()->json(['status' => 'inactive', 'html' => '']);
-
         $item = Item::forRoles($request)->find($id);
         if ($item === null) {
-            return $graceful;
-        }
-
-        // Non-enhanced items (or stale records) have no live-stats class.
-        if (empty($item->class)) {
-            return $graceful;
+            return $this->statsResponse(null);
         }
 
         try {
-            $config = $item->getconfig();
+            return $this->statsResponse($this->liveStats($item), $item);
+        } catch (\Throwable $e) {
+            $this->logStats('error', 'getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
-            // Guard against a stale/renamed class string from the remote apps repo.
-            if (! class_exists($item->class)) {
-                return $graceful;
+            return $this->statsResponse(null);
+        }
+    }
+
+    /**
+     * The response for a tile. Without HTML in the app's answer, that is an
+     * inactive, empty tile.
+     *
+     * @param mixed $answer Usually the JSON of getLiveStats(), but an app may
+     *     build its own, or answer with something else
+     * @param Item|null $item To log why its app's answer is of no use
+     */
+    private function statsResponse(mixed $answer, ?Item $item = null): JsonResponse
+    {
+        $json = is_string($answer) ? $answer : json_encode($answer);
+        $stats = json_decode($json, true);
+        $html = $stats['html'] ?? null;
+        $status = $stats['status'] ?? null;
+        $data = ['status' => 'inactive', 'html' => ''];
+        if (is_string($html) || is_numeric($html)) {
+            $data = ['status' => is_string($status) ? $status : 'inactive', 'html' => LiveStatsHtml::clean((string) $html)];
+        } elseif ($item !== null) {
+            $this->logLeftOut($item, match (true) {
+                // False is what json_encode() makes of invalid text
+                $answer === false, is_string($json) && trim($json) === '' => 'the app gave no answer',
+                ! json_validate($json) => 'the answer is not JSON',
+                default => 'the answer has no html',
+            });
+        }
+
+        return new class($data) extends JsonResponse {
+            /** An app that calls flush() has sent them, and a second time is an error */
+            public function sendHeaders(?int $statusCode = null): static
+            {
+                return headers_sent() ? $this : parent::sendHeaders($statusCode);
+            }
+        };
+    }
+
+    /**
+     * Log why something an app gave is not shown, without its content, which
+     * can hold anything. Tiles ask every few seconds, so each reason is logged
+     * once an hour for an item.
+     */
+    private function logLeftOut(Item $item, string $reason): void
+    {
+        $line = 'getStats for item '.$item->id.' ('.$item->class.'): '.$reason;
+        try {
+            // Hashed, as some stores do not take a long key or one with spaces
+            $isNew = Cache::add('live-stats-left-out.'.sha1($line), true, now()->addHour());
+        } catch (\Throwable) {
+            // Without a cache it would be logged every few seconds
+            return;
+        }
+
+        if ($isNew) {
+            $this->logStats('warning', $line);
+        }
+    }
+
+    /**
+     * Log a line about a tile. The tile is still shown when that fails, for
+     * example because the log cannot be written.
+     */
+    private function logStats(string $level, string $line): void
+    {
+        try {
+            Log::log($level, $line);
+        } catch (\Throwable) {
+            // There is nowhere left to report it
+        }
+    }
+
+    /**
+     * What an item's app answers for its tile, or else prints. An empty tile if
+     * it has no live stats.
+     */
+    private function liveStats(Item $item): mixed
+    {
+        // Printed text must not end up in front of the response, and an app's
+        // file and constructor can print as well. Text the app flushes counts
+        // as printed, text it clears does not.
+        $printed = '';
+        $level = ob_get_level();
+        if (! headers_sent()) {
+            // An app that calls flush() sends the headers there are by then
+            header('Content-Type: application/json');
+        }
+        ob_start(function (string $text, int $phase) use (&$printed): string {
+            if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
+                $printed .= $text;
+            }
+
+            return '';
+        });
+
+        // Tdarr, for one, ends the script when it cannot connect. Nothing below
+        // runs after that, "finally" included.
+        $running = true;
+        register_shutdown_function(function () use (&$running, &$printed, $level, $item) {
+            // One that closed every buffer has sent what it printed already
+            if ($running && (ob_get_level() > $level || ! headers_sent())) {
+                $this->closeBuffers($level);
+                $isJson = json_validate($printed);
+                if (! $isJson) {
+                    $this->logLeftOut($item, 'the app ended the script');
+                }
+                SecurityHeaders::addTo($this->statsResponse($printed, $isJson ? $item : null))->send();
+            }
+        });
+
+        // A fatal error ends it as well. Laravel logs it, and then sends what
+        // this returns before it gets to the function above.
+        app(ExceptionHandler::class)->renderable(function (FatalError $e) use (&$running, $level) {
+            if (! $running) {
+                return null;
+            }
+            $running = false;
+            $this->closeBuffers($level);
+
+            return $this->statsResponse(null);
+        });
+
+        try {
+            // No class, or a stale/renamed one from the remote apps repo.
+            if (! Item::hasLiveStats($item->class)) {
+                return ['html' => ''];
             }
 
             $application = new $item->class;
-            $application->config = $config;
+            $application->config = $item->getconfig();
+            $answer = $application->livestats();
+        } finally {
+            $running = false;
+            $this->closeBuffers($level);
+        }
 
-            // livestats() returns a JSON string; return it verbatim (no re-encoding).
-            return response($application->livestats());
-        } catch (\Throwable $e) {
-            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
+        if ($answer === null) {
+            return $printed;
+        }
+        if (trim($printed) !== '') {
+            $this->logLeftOut($item, 'the app printed text besides its answer');
+        }
 
-            return $graceful;
+        return $answer;
+    }
+
+    /**
+     * Close the output buffers opened since there were $level of them, also
+     * those an app left open. Each passes its text on to the one around it.
+     */
+    private function closeBuffers(int $level): void
+    {
+        while (ob_get_level() > $level) {
+            ob_end_flush();
+        }
+
+        // An app that closed the first of them printed to the one around it.
+        if (ob_get_length() > 0) {
+            ob_clean();
         }
     }
 

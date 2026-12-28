@@ -1,8 +1,10 @@
 <?php
 
+use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Symfony\Component\HttpFoundation\Response;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withProviders([
@@ -17,6 +19,9 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         $middleware->redirectGuestsTo(fn () => route('login'));
+
+        // First, so that it also sees what the others answer with.
+        $middleware->prepend(SecurityHeaders::class);
 
         $middleware->append(\Illuminate\Foundation\Http\Middleware\CheckForMaintenanceMode::class);
 
@@ -57,4 +62,8 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         // Not kept in the session to fill in the item form after a failed save
         $exceptions->dontFlash('config.password');
+
+        // Middleware does not run when starting up fails, as it does without a
+        // usable database, so the error page gets its headers here.
+        $exceptions->respond(fn (Response $response) => SecurityHeaders::addTo($response));
     })->create();

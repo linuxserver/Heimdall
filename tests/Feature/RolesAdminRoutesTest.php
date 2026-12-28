@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Application;
+use App\EnhancedApps;
 use App\Item;
 use App\ItemTag;
 use App\Jobs\ProcessApps;
@@ -15,17 +16,28 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
- * Live stats fixture that records whether it was asked for stats.
+ * Live stats fixture that records whether it was asked for stats. As a private
+ * app may, it implements EnhancedApps without extending SupportedApps.
  */
-class RolesAdminRoutesStatApp
+class RolesAdminRoutesStatApp implements EnhancedApps
 {
     public static int $calls = 0;
 
     public $config;
+
+    public function test()
+    {
+    }
+
+    public function url($endpoint)
+    {
+        return $endpoint;
+    }
 
     public function livestats()
     {
@@ -45,6 +57,7 @@ class RolesAdminRoutesStatApp
  */
 class RolesAdminRoutesTest extends TestCase
 {
+    use InstallsAppClasses;
     use InteractsWithRoles;
     use RefreshDatabase;
 
@@ -55,6 +68,8 @@ class RolesAdminRoutesTest extends TestCase
     private const ENHANCED_APP_NAME = 'RolesAdminRoutesTestApp';
 
     private ?string $roles = null;
+
+    private string $statClass;
 
     private Item $item;
 
@@ -68,6 +83,7 @@ class RolesAdminRoutesTest extends TestCase
 
         $this->seed();
         RolesAdminRoutesStatApp::$calls = 0;
+        $this->statClass = $this->installAppClass(RolesAdminRoutesStatApp::class, 'RolesAdminRoutesStatApp');
 
         // Nothing here should reach the network or the apps list job.
         Bus::fake();
@@ -80,7 +96,7 @@ class RolesAdminRoutesTest extends TestCase
         // User 1 cannot be deleted, so users destroy targets this one.
         $this->otherUser = User::factory()->create();
 
-        // A config view for the view/{name_view} route to render.
+        // A config view for the view/{app}.config route to render.
         File::ensureDirectoryExists(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
         File::put(app_path('SupportedApps/'.self::ENHANCED_APP_NAME.'/config.blade.php'), '<div>config</div>');
     }
@@ -588,7 +604,7 @@ class RolesAdminRoutesTest extends TestCase
 
     public function test_get_stats_serves_an_item_of_the_visitors_role(): void
     {
-        $plex = $this->addItemForRole('Plex', 'media', attributes: ['class' => RolesAdminRoutesStatApp::class]);
+        $plex = $this->addItemForRole('Plex', 'media', attributes: ['class' => $this->statClass]);
         $this->actingWithRoles('media');
 
         $response = $this->send('GET', 'get_stats/'.$plex->id);
@@ -600,7 +616,7 @@ class RolesAdminRoutesTest extends TestCase
 
     public function test_get_stats_treats_another_roles_item_as_missing(): void
     {
-        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+        $this->item->update(['class' => $this->statClass]);
         $this->actingWithRoles('media');
 
         $response = $this->send('GET', 'get_stats/{item}');
@@ -612,7 +628,7 @@ class RolesAdminRoutesTest extends TestCase
 
     public function test_get_stats_without_the_roles_header_serves_nothing(): void
     {
-        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+        $this->item->update(['class' => $this->statClass]);
         $this->actingWithRoles(null);
 
         $response = $this->send('GET', 'get_stats/{item}');
@@ -624,7 +640,7 @@ class RolesAdminRoutesTest extends TestCase
     public function test_get_stats_treats_an_item_without_a_role_as_missing(): void
     {
         // Roles mode leaves such an item off every dashboard, the admin's too.
-        $this->item->update(['class' => RolesAdminRoutesStatApp::class, 'role' => null]);
+        $this->item->update(['class' => $this->statClass, 'role' => null]);
         $this->actingWithRoles('admin,media');
 
         $response = $this->send('GET', 'get_stats/{item}');
@@ -635,7 +651,7 @@ class RolesAdminRoutesTest extends TestCase
 
     public function test_get_stats_with_roles_mode_off_serves_any_item(): void
     {
-        $this->item->update(['class' => RolesAdminRoutesStatApp::class]);
+        $this->item->update(['class' => $this->statClass]);
 
         $this->send('GET', 'get_stats/{item}')->assertJson(['status' => 'active']);
         $this->assertSame(1, RolesAdminRoutesStatApp::$calls);

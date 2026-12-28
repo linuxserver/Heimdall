@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
@@ -33,6 +34,7 @@ class PublicFrontTestSearchApp implements SearchInterface
  */
 class PublicFrontTest extends TestCase
 {
+    use InstallsAppClasses;
     use InteractsWithRoles;
     use InteractsWithSettings;
     use RefreshDatabase;
@@ -246,7 +248,7 @@ class PublicFrontTest extends TestCase
     {
         Setting::where('key', 'homepage_search')->update(['value' => '1']);
         Setting::where('key', 'search_provider')->update(['value' => 'google']);
-        $this->unpinned->update(['class' => PublicFrontTestSearchApp::class]);
+        $this->unpinned->update(['class' => $this->installAppClass(PublicFrontTestSearchApp::class, 'PublicFrontTestSearchApp')]);
         $search = route('search', ['provider' => $this->unpinned->id, 'q' => 'q']);
 
         $this->get('/')->assertOk()->assertSee('Google')->assertDontSee('Router');
@@ -265,7 +267,7 @@ class PublicFrontTest extends TestCase
     public function test_a_visitor_searches_a_pinned_app_only_when_its_address_can_be_linked(): void
     {
         Setting::where('key', 'homepage_search')->update(['value' => '1']);
-        $class = ['class' => PublicFrontTestSearchApp::class];
+        $class = ['class' => $this->installAppClass(PublicFrontTestSearchApp::class, 'PublicFrontTestSearchApp')];
         $offered = $this->add('Offered', $class + ['pinned' => 1]);
         $unpinned = $this->add('Unpinned', $class + ['pinned' => 0]);
         $unlinked = $this->add('Unlinked', $class + ['pinned' => 1, 'url' => 'javascript:void(0)']);
@@ -283,7 +285,7 @@ class PublicFrontTest extends TestCase
     public function test_the_search_apps_of_a_private_dashboard_are_for_its_user_only(): void
     {
         $this->user->forceFill(['public_front' => 0])->save();
-        $this->unpinned->update(['pinned' => 1, 'class' => PublicFrontTestSearchApp::class]);
+        $this->unpinned->update(['pinned' => 1, 'class' => $this->installAppClass(PublicFrontTestSearchApp::class, 'PublicFrontTestSearchApp')]);
         $search = route('search', ['provider' => $this->unpinned->id, 'q' => 'q']);
 
         $this->get($search)->assertNotFound();
@@ -304,7 +306,7 @@ class PublicFrontTest extends TestCase
     public function test_a_login_made_by_the_web_server_counts_when_a_search_is_the_first_request(array $server): void
     {
         $this->assertSame('admin', $this->user->username);
-        $this->unpinned->update(['class' => PublicFrontTestSearchApp::class]);
+        $this->unpinned->update(['class' => $this->installAppClass(PublicFrontTestSearchApp::class, 'PublicFrontTestSearchApp')]);
 
         $this->withServerVariables($server)
             ->get(route('search', ['provider' => $this->unpinned->id, 'q' => 'q']))

@@ -12,6 +12,7 @@ use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
@@ -27,6 +28,7 @@ class SettingsUpdateTestSearchApp implements SearchInterface
 
 class SettingsUpdateTest extends TestCase
 {
+    use InstallsAppClasses;
     use InteractsWithSettings;
     use RefreshDatabase;
 
@@ -110,8 +112,8 @@ class SettingsUpdateTest extends TestCase
 
     public function test_an_app_is_a_search_provider_only_when_its_address_can_be_linked(): void
     {
-        $app = Item::factory()->create(['class' => SettingsUpdateTestSearchApp::class, 'url' => 'https://app.example']);
-        $unlinked = Item::factory()->create(['class' => SettingsUpdateTestSearchApp::class, 'url' => 'javascript:void(0)']);
+        $app = Item::factory()->create(['class' => $this->installAppClass(SettingsUpdateTestSearchApp::class, 'SettingsUpdateTestSearchApp'), 'url' => 'https://app.example']);
+        $unlinked = Item::factory()->create(['class' => $this->installAppClass(SettingsUpdateTestSearchApp::class, 'SettingsUpdateTestSearchApp'), 'url' => 'javascript:void(0)']);
 
         $this->save('search_provider', (string) $app->id)->assertSee(__('app.alert.success.setting_updated'));
         $this->save('search_provider', (string) $unlinked->id)
