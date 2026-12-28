@@ -442,12 +442,23 @@ class Item extends Model
             return true;
         }
 
-        $password = json_decode((string) $this->description)->password ?? null;
+        $stored = json_decode((string) $this->description);
+        $password = $stored->password ?? null;
         if ($password === null) {
             return true;
         }
 
         if (! $this->isForApp($app)) {
+            return false;
+        }
+
+        // Some apps build their address from the user name as well, so a new
+        // one must not hold a character that separates the parts of an address.
+        $username = $config['username'] ?? null;
+        if (is_string($username) &&
+            $username !== ($stored->username ?? null) &&
+            strpbrk($username, '/?#') !== false
+        ) {
             return false;
         }
 

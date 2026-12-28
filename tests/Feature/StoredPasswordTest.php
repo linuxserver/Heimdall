@@ -111,13 +111,14 @@ class StoredPasswordTest extends TestCase
         string $url,
         ?string $override = null,
         string $password = '',
-        string $app = self::APP
+        string $app = self::APP,
+        string $username = 'me'
     ): TestResponse {
         return $this->post('/test_config', ['data' => [
             'type' => $this->appId($app),
             'id' => $item->id,
             'url' => $override ?: $url,
-            'username' => 'me',
+            'username' => $username,
             'password' => $password,
         ]]);
     }
@@ -128,9 +129,10 @@ class StoredPasswordTest extends TestCase
         string $url,
         ?string $override = null,
         ?string $password = '',
-        string $app = self::APP
+        string $app = self::APP,
+        string $username = 'me'
     ): TestResponse {
-        $config = ['enabled' => '1', 'override_url' => (string) $override, 'username' => 'me'];
+        $config = ['enabled' => '1', 'override_url' => (string) $override, 'username' => $username];
         if ($password !== null) {
             $config['password'] = $password;
         }
@@ -166,12 +168,12 @@ class StoredPasswordTest extends TestCase
         $this->assertSame($password, $item->getconfig()->password);
     }
 
-    private function assertDropsPassword(Item $item, TestResponse $response): void
+    private function assertDropsPassword(Item $item, TestResponse $response, string $username = 'me'): void
     {
         $this->assertNull($item->refresh()->getconfig()->password);
         // Everything else is saved
         $this->assertSame('Saved', $item->title);
-        $this->assertSame('me', $item->getconfig()->username);
+        $this->assertSame($username, $item->getconfig()->username);
         $response->assertRedirect(route('items.edit', $item->id));
         $response->assertSessionHas('success', __('app.alert.success.item_updated'));
         $response->assertSessionHasErrors(['password' => __('app.alert.error.password_again')]);
@@ -289,6 +291,41 @@ class StoredPasswordTest extends TestCase
         $this->assertAsksForPassword($this->pressTest($item, $newUrl, $newOverride));
 
         $this->assertDropsPassword($item, $this->save($item, $newUrl, $newOverride));
+    }
+
+    /** Stored user name, then the one in the form */
+    public static function userNamesInAnAddress(): array
+    {
+        return [
+            'another name' => ['me', 'you', true],
+            'an email address' => ['me', 'you@example.com', true],
+            'a Windows domain' => ['me', 'HOME\\me', true],
+            'a slash, unchanged' => ['home/me', 'home/me', true],
+            'a slash' => ['me', 'other/', false],
+            'a slash after a port' => ['me', 'other:80/', false],
+            'a question mark' => ['me', 'other?', false],
+            'a hash' => ['me', 'other#', false],
+        ];
+    }
+
+    /** Some apps build their address from the user name as well */
+    #[DataProvider('userNamesInAnAddress')]
+    public function test_a_user_name_that_would_change_the_server_needs_the_password(
+        string $stored,
+        string $new,
+        bool $keeps
+    ): void {
+        $item = $this->addItem('http://nas');
+        $item->update(['description' => json_encode(['username' => $stored, 'password' => self::PASSWORD])]);
+
+        $tested = $this->pressTest($item, 'http://nas', username: $new);
+        if ($keeps) {
+            $this->assertTestedWith(self::PASSWORD);
+            $this->assertKeeps(self::PASSWORD, $item, $this->save($item, 'http://nas', username: $new));
+        } else {
+            $this->assertAsksForPassword($tested);
+            $this->assertDropsPassword($item, $this->save($item, 'http://nas', username: $new), $new);
+        }
     }
 
     public function test_the_connection_test_checks_an_override_sent_next_to_the_address(): void
