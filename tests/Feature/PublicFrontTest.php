@@ -1,0 +1,186 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Item;
+use App\ItemTag;
+use App\SearchInterface;
+use App\Setting;
+use App\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+class PublicFrontTestSearchApp implements SearchInterface
+{
+    public string $type = 'external';
+
+    public function getResults($query, $providerdetails)
+    {
+        return 'results';
+    }
+}
+
+/**
+ * The dashboard and tag pages of a user with a password who opened them to
+ * everyone (public_front). Without logging in they show the pinned items only,
+ * and nothing to arrange them with.
+ */
+class PublicFrontTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const ADMIN_CONTROLS = ['id="pinlist"', 'id="config-buttons"', 'class="sidenav"', 'id="add-item"'];
+
+    private User $user;
+
+    private Item $unpinned;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+
+        $this->user = User::find(1);
+        $this->user->forceFill(['password' => Hash::make('secret'), 'public_front' => 1])->save();
+
+        $tag = $this->add('Media', ['type' => 1, 'url' => 'media', 'pinned' => 1]);
+        $hidden = $this->add('Workshop', ['type' => 1, 'url' => 'workshop', 'pinned' => 0]);
+        $this->add('Jellyfin', ['pinned' => 1], [0, $tag->id, $hidden->id]);
+        $this->unpinned = $this->add('Router', ['pinned' => 0], [0, $tag->id, $hidden->id]);
+    }
+
+    private function add(string $title, array $attributes, array $tags = []): Item
+    {
+        $item = Item::factory()->create($attributes + ['title' => $title, 'user_id' => 1]);
+        foreach ($tags as $tag) {
+            ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => $tag]);
+        }
+
+        return $item;
+    }
+
+    private function open(string $path, string $mode): TestResponse
+    {
+        Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
+
+        return $this->get($path)->assertOk()->assertSee('Jellyfin');
+    }
+
+    private function assertHasAdminControls(TestResponse $response): void
+    {
+        foreach (['class="sidenav"', 'id="config-buttons"'] as $control) {
+            $response->assertSee($control, false);
+        }
+    }
+
+    public static function pages(): array
+    {
+        $pages = [];
+        foreach (['folders', 'tags', 'categories'] as $mode) {
+            $pages["dash, $mode"] = ['/', $mode];
+            $pages["tag page, $mode"] = ['/tag/media', $mode];
+        }
+
+        return $pages;
+    }
+
+    #[DataProvider('pages')]
+    public function test_a_visitor_only_gets_the_pinned_items(string $path, string $mode): void
+    {
+        $read = [];
+        Item::retrieved(function (Item $item) use (&$read) {
+            $read[] = $item->title;
+        });
+
+        $response = $this->open($path, $mode);
+
+        $this->assertNotContains('Router', $read);
+        foreach (self::ADMIN_CONTROLS as $control) {
+            $response->assertDontSee($control, false);
+        }
+        foreach (['Router', 'Workshop', 'workshop'] as $unpinned) {
+            $response->assertDontSee($unpinned);
+        }
+        // The home tag is not pinned either, but it is the dashboard itself
+        if ($path === '/' && $mode === 'tags') {
+            $response->assertSee('data-tag="tag-0-dash"', false)
+                ->assertSee('class="item-container tag-0-dash tag-media"', false);
+        }
+    }
+
+    #[DataProvider('pages')]
+    public function test_the_logged_in_user_keeps_the_controls(string $path, string $mode): void
+    {
+        $this->actingAs($this->user);
+
+        $response = $this->open($path, $mode);
+
+        $this->assertHasAdminControls($response);
+        // Categories have no pin list on the dash
+        if ($path !== '/' || $mode !== 'categories') {
+            $response->assertSee('id="pinlist"', false)->assertSee('Router');
+        }
+        if ($path !== '/' && $mode === 'tags') {
+            $response->assertSee('data-tag="tag-workshop"', false);
+        }
+    }
+
+    #[DataProvider('pages')]
+    public function test_a_user_without_a_password_keeps_the_controls(string $path, string $mode): void
+    {
+        $this->user->forceFill(['password' => null])->save();
+
+        $this->assertHasAdminControls($this->open($path, $mode));
+    }
+
+    #[DataProvider('pages')]
+    public function test_a_login_made_by_the_web_server_counts_from_the_first_page(string $path, string $mode): void
+    {
+        $this->withServerVariables(['REMOTE_USER' => $this->user->username]);
+
+        $response = $this->open($path, $mode);
+
+        $this->assertHasAdminControls($response);
+        if ($path !== '/' || $mode !== 'categories') {
+            $response->assertSee('id="pinlist"', false)->assertSee('Router');
+        }
+        if ($path !== '/' && $mode === 'tags') {
+            $response->assertSee('data-tag="tag-workshop"', false);
+        }
+    }
+
+    public function test_an_empty_dash_only_offers_the_controls_to_the_user(): void
+    {
+        Item::where('id', '>', 0)->update(['pinned' => 0]);
+
+        $this->get('/')->assertOk()
+            ->assertSee(__('app.dash.no_apps_visitor'))
+            ->assertDontSee('id="pin-item"', false);
+
+        $this->actingAs($this->user)->get('/')->assertOk()->assertSee('id="pin-item"', false);
+    }
+
+    public function test_the_search_form_only_offers_a_visitor_the_pinned_apps(): void
+    {
+        Setting::where('key', 'homepage_search')->update(['value' => '1']);
+        Setting::where('key', 'search_provider')->update(['value' => 'google']);
+        $this->unpinned->update(['class' => PublicFrontTestSearchApp::class]);
+        $search = route('search', ['provider' => $this->unpinned->id, 'q' => 'q']);
+
+        $this->get('/')->assertOk()->assertSee('Google')->assertDontSee('Router');
+        $this->get($search)->assertNotFound();
+
+        $this->unpinned->update(['pinned' => 1]);
+        $this->get('/')->assertOk()->assertSee('>Router</option>', false);
+        $this->get($search)->assertOk()->assertSee('results');
+
+        $this->unpinned->update(['pinned' => 0]);
+        $this->actingAs($this->user);
+        $this->get('/')->assertOk()->assertSee('>Router</option>', false);
+        $this->get($search)->assertOk()->assertSee('results');
+    }
+}

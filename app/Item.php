@@ -54,6 +54,7 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
+ * @method static Builder|Item shownToVisitor()
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
  * @method static Builder|Item whereRole($value)
@@ -124,6 +125,27 @@ class Item extends Model
     public function scopePinned(Builder $query): Builder
     {
         return $query->where('pinned', 1);
+    }
+
+    /**
+     * Scope a query to the items the visitor may know of: every item, or only
+     * the pinned ones as long as the user has a password and the visitor has
+     * not logged in, as on a public dashboard (public_front).
+     */
+    public function scopeShownToVisitor(Builder $query): Builder
+    {
+        return User::currentUser()?->isOpenToVisitor() ? $query : $query->pinned();
+    }
+
+    /**
+     * Whether the visitor may know of this item or tag, as in
+     * scopeShownToVisitor(). The home tag is the dashboard itself. The web
+     * server's login is only taken on when a page is output, so views ask this
+     * instead of the controller.
+     */
+    public function isShownToVisitor(): bool
+    {
+        return $this->id === 0 || $this->pinned || User::currentUser()?->isOpenToVisitor();
     }
 
     /**
@@ -200,12 +222,19 @@ class Item extends Model
         );
     }
 
+    /**
+     * The CSS classes the taglist filters tiles by, one for each tag the
+     * visitor is shown.
+     */
     public function getTagClass(): string
     {
         $tags = $this->tags();
         $slugs = [];
 
         foreach ($tags as $tag) {
+            if (! $tag->isShownToVisitor()) {
+                continue;
+            }
             if ($tag->id === 0) {
                 $tag->url = '0-dash';
             }

@@ -118,8 +118,16 @@ class AppServiceProvider extends ServiceProvider
             // a probe on the published port, a proxy that is not set up
             // yet. adminControlsEnabled() treats that as holding no roles,
             // which fails closed.
-            $view->with('enable_auth_admin_controls', adminControlsEnabled());
-            $view->with('auth_page', Route::is('login', 'register', 'password.*'));
+            //
+            // Someone who sees a public dashboard without having logged in
+            // gets no admin controls either, as they all lead to the login
+            // page. That page keeps them: its home button leads back.
+            $auth_page = Route::is('login', 'register', 'password.*');
+            $view->with('auth_page', $auth_page);
+            $view->with(
+                'enable_auth_admin_controls',
+                adminControlsEnabled() && ($auth_page || $current_user?->isOpenToVisitor())
+            );
         });
 
         $this->app['view']->addNamespace('SupportedApps', app_path('SupportedApps'));

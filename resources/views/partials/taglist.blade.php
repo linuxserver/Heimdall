@@ -2,6 +2,7 @@
 $treat_tags_as = \App\Setting::fetch('treat_tags_as');
 ?>
 @if( $treat_tags_as == 'tags')
+    @php($taglist = $taglist->filter->isShownToVisitor())
     @if($taglist->first())
         <div id="taglist" class="taglist" data-default-tag="{{ \App\Setting::fetch('default_tag') }}">
             <div class="tag white current" data-tag="all">All</div>

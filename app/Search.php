@@ -64,7 +64,7 @@ abstract class Search
     public static function appProviders(): array
     {
         $providers = [];
-        $userapps = Item::all();
+        $userapps = Item::shownToVisitor()->get();
         foreach ($userapps as $app) {
             if (empty($app->class)) {
                 continue;
