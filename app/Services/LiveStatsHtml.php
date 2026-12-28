@@ -63,21 +63,33 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         'fill' => '/^(#[0-9a-f]+|[a-z]+)$/iD',
     ];
 
-    /** In bytes. Images are part of the HTML, so leave room for a few. */
-    private const MAX_LENGTH = 100_000;
+    /**
+     * In bytes, without the data of images. Far more than fits in a tile. The
+     * time that reading takes can grow with the square of this.
+     */
+    private const MAX_MARKUP = 50_000;
+
+    /** In bytes, with the data of images, which takes hardly any time to read */
+    private const MAX_LENGTH = 1_000_000;
+
+    /** Only without spaces, as text with spaces can be many attributes */
+    private const IMAGE_DATA = '~;base64,\K[a-z0-9+/=]{1000,}+~i';
 
     public static function clean(string $html): string
     {
-        return (new HtmlSanitizer(self::config()))->sanitize($html);
+        $markup = strlen(preg_replace(self::IMAGE_DATA, '', $html));
+
+        return (new HtmlSanitizer(self::config($markup > self::MAX_MARKUP ? self::MAX_MARKUP : self::MAX_LENGTH)))
+            ->sanitize($html);
     }
 
-    private static function config(): HtmlSanitizerConfig
+    private static function config(int $maxLength): HtmlSanitizerConfig
     {
         $config = (new HtmlSanitizerConfig)
             ->defaultAction(HtmlSanitizerAction::Block)
             ->allowMediaSchemes(['data'])
             ->withAttributeSanitizer(new self)
-            ->withMaxInputLength(self::MAX_LENGTH);
+            ->withMaxInputLength($maxLength);
 
         foreach (self::TEXT_ELEMENTS as $element) {
             $config = $config->allowElement($element, ['class', 'style', 'title']);

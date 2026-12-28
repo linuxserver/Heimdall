@@ -159,6 +159,27 @@ class LiveStatsHtmlTest extends TestCase
         $clean = LiveStatsHtml::clean(str_repeat('é ', 500_000).'<script>a()</script>');
 
         $this->assertNotSame('', $clean);
-        $this->assertLessThanOrEqual(100_000, strlen($clean));
+        $this->assertLessThanOrEqual(50_000, strlen($clean));
+    }
+
+    public function test_the_data_of_an_image_does_not_count_as_text(): void
+    {
+        $html = '<img src="data:image/png;base64,'.str_repeat('AAAA', 100_000).'" /><b>5</b>';
+
+        $this->assertSame($html, LiveStatsHtml::clean($html));
+    }
+
+    public function test_a_very_large_image_is_left_out(): void
+    {
+        $image = '<img src="data:image/png;base64,'.str_repeat('AAAA', 300_000).'" />';
+
+        $this->assertSame('<b>5</b>', LiveStatsHtml::clean('<b>5</b>'.$image));
+    }
+
+    public function test_only_unbroken_data_is_not_counted_as_text(): void
+    {
+        $clean = LiveStatsHtml::clean('<p x=";base64,'.str_repeat('AAAA ', 20_000).'">5</p>');
+
+        $this->assertSame('', $clean);
     }
 }
