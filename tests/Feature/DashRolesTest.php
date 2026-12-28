@@ -443,6 +443,38 @@ class DashRolesTest extends TestCase
         }
     }
 
+    /**
+     * A tag that does not open is not named by what the visitor does see: a
+     * tag filed under it, an unpinned item in it, or the default tag setting.
+     */
+    public function test_a_tag_that_does_not_open_is_not_named_elsewhere(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $hidden = $this->addTag('Infrastructure');
+        $nested = $this->addTag('Databases');
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $hidden->id]);
+        $this->addItemForRole('Postgres', 'staff', $nested->id);
+        $this->addItemForRole('Unpinned', 'staff', $hidden->id, ['pinned' => 0]);
+        Setting::where('key', 'default_tag')->update(['value' => 'infrastructure']);
+
+        $this->enableRolesMode();
+        $staff = $this->rolesHeaders('staff');
+        $admin = $this->rolesHeaders('staff,admin');
+
+        $this->get('/', $staff)->assertSee('data-name="Databases"', false)->assertDontSee('infrastructure');
+        $this->get('/', $admin)->assertSee('tag-infrastructure', false);
+
+        $tags = fn (array $headers) => collect($this->getJson('search/items', $headers)->json('items'))
+            ->pluck('tags', 'title')->all();
+        $this->assertSame(['Postgres' => ['Databases'], 'Unpinned' => []], $tags($staff));
+        $this->assertSame(['Postgres' => ['Databases'], 'Unpinned' => ['Infrastructure']], $tags($admin));
+
+        $this->treatTagsAs('tags');
+        $this->get('/', $staff)->assertSee('data-default-tag=""', false)->assertDontSee('infrastructure');
+    }
+
     public function test_an_item_has_no_tag_page(): void
     {
         $this->seed();

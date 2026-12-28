@@ -271,7 +271,9 @@ class Item extends Model
     {
         $id = $this->id;
         $tags = ItemTag::select('tag_id')->where('item_id', $id)->pluck('tag_id')->toArray();
-        $tagdetails = self::select('id', 'title', 'url', 'pinned')->whereIn('id', $tags)->get();
+        // A tile carries the addresses of its tags, so only those that open
+        $tagdetails = self::select('id', 'title', 'url', 'pinned')->whereIn('id', $tags)
+            ->openTo(request())->get();
 
         return $tagdetails;
     }
