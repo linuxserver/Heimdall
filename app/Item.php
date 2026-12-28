@@ -399,16 +399,41 @@ class Item extends Model
     }
 
     /**
+     * Whether an item's class is that of a supported app of the given kind.
+     * Any other class must not be created, so check before "new".
+     *
+     * @param mixed $class
+     * @param class-string $kind The interface or class it has to be a kind of
+     * @param bool $autoload Whether to load the app's file if it is not yet
+     */
+    public static function isAppClass($class, string $kind, bool $autoload = false): bool
+    {
+        // Early versions stored the class with a leading backslash
+        return is_string($class)
+            && str_starts_with(ltrim($class, '\\'), SupportedApps::class.'\\')
+            && class_exists($class, $autoload)
+            && is_subclass_of($class, $kind);
+    }
+
+    /**
+     * Whether an item's class is that of an app with live stats, which loads
+     * the app's file. Some apps, UniFi among them, have livestats() without
+     * saying that they are an EnhancedApps.
+     *
+     * @param mixed $class
+     */
+    public static function hasLiveStats($class): bool
+    {
+        return self::isAppClass($class, EnhancedApps::class, autoload: true)
+            || (self::isAppClass($class, SupportedApps::class, autoload: true) && method_exists($class, 'livestats'));
+    }
+
+    /**
      * @param $class
      */
     public static function isEnhanced($class): bool
     {
-        if (!class_exists($class, false) || $class === null || $class === 'null') {
-            return false;
-        }
-        $app = new $class;
-
-        return (bool) ($app instanceof EnhancedApps);
+        return self::isAppClass($class, EnhancedApps::class);
     }
 
     /**
@@ -417,12 +442,7 @@ class Item extends Model
      */
     public static function isSearchProvider($class)
     {
-        if (!class_exists($class, false) || $class === null || $class === 'null') {
-            return false;
-        }
-        $app = new $class;
-
-        return ((bool) ($app instanceof SearchInterface)) ? $app : false;
+        return self::isAppClass($class, SearchInterface::class) ? new $class : false;
     }
 
     public function enabled(): bool

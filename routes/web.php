@@ -13,6 +13,7 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
@@ -44,7 +45,8 @@ Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('us
     ->withoutMiddleware(AuthenticateSession::class);
 
 Route::get('single/{appid}', function ($appid) {
-    return json_encode(Application::single($appid));
+    // Not response()->json(), which sends {} instead of null for an unknown app
+    return JsonResponse::fromJsonString(json_encode(Application::single($appid)));
 })->name('single');
 
 Route::get('titlecolour', function (Request $request) {
@@ -110,10 +112,13 @@ Route::middleware('allowed')->group(function () {
         Route::post('appload', [ItemController::class,'appload'])->name('appload');
         Route::post('test_config', [ItemController::class,'testConfig'])->name('test_config');
 
-        // The item form loads these config views.
-        Route::get('view/{name_view}', function ($name_view) {
-            return view('SupportedApps::'.$name_view)->render();
-        });
+        // The item form loads the config view of an installed app, private
+        // ones included: <App>.config, with the app named as by className().
+        Route::get('view/{app}.config', function ($app) {
+            abort_unless(is_file(app_path('SupportedApps/'.$app.'/config.blade.php')), 404);
+
+            return view('SupportedApps::'.$app.'.config')->render();
+        })->where('app', '[\p{L}\p{N}]+');
 
         Route::resource('users', UserController::class);
 
