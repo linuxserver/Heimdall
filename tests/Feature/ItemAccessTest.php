@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\Application;
 use App\Item;
+use App\ItemTag;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -456,5 +457,50 @@ class ItemAccessTest extends TestCase
         $zip->close();
 
         return $rows;
+    }
+
+    /**
+     * Pages
+     */
+    public function test_pages_offer_changes_only_to_those_who_may_make_them(): void
+    {
+        $item = $this->addRow(0, ['title' => 'Shared Item']);
+        $tag = $this->addRow(0, ['title' => 'Shared Tag', 'type' => 1]);
+        $own = $this->addRow($this->user->id, ['title' => 'Own Item']);
+        foreach ([$item, $own] as $row) {
+            ItemTag::factory()->create(['item_id' => $row->id, 'tag_id' => 0]);
+        }
+        $trashedItem = $this->addRow(0, ['title' => 'Trashed Item']);
+        $trashedTag = $this->addRow(0, ['title' => 'Trashed Tag', 'type' => 1]);
+        $this->trash($trashedItem->id);
+        $this->trash($trashedTag->id);
+
+        // Page => [title it shows, links that change the shared row]
+        $pages = [
+            '/' => ['Shared Item', [route('items.edit', $item->id), route('items.pintoggle', $item->id)]],
+            '/items' => ['Shared Item', [route('items.edit', $item->id), '"'.route('items.destroy', $item->id).'"']],
+            '/tags' => ['Shared Tag', [route('tags.edit', $tag->id), '"'.route('tags.destroy', $tag->id).'"']],
+            '/items?trash=1' => ['Trashed Item', [route('items.restore', $trashedItem->id), '"'.route('items.destroy', $trashedItem->id).'"']],
+            '/tags?trash=1' => ['Trashed Tag', [route('tags.restore', $trashedTag->id), '"'.route('tags.destroy', $trashedTag->id).'"']],
+        ];
+
+        $this->actAsUser($this->user->id);
+        foreach ($pages as $page => [$title, $links]) {
+            $response = $this->get($page)->assertStatus(200)->assertSee($title);
+            foreach ($links as $link) {
+                $response->assertDontSee($link, false);
+            }
+        }
+        $this->get('/')
+            ->assertSee(route('items.edit', $own->id), false)
+            ->assertSee(route('items.pintoggle', $own->id), false);
+
+        $this->actAsUser(1);
+        foreach ($pages as $page => [$title, $links]) {
+            $response = $this->get($page)->assertStatus(200)->assertSee($title);
+            foreach ($links as $link) {
+                $response->assertSee($link, false);
+            }
+        }
     }
 }
