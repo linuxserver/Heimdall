@@ -259,6 +259,14 @@ class SettingsOutputTest extends TestCase
         $this->assertStringNotContainsString('</script>', $match[1]);
     }
 
+    public function test_a_trianglify_seed_that_is_not_utf8_is_still_output(): void
+    {
+        $this->store('trianglify', '1');
+        $this->store('trianglify_seed', "caf\xE9");
+
+        $this->get('/')->assertOk()->assertSee(', seed: "caf\ufffd"', false);
+    }
+
     public static function selects(): array
     {
         return [
