@@ -4,11 +4,13 @@ namespace App\Http\Controllers;
 
 use App\Setting;
 use App\SettingGroup;
+use DomainException;
 use Exception;
-use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\Storage;
 use Illuminate\Validation\ValidationException;
 use Symfony\Component\HttpFoundation\Response;
 
@@ -50,81 +52,115 @@ class SettingsController extends Controller
     public function update(Request $request, int $id): RedirectResponse
     {
         $setting = $this->changeable($id);
-        $user = $this->user();
         $route = route('settings.index', []);
+        $background = null;
 
         try {
             if ($setting->type === 'image') {
-                // PHP keeps no file when it is over upload_max_filesize, but
-                // does say that there was one
-                if (!$request->hasFile('value')) {
-                    throw new \Exception($request->file('value') === null ? 'no_file' : 'file_too_big');
-                }
-
-                $request->validate([
-                    'value' => 'image',
-                ]);
-
-                $image = $request->file('value');
-                $extension = $image->getClientOriginalExtension();
-
-                if ($extension === 'svg') {
-                    $sanitizer = new Sanitizer();
-                    $sanitizedSvg = $sanitizer->sanitize(file_get_contents($image->getRealPath()));
-
-                    // Verify that the sanitization removed malicious content
-                    if (strpos($sanitizedSvg, '<script>') !== false) {
-                        throw new \Exception('SVG contains malicious content and cannot be uploaded.');
-                    }
-
-                    // Save the sanitized SVG back to the file
-                    file_put_contents($image->getRealPath(), $sanitizedSvg);
-                }
-
-                $path = $image->store('backgrounds', 'public');
-
-                if (! $path) {
-                    throw new \Exception('file_not_stored');
-                }
-
-                $setting_value = $path;
+                $setting_value = $background = $this->storeBackground($request);
             } else {
                 $data = Setting::getInput($request);
                 $setting_value = $data->value;
             }
 
             if (! $setting->accepts($setting_value)) {
-                throw new Exception('not_an_option');
+                throw new DomainException('not_an_option');
             }
 
-            $user->settings()->detach($setting->id);
-            $user->settings()->save($setting, ['uservalue' => $setting_value]);
+            $this->saveValue($setting, $setting_value);
 
             return redirect($route)
                 ->with([
                     'success' => __('app.alert.success.setting_updated'),
                 ]);
+        } catch (DomainException $e) {
+            $error = $e->getMessage();
+        } catch (ValidationException) {
+            $error = 'file_not_image';
         } catch (Exception $e) {
-            $error = $e instanceof ValidationException ? 'file_not_image' : $e->getMessage();
-
-            return redirect($route)
-                ->with([
-                    'errors' => collect([__('app.alert.error.' . $error)]),
-                ]);
+            report($e);
+            $error = 'not_saved';
+            if ($background !== null) {
+                Storage::disk('public')->delete($background);
+            }
         }
+
+        return redirect($route)
+            ->with([
+                'errors' => collect([__('app.alert.error.' . $error)]),
+            ]);
+    }
+
+    /**
+     * Store the uploaded background and return its path on the public disk.
+     *
+     * @throws DomainException with the app.alert.error key that says why not
+     * @throws ValidationException when it is not an image
+     */
+    private function storeBackground(Request $request): string
+    {
+        // PHP keeps no file when the upload failed, but does say why
+        if (! $request->hasFile('value')) {
+            $file = $request->file('value');
+            $tooBig = $file instanceof UploadedFile
+                && in_array($file->getError(), [UPLOAD_ERR_INI_SIZE, UPLOAD_ERR_FORM_SIZE], true);
+
+            throw new DomainException(match (true) {
+                $file === null => 'no_file',
+                $tooBig => 'file_too_big',
+                default => 'file_not_stored',
+            });
+        }
+
+        // This goes by what the file holds, not by its name, and leaves out SVG
+        $request->validate([
+            'value' => 'image',
+        ]);
+
+        $image = $request->file('value');
+        // store() returns false or throws, depending on what went wrong
+        $path = rescue(fn () => $image->store('backgrounds', 'public'), false);
+
+        if (! $path) {
+            // A full disk can keep a part of the file
+            Storage::disk('public')->delete($image->hashName('backgrounds'));
+
+            throw new DomainException('file_not_stored');
+        }
+
+        return $path;
+    }
+
+    /**
+     * Save the user's own value in a single write, so that the current one
+     * stays when the write fails.
+     */
+    private function saveValue(Setting $setting, ?string $value): void
+    {
+        $this->user()->settings()->syncWithoutDetaching([$setting->id => ['uservalue' => $value]]);
     }
 
     public function clear(int $id): RedirectResponse
     {
-        $user = $this->user();
         $setting = $this->changeable($id);
-        $user->settings()->detach($setting->id);
-        // Without a value of the user's own the default applies, which is what
-        // a setting that cannot be blank goes back to.
-        if ($setting->accepts('')) {
-            $user->settings()->save($setting, ['uservalue' => '']);
-        }
         $route = route('settings.index', []);
+
+        try {
+            // Without a value of the user's own the default applies, which is
+            // what a setting that cannot be blank goes back to.
+            if ($setting->accepts('')) {
+                $this->saveValue($setting, '');
+            } else {
+                $this->user()->settings()->detach($setting->id);
+            }
+        } catch (Exception $e) {
+            report($e);
+
+            return redirect($route)
+                ->with([
+                    'errors' => collect([__('app.alert.error.not_saved')]),
+                ]);
+        }
 
         return redirect($route)
         ->with([

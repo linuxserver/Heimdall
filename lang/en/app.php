@@ -137,6 +137,7 @@ return array (
   'alert.success.tag_restored' => 'Tag restored successfully',
   'alert.success.setting_updated' => 'You have successfully edited this setting',
   'alert.error.not_exist' => 'This setting does not exist.',
+  'alert.error.not_saved' => 'The setting could not be saved.',
   'alert.error.not_an_option' => 'That is not one of the options for this setting.',
   'alert.error.no_file' => 'Choose a file first.',
   'alert.error.file_too_big' => 'File is too big.',

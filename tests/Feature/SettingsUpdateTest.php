@@ -7,6 +7,7 @@ use App\Setting;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\UploadedFile;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -31,6 +32,18 @@ class SettingsUpdateTest extends TestCase
         return $this->followingRedirects()
             ->patch(route('settings.edit', $this->setting($key)->id), ['value' => $value])
             ->assertOk();
+    }
+
+    /**
+     * Have the database refuse to write the values of users, as when it is
+     * full.
+     */
+    private function refuseWrites(): void
+    {
+        foreach (['INSERT', 'UPDATE'] as $write) {
+            DB::unprepared("CREATE TRIGGER refuse_$write BEFORE $write ON setting_user"
+                ." BEGIN SELECT RAISE(ABORT, 'refused'); END");
+        }
     }
 
     public static function systemKeys(): array
@@ -114,11 +127,29 @@ class SettingsUpdateTest extends TestCase
         $this->assertSame([], Storage::disk('public')->allFiles());
     }
 
-    public function test_a_background_the_server_did_not_accept_is_reported_as_too_big(): void
+    public static function failedUploads(): array
     {
-        $this->save('background_image', new UploadedFile('', 'bg.png', null, UPLOAD_ERR_INI_SIZE, true))
-            ->assertSee('File is too big.')
-            ->assertDontSee('app.alert.error');
+        return [
+            'over upload_max_filesize' => [UPLOAD_ERR_INI_SIZE, 'File is too big.'],
+            'over MAX_FILE_SIZE' => [UPLOAD_ERR_FORM_SIZE, 'File is too big.'],
+            'only partly received' => [UPLOAD_ERR_PARTIAL, 'File could not be stored.'],
+            'no temporary folder' => [UPLOAD_ERR_NO_TMP_DIR, 'File could not be stored.'],
+            'disk full' => [UPLOAD_ERR_CANT_WRITE, 'File could not be stored.'],
+        ];
+    }
+
+    #[DataProvider('failedUploads')]
+    public function test_a_failed_upload_is_reported_with_its_reason(int $error, string $message): void
+    {
+        $file = new UploadedFile('', 'bg.png', null, $error, true);
+
+        $this->save('background_image', $file)->assertSee($message)->assertDontSee('app.alert.error');
+    }
+
+    public function test_several_failed_uploads_are_reported(): void
+    {
+        $this->save('background_image', [new UploadedFile('', 'bg.png', null, UPLOAD_ERR_PARTIAL, true)])
+            ->assertSee('File could not be stored.');
     }
 
     public function test_saving_without_choosing_a_background_keeps_the_current_one(): void
@@ -136,7 +167,15 @@ class SettingsUpdateTest extends TestCase
     {
         $this->store('background_image', 'backgrounds/current.png');
         $disk = Mockery::mock(FilesystemAdapter::class);
-        $disk->shouldReceive('putFileAs')->once()->andReturn(false);
+        $disk->shouldReceive('putFileAs')->once()->andReturnUsing(function ($folder, $file, $name) use (&$stored) {
+            $stored = $folder.'/'.$name;
+
+            return false;
+        });
+        // Nor does a part of it stay behind
+        $disk->shouldReceive('delete')->once()->withArgs(function ($path) use (&$stored) {
+            return $path === $stored;
+        });
         Storage::set('public', $disk);
 
         $this->save('background_image', UploadedFile::fake()->image('bg.png'))
@@ -144,6 +183,61 @@ class SettingsUpdateTest extends TestCase
             ->assertDontSee(__('app.alert.success.setting_updated'));
 
         $this->assertSame('backgrounds/current.png', $this->savedValue('background_image'));
+    }
+
+    public function test_a_folder_that_cannot_be_created_keeps_the_current_background(): void
+    {
+        $this->store('background_image', 'backgrounds/current.png');
+        // A file in the place of the folder
+        Storage::disk('public')->put('backgrounds', '');
+
+        $this->save('background_image', UploadedFile::fake()->image('bg.png'))
+            ->assertSee('File could not be stored.')
+            ->assertDontSee('app.alert.error');
+
+        $this->assertSame('backgrounds/current.png', $this->savedValue('background_image'));
+    }
+
+    public function test_a_value_the_database_refuses_keeps_the_current_one(): void
+    {
+        $this->store('custom_css', '.current {}');
+        $this->store('background_image', 'backgrounds/current.png');
+        $this->refuseWrites();
+
+        $changes = ['custom_css' => '.new {}', 'background_image' => UploadedFile::fake()->image('bg.png')];
+        foreach ($changes as $key => $new) {
+            $this->save($key, $new)
+                ->assertSee('The setting could not be saved.')
+                ->assertDontSee('app.alert.error')
+                ->assertDontSee('SQLSTATE');
+        }
+
+        $this->assertSame('.current {}', $this->savedValue('custom_css'));
+        $this->assertSame('backgrounds/current.png', $this->savedValue('background_image'));
+        $this->assertSame([], Storage::disk('public')->allFiles());
+    }
+
+    public function test_clearing_a_setting_the_database_refuses_to_write_keeps_its_value(): void
+    {
+        $this->store('custom_css', '.current {}');
+        $this->refuseWrites();
+
+        $this->followingRedirects()->post(route('settings.clear', $this->setting('custom_css')->id))
+            ->assertOk()->assertSee('The setting could not be saved.');
+
+        $this->assertSame('.current {}', $this->savedValue('custom_css'));
+    }
+
+    public function test_a_background_is_stored_as_what_it_holds_whatever_its_name(): void
+    {
+        $png = UploadedFile::fake()->image('bg.png');
+
+        $this->save('background_image', new UploadedFile($png->getRealPath(), 'bg.svg', 'image/svg+xml', null, true))
+            ->assertSee(__('app.alert.success.setting_updated'));
+
+        $path = $this->savedValue('background_image');
+        $this->assertStringEndsWith('.png', $path);
+        $this->assertSame($png->getContent(), Storage::disk('public')->get($path));
     }
 
     public function test_a_png_background_is_stored(): void
