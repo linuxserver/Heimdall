@@ -545,7 +545,10 @@ class ItemController extends Controller
 
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
-        $single = Application::single($data['type']);
+        $single = Application::single($data['type'] ?? null);
+        if (! $single || ! class_exists($single->class)) {
+            return response(__('app.alert.error.app_not_installed'));
+        }
         $app = $single->class;
 
         // If password is not resubmitted fill it from the database when in edit

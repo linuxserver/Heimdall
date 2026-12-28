@@ -445,11 +445,46 @@ class StoredPasswordTest extends TestCase
         $this->assertTestedWith(null);
     }
 
-    /** Most translations do not have this message yet */
-    public function test_the_message_is_readable_in_every_language(): void
+    /** The app the connection test is asked for, when it cannot run one */
+    public static function appsWithoutATest(): array
+    {
+        return [
+            'none chosen' => ['null'],
+            'left out' => [null],
+            'not known' => ['this-app-does-not-exist'],
+            'not installed' => ['not-installed-app'],
+        ];
+    }
+
+    #[DataProvider('appsWithoutATest')]
+    public function test_the_connection_test_says_when_the_app_is_not_installed(?string $type): void
+    {
+        $app = new Application;
+        $app->appid = 'not-installed-app';
+        $app->name = 'Not Installed App';
+        $app->sha = 'not-installed-app';
+        $app->save();
+        $item = $this->addItem('http://nas');
+
+        $data = ['id' => $item->id, 'url' => 'http://nas', 'password' => ''];
+        if ($type !== null) {
+            $data['type'] = $type;
+        }
+
+        $this->post('/test_config', ['data' => $data])
+            ->assertStatus(200)
+            ->assertContent(__('app.alert.error.app_not_installed'));
+
+        $this->assertNull(StoredPasswordApp::$tested);
+    }
+
+    /** Most translations do not have these messages yet */
+    #[TestWith(['app.alert.error.password_again'])]
+    #[TestWith(['app.alert.error.app_not_installed'])]
+    public function test_the_message_is_readable_in_every_language(string $message): void
     {
         foreach (array_map(basename(...), glob(lang_path('*'), GLOB_ONLYDIR)) as $locale) {
-            $this->assertStringContainsString(' ', __('app.alert.error.password_again', [], $locale), $locale);
+            $this->assertStringContainsString(' ', __($message, [], $locale), $locale);
         }
     }
 

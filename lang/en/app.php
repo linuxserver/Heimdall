@@ -140,6 +140,7 @@ return array (
   'alert.error.file_too_big' => 'File is too big.',
   'alert.error.file_not_stored' => 'File could not be stored.',
   'alert.error.password_again' => 'The saved password is only used with the app and address it was entered for. Please enter the password again.',
+  'alert.error.app_not_installed' => 'This app is not installed, so it cannot be tested. Please select it again to install it.',
   'alert.success.user_created' => 'User created successfully',
   'alert.success.user_updated' => 'User updated successfully',
   'alert.success.user_deleted' => 'User deleted successfully',
