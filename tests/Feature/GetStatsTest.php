@@ -7,6 +7,7 @@ use App\Item;
 use App\SupportedApps;
 use Database\Seeders\UsersSeeder;
 use GuzzleHttp\Client;
+use Illuminate\Cache\Events\KeyWritten;
 use Illuminate\Cache\Events\RetrievingKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
@@ -335,7 +336,11 @@ class GetStatsTest extends TestCase
                 echo 'private';
             }, 'the answer is not JSON'],
             'nothing' => [fn () => null, 'the app gave no answer'],
+            'only a line break' => [function () {
+                echo "\n";
+            }, 'the app gave no answer'],
             'false, from json_encode() on invalid text' => [fn () => false, 'the app gave no answer'],
+            'html with invalid text' => [fn () => ['html' => "\xff"], 'the answer is not JSON'],
             'null as JSON' => [fn () => 'null', 'the answer has no html'],
             'no html' => [fn () => ['status' => 'private'], 'the answer has no html'],
             'html that is not text' => [fn () => ['html' => ['private']], 'the answer has no html'],
@@ -461,6 +466,20 @@ class GetStatsTest extends TestCase
         $this->statsFor($answer)->assertExactJson($expected);
 
         $this->assertSame(1, $failed);
+    }
+
+    public function test_the_cache_key_of_a_reason_suits_every_store(): void
+    {
+        $keys = [];
+        Event::listen(function (KeyWritten $event) use (&$keys) {
+            $keys[] = $event->key;
+        });
+
+        $this->statsFor(fn () => null);
+
+        // Memcached takes no spaces, and a database column has 255 characters
+        $this->assertCount(1, $keys);
+        $this->assertMatchesRegularExpression('/^[a-z0-9.-]{1,100}$/D', $keys[0]);
     }
 
     public function test_an_app_that_fails_is_logged_as_an_error_only(): void

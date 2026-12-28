@@ -657,7 +657,7 @@ class ItemController extends Controller
         } elseif ($item !== null) {
             $this->logLeftOut($item, match (true) {
                 // False is what json_encode() makes of invalid text
-                in_array($answer, [false, ''], true) => 'the app gave no answer',
+                $answer === false, is_string($json) && trim($json) === '' => 'the app gave no answer',
                 ! json_validate($json) => 'the answer is not JSON',
                 default => 'the answer has no html',
             });
@@ -679,15 +679,17 @@ class ItemController extends Controller
      */
     private function logLeftOut(Item $item, string $reason): void
     {
+        $line = 'getStats for item '.$item->id.' ('.$item->class.'): '.$reason;
         try {
-            $isNew = Cache::add('getStats:'.$item->id.':'.$item->class.':'.$reason, true, now()->addHour());
+            // Hashed, as some stores do not take a long key or one with spaces
+            $isNew = Cache::add('live-stats-left-out.'.sha1($line), true, now()->addHour());
         } catch (\Throwable) {
             // Without a cache it would be logged every few seconds
             return;
         }
 
         if ($isNew) {
-            $this->logStats('warning', 'getStats for item '.$item->id.' ('.$item->class.'): '.$reason);
+            $this->logStats('warning', $line);
         }
     }
 
