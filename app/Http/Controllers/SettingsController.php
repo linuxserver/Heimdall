@@ -80,8 +80,7 @@ class SettingsController extends Controller
 
                 $setting_value = $path;
             } else {
-                $data = Setting::getInput($request);
-                $setting_value = $data->value;
+                $setting_value = $request->input('value');
             }
 
             $user->settings()->detach($setting->id);

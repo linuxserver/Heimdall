@@ -6,7 +6,6 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Http\Request;
 use Illuminate\Session\SessionManager;
 use Illuminate\Session\Store;
 
@@ -67,14 +66,6 @@ class Setting extends Model
      * @var array
      */
     protected static $cache = [];
-
-    public static function getInput(Request $request): object
-    {
-        return (object) [
-            'value' => $request->input('value'),
-            'image' => $request->file('value'),
-        ];
-    }
 
     public function getListValueAttribute()
     {
