@@ -7,13 +7,17 @@ use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
- * Where the custom_js and custom_css settings are output.
+ * The custom_js and custom_css settings: where they are output, and who may
+ * change them. That is the admin only: user 1, or the admin role in roles mode.
  */
 class CustomCodeTest extends TestCase
 {
+    use InteractsWithRoles;
     use RefreshDatabase;
 
     private const SAVED = [
@@ -33,6 +37,14 @@ class CustomCodeTest extends TestCase
         return Setting::where('key', $key)->firstOrFail();
     }
 
+    private function savedValue(User $user, string $key): ?string
+    {
+        return $user->settings()->where('key', $key)->first()?->pivot->uservalue;
+    }
+
+    /**
+     * Save custom code for $user, as it was before only the admin could.
+     */
     private function saveCustomCode(User $user): void
     {
         foreach (self::SAVED as $key => $value) {
@@ -45,6 +57,11 @@ class CustomCodeTest extends TestCase
         $this->withSession(['current_user' => $user]);
 
         return $user;
+    }
+
+    public static function keys(): array
+    {
+        return ['custom_js' => ['custom_js'], 'custom_css' => ['custom_css']];
     }
 
     public function test_the_auth_pages_leave_custom_code_out(): void
@@ -93,6 +110,62 @@ class CustomCodeTest extends TestCase
 
         foreach (self::SAVED as $value) {
             $response->assertSee($value, false);
+        }
+    }
+
+    #[DataProvider('keys')]
+    public function test_user_1_can_change_and_clear_custom_code(string $key): void
+    {
+        $user = $this->visitAs(User::find(1));
+        $setting = $this->setting($key);
+        $edit = route('settings.edit', $setting->id);
+
+        $this->get('/settings')->assertOk()->assertSee('href="'.$edit.'"', false);
+        $this->get($edit)->assertOk()->assertSee('<textarea name="value"', false);
+
+        $this->patch($edit, ['value' => 'mine'])->assertRedirect(route('settings.index'));
+        $this->assertSame('mine', $this->savedValue($user, $key));
+
+        $this->post(route('settings.clear', $setting->id))->assertRedirect(route('settings.index'));
+        $this->assertSame('', $this->savedValue($user, $key));
+    }
+
+    #[DataProvider('keys')]
+    public function test_other_users_keep_custom_code_but_cannot_change_it(string $key): void
+    {
+        $user = $this->visitAs(User::factory()->create(['password' => null]));
+        $this->saveCustomCode($user);
+        $setting = $this->setting($key);
+        $edit = route('settings.edit', $setting->id);
+
+        $this->get('/settings')->assertOk()
+            ->assertSee(self::SAVED[$key])
+            ->assertDontSee('href="'.$edit.'"', false)
+            // Everything else is still theirs to change
+            ->assertSee('href="'.route('settings.edit', $this->setting('trianglify_seed')->id).'"', false);
+
+        $this->get($edit)->assertForbidden();
+        $this->patch($edit, ['value' => 'changed'])->assertForbidden();
+        $this->post(route('settings.clear', $setting->id))->assertForbidden();
+
+        $this->assertSame(self::SAVED[$key], $this->savedValue($user, $key));
+    }
+
+    #[DataProvider('keys')]
+    public function test_in_roles_mode_the_admin_role_decides(string $key): void
+    {
+        $this->enableRolesMode();
+        $edit = route('settings.edit', $this->setting($key)->id);
+
+        // Whoever's settings are shown, user 1 or not
+        foreach ([User::find(1), User::factory()->create(['password' => null])] as $user) {
+            $this->visitAs($user);
+
+            $this->patch($edit, ['value' => 'changed'], $this->rolesHeaders('media'))->assertForbidden();
+            $this->assertNull($this->savedValue($user, $key));
+
+            $this->patch($edit, ['value' => 'mine'], $this->rolesHeaders('admin'))->assertRedirect();
+            $this->assertSame('mine', $this->savedValue($user, $key));
         }
     }
 }

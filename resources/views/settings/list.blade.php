@@ -38,7 +38,7 @@
                                     @endif
                                 </td>
                                 <td class="text-center">
-                                    @if((bool)$setting->system !== true)
+                                    @if($setting->isChangeable())
                                     <a href="{!! route('settings.edit', ['id' => $setting->id]) !!}" title="{{ __('app.settings.edit') }} {{ $setting->label }}" class="secondary"><i class="fa fa-pencil"></i></a>
                                     @endif
                                 </td>

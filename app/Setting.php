@@ -325,4 +325,24 @@ class Setting extends Model
             default => array_map(fn ($label) => __($label), (array) json_decode((string) $this->options, true)),
         };
     }
+
+    /**
+     * Whether the visitor may change this setting. Nobody changes the system
+     * ones. custom_js and custom_css are for the admin: the admin role in
+     * roles mode, user 1 otherwise. What others saved in them still applies.
+     */
+    public function isChangeable(): bool
+    {
+        if ((bool) $this->system === true) {
+            return false;
+        }
+
+        if (! in_array($this->key, ['custom_js', 'custom_css'], true)) {
+            return true;
+        }
+
+        return config('app.auth_roles_enable')
+            ? adminControlsEnabled()
+            : self::user()?->getId() === 1;
+    }
 }

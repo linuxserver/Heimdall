@@ -9,6 +9,7 @@ use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
+use Symfony\Component\HttpFoundation\Response;
 
 class SettingsController extends Controller
 {
@@ -24,44 +25,35 @@ class SettingsController extends Controller
     }
 
     /**
-     *
-     * @return RedirectResponse|View
+     * The setting to edit, save or clear. System settings are not found here,
+     * and neither are unknown ones.
      */
-    public function edit(int $id)
+    private function changeable(int $id): Setting
     {
-        $setting = Setting::find($id);
-        //die("s: ".$setting->label);
+        $setting = Setting::findOrFail($id);
+        abort_if((bool) $setting->system, Response::HTTP_NOT_FOUND);
+        abort_unless($setting->isChangeable(), Response::HTTP_FORBIDDEN);
 
-        if ((bool) $setting->system === true) {
-            return abort(404);
-        }
+        return $setting;
+    }
 
-        if (! is_null($setting)) {
-            return view('settings.edit')->with([
-                'setting' => $setting,
-                'value' => $setting->value,
-            ]);
-        } else {
-            $route = route('settings.list', []);
+    public function edit(int $id): View
+    {
+        $setting = $this->changeable($id);
 
-            return redirect($route)
-            ->with([
-                'errors' => collect([__('app.alert.error.not_exist')]),
-            ]);
-        }
+        return view('settings.edit')->with([
+            'setting' => $setting,
+            'value' => $setting->value,
+        ]);
     }
 
     public function update(Request $request, int $id): RedirectResponse
     {
-        $setting = Setting::find($id);
+        $setting = $this->changeable($id);
         $user = $this->user();
         $route = route('settings.index', []);
 
         try {
-            if (is_null($setting)) {
-                throw new Exception('not_exists');
-            }
-
             if ($setting->type === 'image') {
                 $validatedData = $request->validate([
                     'value' => 'image',
@@ -117,11 +109,9 @@ class SettingsController extends Controller
     public function clear(int $id): RedirectResponse
     {
         $user = $this->user();
-        $setting = Setting::find($id);
-        if ((bool) $setting->system !== true) {
-            $user->settings()->detach($setting->id);
-            $user->settings()->save($setting, ['uservalue' => '']);
-        }
+        $setting = $this->changeable($id);
+        $user->settings()->detach($setting->id);
+        $user->settings()->save($setting, ['uservalue' => '']);
         $route = route('settings.index', []);
 
         return redirect($route)
