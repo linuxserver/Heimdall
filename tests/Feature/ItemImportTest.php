@@ -82,6 +82,29 @@ class ItemImportTest extends TestCase
         );
     }
 
+    /**
+     * An export leaves out the home tag's title, so a title is always that of
+     * another tag, also when the home tag here was given the same one.
+     */
+    public function test_import_files_items_under_the_tag_with_the_title_of_the_home_tag(): void
+    {
+        $this->seed();
+        Item::find(0)->update(['title' => 'Media']);
+
+        // The first import makes the tag, the second finds it
+        foreach (['Item A', 'Item B'] as $title) {
+            $this->postJson('api/item', $this->importPayload(['title' => $title, 'tags' => ['Media']]))
+                ->assertStatus(200);
+        }
+
+        $tag = Item::where('type', 1)->where('id', '>', 0)->sole();
+        $this->assertSame('Media', $tag->title);
+        foreach (['Item A', 'Item B'] as $title) {
+            $item = Item::where('type', 0)->where('title', $title)->sole();
+            $this->assertSame([$tag->id], $item->parents()->pluck('items.id')->all());
+        }
+    }
+
     public function test_import_with_root_tag_only_creates_no_tags(): void
     {
         $this->seed();
