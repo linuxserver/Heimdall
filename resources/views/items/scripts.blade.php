@@ -1,4 +1,4 @@
-<script src="{{ asset('js/select2.min.js') }}"></script>
+<script src="{{ Vite::asset('node_modules/select2/dist/js/select2.min.js') }}"></script>
 <script>
         $( function() {
 

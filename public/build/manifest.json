@@ -1,4 +1,12 @@
 {
+  "node_modules/jquery/dist/jquery.min.js": {
+    "file": "assets/jquery.min-CK9_Gmfi.js",
+    "src": "node_modules/jquery/dist/jquery.min.js"
+  },
+  "node_modules/select2/dist/js/select2.min.js": {
+    "file": "assets/select2.min-CZj2Y2Fa.js",
+    "src": "node_modules/select2/dist/js/select2.min.js"
+  },
   "resources/assets/js/index.js": {
     "file": "assets/index-CKBv1OIK.js",
     "name": "index",
