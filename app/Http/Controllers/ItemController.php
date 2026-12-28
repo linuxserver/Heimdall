@@ -433,11 +433,13 @@ class ItemController extends Controller
     }
 
     /**
-     * Return details for supported apps
+     * Return details for supported apps. With the id of the item being edited
+     * they include its config, without the password: left blank in the form,
+     * that stays as it is.
      *
      * @throws GuzzleException
      */
-    public function appload(Request $request): \Illuminate\Http\JsonResponse|string|null
+    public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $output = [];
         $appid = $request->input('app');
@@ -462,24 +464,25 @@ class ItemController extends Controller
         }
 
         if ((bool)$app->enhanced === true) {
-            $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
+            $item = $itemId ? Item::find($itemId) : null;
 
             // An edited item's config belongs to the app it was saved for, so
             // its keys and addresses are not filled in for a different one. An
             // item that lost its class still gets its config back.
-            if ($itemId && $item && $item->class &&
+            if ($item && $item->class &&
                 $item->appid !== $appid && $item->class !== $app->class
             ) {
                 $item = null;
             }
 
-            if ($item) {
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = $item->description;
-            } else {
-                // Ensure the app is installed if not found
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = null;
+            $output['custom'] = className($appdetails->name) . '.config';
+            $output['appvalue'] = null;
+
+            $config = json_decode((string) $item?->description);
+            if (is_object($config)) {
+                unset($config->password);
+                // A string, which the form's script parses itself
+                $output['appvalue'] = json_encode($config);
             }
         }
 
@@ -494,7 +497,7 @@ class ItemController extends Controller
             $output['iconview'] = config('app.appsource') . 'icons/' . $app->icon;
         }
 
-        return json_encode($output);
+        return response()->json($output);
     }
 
     /**
