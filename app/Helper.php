@@ -136,6 +136,28 @@ function isScriptUrl(string $url): bool
 }
 
 /**
+ * An SVG without scripts, other active content or references to other sites.
+ * Gradients, reused shapes and embedded images stay.
+ *
+ * @return string|null null when it is not a well-formed SVG
+ */
+function sanitizeSvg(string $svg): ?string
+{
+    $sanitizer = new Sanitizer();
+    $sanitizer->removeRemoteReferences(true);
+    $sanitized = $sanitizer->sanitize($svg);
+
+    if ($sanitized === false || stripos($sanitized, '<script') !== false) {
+        return null;
+    }
+
+    return $sanitized;
+}
+
+/**
+ * Whether a file is an image that may be stored with this extension. An SVG only
+ * counts with its own one, as that is what decides whether it gets sanitized.
+ *
  * @param string $file
  * @param string $extension
  * @return bool
@@ -157,15 +179,13 @@ function isImage(string $file, string $extension): bool
         fclose($handle);
 
         if ($extension === 'svg') {
-            $sanitizer = new Sanitizer();
-            $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
-            file_put_contents($tempFileName, $sanitizedSvg);
+            file_put_contents($tempFileName, sanitizeSvg($file) ?? '');
 
             return 'image/svg+xml' === mime_content_type($tempFileName);
         }
 
         $size = @getimagesize($tempFileName);
-        return is_array($size) && str_starts_with($size['mime'], 'image');
+        return is_array($size) && str_starts_with($size['mime'], 'image') && $size['mime'] !== 'image/svg+xml';
     } finally {
         @unlink($tempFileName);
     }

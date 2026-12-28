@@ -5,7 +5,6 @@ namespace App\Http\Controllers;
 use App\Setting;
 use App\SettingGroup;
 use Exception;
-use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
@@ -64,6 +63,7 @@ class SettingsController extends Controller
 
             if ($setting->type === 'image') {
                 $validatedData = $request->validate([
+                    // Does not include SVG
                     'value' => 'image',
                 ]);
 
@@ -72,21 +72,6 @@ class SettingsController extends Controller
                 }
 
                 $image = $request->file('value');
-                $extension = $image->getClientOriginalExtension();
-
-                if ($extension === 'svg') {
-                    $sanitizer = new Sanitizer();
-                    $sanitizedSvg = $sanitizer->sanitize(file_get_contents($image->getRealPath()));
-
-                    // Verify that the sanitization removed malicious content
-                    if (strpos($sanitizedSvg, '<script>') !== false) {
-                        throw new \Exception('SVG contains malicious content and cannot be uploaded.');
-                    }
-
-                    // Save the sanitized SVG back to the file
-                    file_put_contents($image->getRealPath(), $sanitizedSvg);
-                }
-
                 $path = $image->store('backgrounds', 'public');
 
                 if ($path === null) {

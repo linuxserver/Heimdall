@@ -226,4 +226,18 @@ class IconUrlSsrfTest extends TestCase
         $this->assertSame('icons/'.md5($png).'.png', $icon);
         Storage::disk('public')->assertMissing('icons/private.png');
     }
+
+    public function test_a_downloaded_svg_icon_is_sanitized(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script>alert(1)</script>'
+            .'<image href="https://example.com/a.png"/><rect width="1" height="1"/></svg>';
+
+        $stored = Storage::disk('public')->get($this->saveIconFrom('http://93.184.216.34/a.svg', 'null', $svg));
+
+        $this->assertStringContainsString('<rect', $stored);
+        $this->assertStringNotContainsString('<script', $stored);
+        $this->assertStringNotContainsString('example.com', $stored);
+    }
 }

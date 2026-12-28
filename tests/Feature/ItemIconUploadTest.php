@@ -19,6 +19,7 @@ class ItemIconUploadTest extends TestCase
 
     private const SVG = '<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 10 10">'
         . '<script>alert(1)</script>'
+        . '<image href="https://example.com/a.png"/>'
         . '<circle cx="5" cy="5" r="4" onload="alert(2)"/></svg>';
 
     /** @var string[] */
@@ -86,6 +87,7 @@ class ItemIconUploadTest extends TestCase
         $this->assertStringContainsString('<circle', $stored);
         $this->assertStringNotContainsString('<script', $stored);
         $this->assertStringNotContainsString('onload', $stored);
+        $this->assertStringNotContainsString('example.com', $stored);
     }
 
     public function test_malformed_svg_upload_is_rejected(): void

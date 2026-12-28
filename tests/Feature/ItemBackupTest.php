@@ -209,7 +209,7 @@ class ItemBackupTest extends TestCase
     public function test_svg_icons_are_sanitized(): void
     {
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">'
-            .'<script>alert(1)</script><rect width="1" height="1"/></svg>';
+            .'<script>alert(1)</script><image href="https://example.com/a.png"/><rect width="1" height="1"/></svg>';
         $upload = $this->zipUpload([
             'HeimdallExport.json' => $this->exportJson([
                 ['title' => 'Vector', 'url' => 'http://v', 'icon' => 'icons/v.svg'],
@@ -220,7 +220,10 @@ class ItemBackupTest extends TestCase
         $path = $this->post(route('items.import.backup'), ['backup' => $upload])->json('items.0.icon');
 
         $this->assertNotNull($path);
-        $this->assertStringNotContainsString('<script', Storage::disk('public')->get($path));
+        $stored = Storage::disk('public')->get($path);
+        $this->assertStringContainsString('<rect', $stored);
+        $this->assertStringNotContainsString('<script', $stored);
+        $this->assertStringNotContainsString('example.com', $stored);
     }
 
     public function test_files_that_are_not_backups_are_refused(): void

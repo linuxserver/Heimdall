@@ -21,7 +21,6 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
-use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
 {
@@ -212,26 +211,14 @@ class ItemController extends Controller
     }
 
     /**
-     * Strip scripts and other active content from an SVG icon.
+     * The sanitized form of an SVG icon, see sanitizeSvg().
      *
      * @throws ValidationException
      */
-    private static function sanitizeSvg(string $svg): string
+    private static function sanitizeSvgIcon(string $svg): string
     {
-        $sanitized = (new Sanitizer())->sanitize($svg);
-
-        // The sanitizer returns false when the SVG is not well-formed XML;
-        // storing that would leave an empty, extensionless icon.
-        if ($sanitized === false) {
-            throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
-        }
-
-        // Verify that the sanitization removed malicious content
-        if (stripos($sanitized, '<script') !== false) {
-            throw ValidationException::withMessages(['file' => 'SVG contains malicious content and cannot be uploaded.']);
-        }
-
-        return $sanitized;
+        return sanitizeSvg($svg)
+            ?? throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
     }
 
     /**
@@ -262,7 +249,7 @@ class ItemController extends Controller
                 // Save the sanitized SVG back to the file
                 file_put_contents(
                     $image->getRealPath(),
-                    self::sanitizeSvg(file_get_contents($image->getRealPath()))
+                    self::sanitizeSvgIcon(file_get_contents($image->getRealPath()))
                 );
             }
 
@@ -295,7 +282,7 @@ class ItemController extends Controller
             $contents = (string) $response->getBody();
 
             if ($extension === 'svg') {
-                $contents = self::sanitizeSvg($contents);
+                $contents = self::sanitizeSvgIcon($contents);
             }
 
             if (!isImage($contents, $extension)) {
