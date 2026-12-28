@@ -176,4 +176,23 @@ class PublicFrontTest extends TestCase
         $this->get('/')->assertOk()->assertSee('>Router</option>', false);
         $this->get($search)->assertOk()->assertSee('results');
     }
+
+    public static function webServerLogins(): array
+    {
+        return [
+            'REMOTE_USER' => [['REMOTE_USER' => 'admin']],
+            'Basic' => [['PHP_AUTH_USER' => 'admin', 'PHP_AUTH_PW' => 'secret']],
+        ];
+    }
+
+    #[DataProvider('webServerLogins')]
+    public function test_a_login_made_by_the_web_server_counts_when_a_search_is_the_first_request(array $server): void
+    {
+        $this->assertSame('admin', $this->user->username);
+        $this->unpinned->update(['class' => PublicFrontTestSearchApp::class]);
+
+        $this->withServerVariables($server)
+            ->get(route('search', ['provider' => $this->unpinned->id, 'q' => 'q']))
+            ->assertOk()->assertSee('results');
+    }
 }
