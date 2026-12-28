@@ -10,6 +10,7 @@ use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
 
 /**
@@ -421,10 +422,13 @@ class StoredPasswordTest extends TestCase
         $this->assertKeeps(null, $item, $this->save($item, 'http://nas'));
     }
 
-    /** Items from before app ids only have a class to tell their app by */
-    public function test_an_item_without_an_app_id_keeps_its_password(): void
+    /** Items from before app ids only have a class to tell their app by, once stored with a leading backslash */
+    #[TestWith([''])]
+    #[TestWith(['\\'])]
+    public function test_an_item_without_an_app_id_keeps_its_password(string $prefix): void
     {
-        $item = $this->addItem('http://nas', attributes: ['appid' => null]);
+        $class = $prefix.Application::classFromName(self::APP);
+        $item = $this->addItem('http://nas', attributes: ['appid' => null, 'class' => $class]);
 
         $this->pressTest($item, 'http://nas')->assertStatus(200);
         $this->assertTestedWith(self::PASSWORD);

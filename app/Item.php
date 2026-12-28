@@ -416,7 +416,8 @@ class Item extends Model
 
     /**
      * Whether the item is for the given app. Items from before app ids only
-     * have a class. With neither, there is no telling which app it was for.
+     * have a class, which used to be stored with a leading backslash. With
+     * neither, there is no telling which app it was for.
      *
      * @param  object|null  $app  as Application::single() returns it
      */
@@ -424,7 +425,7 @@ class Item extends Model
     {
         return $app !== null && (
             ($this->appid !== null && $this->appid === $app->appid) ||
-            ($this->class !== null && $this->class === $app->class)
+            ($this->class !== null && ltrim($this->class, '\\') === $app->class)
         );
     }
 
