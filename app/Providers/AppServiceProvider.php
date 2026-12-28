@@ -51,8 +51,12 @@ class AppServiceProvider extends ServiceProvider
             ProcessApps::dispatch();
         }
 
-        $lang = Setting::fetch('language');
-        \App::setLocale($lang);
+        // Keep the default for a stored value that cannot be a language, as
+        // setLocale() throws on some of those and nothing would load.
+        $lang = (string) Setting::fetch('language');
+        if (preg_match('/^[\w-]+$/D', $lang)) {
+            \App::setLocale($lang);
+        }
 
         // AuthenticateSession ends a session whose stored password hash is no
         // longer the user's. The guard stores none for a user without a

@@ -272,13 +272,7 @@ class Item extends Model
 
     public function getLinkTargetAttribute(): string
     {
-        $target = Setting::fetch('window_target');
-
-        if ((int) $this->type === 1 || $target === 'current') {
-            return '';
-        } else {
-            return ' target="'.$target.'"';
-        }
+        return (int) $this->type === 1 ? '' : \getLinkTargetAttribute();
     }
 
     public function getLinkIconAttribute(): string

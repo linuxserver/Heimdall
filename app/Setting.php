@@ -99,48 +99,43 @@ class Setting extends Model
             $value = self::fetch($this->key);
         }
         $this->value = $value;
+        // HTML, which the settings list outputs as it is
         switch ($this->type) {
             case 'image':
                 if (! empty($this->value)) {
-                    $value = '<a href="'.asset('storage/'.$this->value).'" title="'.
-                        __('app.settings.view').
+                    $value = '<a href="'.e(asset('storage/'.$this->value)).'" title="'.
+                        e(__('app.settings.view')).
                         '" target="_blank">'.
-                        __('app.settings.view').
+                        e(__('app.settings.view')).
                         '</a>';
                 } else {
-                    $value = __('app.options.none');
+                    $value = e(__('app.options.none'));
                 }
                 break;
             case 'boolean':
                 if ((bool) $this->value === true) {
-                    $value = __('app.options.yes');
+                    $value = e(__('app.options.yes'));
                 } else {
-                    $value = __('app.options.no');
+                    $value = e(__('app.options.no'));
                 }
                 break;
             case 'select':
-                if (! empty($this->value) && $this->value !== 'none') {
-                    $options = (array) json_decode($this->options);
-                    if ($this->key === 'search_provider') {
-                        $options = Search::providers()->pluck('name', 'id')->toArray();
-                    } elseif ($this->key === 'default_tag') {
-                        $options = self::defaultTagOptions();
-                    }
-                    $value = (array_key_exists($this->value, $options))
-                        ? __($options[$this->value])
-                        : __('app.options.none');
-                } else {
-                    $value = __('app.options.none');
-                }
+                $value = e($this->selectOptions()[(string) $this->value] ?? __('app.options.none'));
                 break;
             default:
-                $value = __($this->value);
+                // SettingsSeeder writes these two, and they hold links
+                $value = (bool) $this->system === true && in_array($this->key, ['support', 'donate'], true)
+                    ? $this->value
+                    : e($this->value);
                 break;
         }
 
         return $value;
     }
 
+    /**
+     * The form field for the current value, as HTML.
+     */
     public function getEditValueAttribute()
     {
         if ((bool) $this->system === true) {
@@ -153,13 +148,13 @@ class Setting extends Model
             case 'image':
                 $value = '';
                 if (isset($this->value) && !empty($this->value)) {
+                    $image = e(asset('storage/' . $this->value));
                     $value .= '<a class="setting-view-image" href="' .
-                        asset('storage/' . $this->value) .
+                        $image .
                         '" title="' .
-                        __('app.settings.view') .
+                        e(__('app.settings.view')) .
                         '" target="_blank"><img src="' .
-                        asset('storage/' .
-                            $this->value) .
+                        $image .
                         '" /></a>';
                 }
                 $value .= '<input type="file" name="value" class="form-control" />';
@@ -167,9 +162,9 @@ class Setting extends Model
                     // Submits the clear form settings/edit.blade.php puts
                     // after the edit form, as forms cannot nest.
                     $value .= '<button type="submit" form="setting-clear" class="link settinglink" title="' .
-                        __('app.settings.remove') .
+                        e(__('app.settings.remove')) .
                         '">' .
-                        __('app.settings.reset') .
+                        e(__('app.settings.reset')) .
                         '</button>';
                 }
     
@@ -189,23 +184,18 @@ class Setting extends Model
     
                 break;
             case 'select':
-                $options = json_decode($this->options);
-                if ($this->key === 'search_provider') {
-                    $options = Search::providers()->pluck('name', 'id');
-                } elseif ($this->key === 'default_tag') {
-                    $options = ['' => 'app.options.none'] + self::defaultTagOptions();
-                }
                 $value = '<select name="value" class="form-control">';
-                foreach ($options as $key => $opt) {
-                    $value .= '<option value="' . $key . '" ' . (($this->value == $key) ? 'selected' : '') . '>' . __($opt) . '</option>';
+                foreach ($this->selectOptions() as $key => $opt) {
+                    $selected = (string) $this->value === (string) $key ? 'selected' : '';
+                    $value .= '<option value="' . e($key) . '" ' . $selected . '>' . e($opt) . '</option>';
                 }
                 $value .= '</select>';
                 break;
             case 'textarea':
-                $value = '<textarea name="value" class="form-control" cols="44" rows="15">' . htmlspecialchars($this->value, ENT_QUOTES, 'UTF-8') . '</textarea>';
+                $value = '<textarea name="value" class="form-control" cols="44" rows="15">' . e($this->value) . '</textarea>';
                 break;
             default:
-                $value = '<input type="text" name="value" class="form-control" value="' . htmlspecialchars($this->value, ENT_QUOTES, 'UTF-8') . '" />';
+                $value = '<input type="text" name="value" class="form-control" value="' . e($this->value) . '" />';
                 break;
         }
     
@@ -317,5 +307,22 @@ class Setting extends Model
             ->sortBy(fn (Item $tag) => $tag->id === 0 ? '' : $tag->title)
             ->pluck('title', 'tag_url')
             ->toArray();
+    }
+
+    /**
+     * What a select setting can be set to: the labels to show, by value.
+     *
+     * Only the labels of the setting itself are translated. The others are
+     * names people chose, which can happen to match a translation key.
+     *
+     * @return array<string, string>
+     */
+    public function selectOptions(): array
+    {
+        return match ($this->key) {
+            'search_provider' => Search::providers()->pluck('name', 'id')->toArray(),
+            'default_tag' => ['' => __('app.options.none')] + self::defaultTagOptions(),
+            default => array_map(fn ($label) => __($label), (array) json_decode((string) $this->options, true)),
+        };
     }
 }

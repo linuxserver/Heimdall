@@ -136,7 +136,7 @@
                   width: dimensions.width,
                   height: dimensions.height
                   @if($trianglify_seed <> '')
-                  , seed: '{!! $trianglify_seed !!}'
+                  , seed: @json($trianglify_seed)
                   @endif
                });
                target.style['background-image'] = 'url(' + pattern.png() + ')';
