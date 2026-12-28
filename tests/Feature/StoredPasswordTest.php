@@ -391,9 +391,12 @@ class StoredPasswordTest extends TestCase
         $item = $this->addItem('http://nas');
         $data = ['type' => $this->appId(self::APP), 'id' => $item->id, 'url' => 'http://nas', 'password' => ''];
 
-        $this->assertAsksForPassword($this->post('/test_config', [
-            'data' => $data + ['override_url' => 'http://other'],
-        ]));
+        // "0" is an address too, for an app that uses the override as it is
+        foreach (['http://other', '0'] as $override) {
+            $this->assertAsksForPassword($this->post('/test_config', [
+                'data' => $data + ['override_url' => $override],
+            ]));
+        }
 
         $this->post('/test_config', ['data' => $data + ['override_url' => '']])->assertStatus(200);
         $this->assertTestedWith(self::PASSWORD);

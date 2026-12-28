@@ -516,7 +516,7 @@ class ItemController extends Controller
         // is given all of $data, so both the url and an override have to match.
         $url = $data['url'] ?? null;
         $item = Item::find($data['id'] ?? null);
-        if ($item && ! $item->fillPassword($data, $single, $url, ($data['override_url'] ?? null) ?: $url)) {
+        if ($item && ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)) {
             return response(__('app.alert.error.password_again'));
         }
 
