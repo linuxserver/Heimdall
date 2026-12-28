@@ -4,6 +4,7 @@ namespace App\Helpers;
 
 use App\Setting;
 use GuzzleHttp\Client;
+use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\HandlerStack;
 use Illuminate\Support\Facades\Log;
@@ -19,12 +20,17 @@ use Throwable;
  *
  * The archives hold PHP that Heimdall runs, so the source's certificate is
  * checked. See skipsVerification() for the one exception.
+ *
+ * There is one instance per request or queued job, which stops asking a source
+ * that could not be reached.
  */
 class AppSource
 {
     public const DEFAULT = 'https://appslist.heimdall.site/';
 
     private ?HandlerStack $handler;
+
+    private bool $unreachable = false;
 
     public function __construct(?HandlerStack $handler = null)
     {
@@ -40,6 +46,11 @@ class AppSource
      */
     public function get(string $path, int $timeout = 15): ?string
     {
+        // An update of all apps would wait for the timeout once per app.
+        if ($this->unreachable) {
+            return null;
+        }
+
         $isDefault = self::isDefault();
 
         $options = [
@@ -61,6 +72,7 @@ class AppSource
             $response = (new Client($options))->request('GET', config('app.appsource').$path);
         } catch (GuzzleException | InvalidArgumentException $e) {
             // The second is an APP_SOURCE that is not a valid address.
+            $this->unreachable = $e instanceof ConnectException;
             Log::error('The app source could not be reached: '.$e->getMessage(), ['file' => $path]);
 
             return null;

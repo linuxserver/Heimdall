@@ -387,8 +387,7 @@ class AppInstallTest extends TestCase
         $this->listApp(['sha' => self::SHA]);
         $this->answerWith(
             new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '1']))),
-            $failure,
-            new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2'])))
+            $failure
         );
         $version = app_path('SupportedApps/'.self::APP.'/version');
         $sha = fn () => Application::find('install-test')->sha;
@@ -400,6 +399,7 @@ class AppInstallTest extends TestCase
         Application::getApp('install-test');
         $this->assertSame(['1', self::SHA], [File::get($version), $sha()]);
 
+        $this->answerWith(new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2']))));
         Application::getApp('install-test');
         $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
     }
