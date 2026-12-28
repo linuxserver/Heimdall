@@ -76,7 +76,8 @@ function get_brightness($hex)
     // strip off any leading #
     // $hex = str_replace('#', '', $hex);
     $hex = preg_replace("/[^0-9A-Fa-f]/", '', $hex);
-    if (strlen($hex) == 3) {
+    // Three digits, or four when the last one is the transparency
+    if (strlen($hex) == 3 || strlen($hex) == 4) {
         $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
     }
 
@@ -101,6 +102,8 @@ function title_color($hex): string
 }
 
 /**
+ * The "Link opens in" setting as the target attribute of a link or form
+ *
  * @return string
  */
 function getLinkTargetAttribute(): string
@@ -110,7 +113,7 @@ function getLinkTargetAttribute(): string
     if ($target === 'current') {
         return '';
     } else {
-        return ' target="' . $target . '"';
+        return ' target="' . e($target) . '"';
     }
 }
 
@@ -124,6 +127,41 @@ function className($name)
 }
 
 /**
+ * Whether following a link to this address would run it as script. Any other
+ * scheme is fine, as tiles also open things like ssh:, steam: and tel: links.
+ *
+ * Browsers skip line breaks and tabs in an address, and control characters and
+ * spaces before it, so those are left out before looking at the scheme.
+ */
+function isScriptUrl(string $url): bool
+{
+    return preg_match('/^(javascript|vbscript|data):/i', preg_replace('/[\x00-\x20]+/', '', $url)) === 1;
+}
+
+/**
+ * An SVG without scripts, other active content or references to other sites.
+ * Gradients, reused shapes and embedded images stay.
+ *
+ * @return string|null null when it is not a well-formed SVG
+ */
+function sanitizeSvg(string $svg): ?string
+{
+    $sanitizer = new Sanitizer();
+    $sanitizer->removeRemoteReferences(true);
+    $sanitized = $sanitizer->sanitize($svg);
+
+    // false for a file that cannot be parsed, '' for an empty one
+    if (! $sanitized || stripos($sanitized, '<script') !== false) {
+        return null;
+    }
+
+    return $sanitized;
+}
+
+/**
+ * Whether a file is an image that may be stored with this extension. An SVG only
+ * counts with its own one, as that is what decides whether it gets sanitized.
+ *
  * @param string $file
  * @param string $extension
  * @return bool
@@ -145,15 +183,13 @@ function isImage(string $file, string $extension): bool
         fclose($handle);
 
         if ($extension === 'svg') {
-            $sanitizer = new Sanitizer();
-            $sanitizedSvg = $sanitizer->sanitize(file_get_contents($tempFileName));
-            file_put_contents($tempFileName, $sanitizedSvg);
+            file_put_contents($tempFileName, sanitizeSvg($file) ?? '');
 
             return 'image/svg+xml' === mime_content_type($tempFileName);
         }
 
         $size = @getimagesize($tempFileName);
-        return is_array($size) && str_starts_with($size['mime'], 'image');
+        return is_array($size) && str_starts_with($size['mime'], 'image') && $size['mime'] !== 'image/svg+xml';
     } finally {
         @unlink($tempFileName);
     }

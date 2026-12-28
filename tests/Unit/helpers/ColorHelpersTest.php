@@ -31,6 +31,13 @@ class ColorHelpersTest extends TestCase
         $this->assertEqualsWithDelta(0, get_brightness('#000'), 0.0001);
     }
 
+    public function test_get_brightness_leaves_out_the_transparency(): void
+    {
+        // #rgba and #rrggbbaa are as bright as #rgb and #rrggbb.
+        $this->assertEqualsWithDelta(get_brightness('#00f'), get_brightness('#00f8'), 0.0001);
+        $this->assertEqualsWithDelta(get_brightness('#0000ff'), get_brightness('#0000ff88'), 0.0001);
+    }
+
     public function test_get_brightness_strips_leading_hash_and_other_non_hex(): void
     {
         // A value without the leading # must decode identically.

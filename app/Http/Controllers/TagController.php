@@ -49,6 +49,7 @@ class TagController extends Controller
     {
         $validatedData = $request->validate([
             'title' => 'required|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 
@@ -88,7 +89,8 @@ class TagController extends Controller
         $item = Item::whereUrl($slug)->firstOrFail();
         $data['apps'] = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
         $data['tag'] = $item->id;
-        $data['all_apps'] = $item->children;
+        // Only read when the pin list is output, which visitors do not get
+        $data['all_apps'] = $item->children()->cursor();
 
         $data['taglist'] = Item::ofType('tag')->where('id', '>', 0)->withTilesFor($request)
             ->orderBy('title', 'asc')->get();
@@ -116,6 +118,7 @@ class TagController extends Controller
     {
         $validatedData = $request->validate([
             'title' => 'required|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 

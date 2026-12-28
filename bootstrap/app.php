@@ -55,7 +55,8 @@ $app = Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // Not kept in the session to fill in the item form after a failed save
+        $exceptions->dontFlash('config.password');
     })->create();
 
 $app->singleton(\Illuminate\Foundation\PackageManifest::class, fn () => new \App\Services\PackageManifest(

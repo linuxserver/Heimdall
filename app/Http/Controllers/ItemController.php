@@ -8,7 +8,6 @@ use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use App\Jobs\ProcessApps;
 use App\User;
-use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -21,7 +20,6 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
-use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
 {
@@ -35,6 +33,8 @@ class ItemController extends Controller
         $data["treat_tags_as"] = $treat_tags_as;
 
         // In roles mode, leave out tags that hold no tiles for the visitor.
+        // all_apps is a cursor so that the items are only read when the pin
+        // list is output, which visitors do not get.
         if ($treat_tags_as == 'categories') {
             $data['categories'] = Item::whereHas('children')->withTilesFor($request)
                 ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
@@ -42,7 +42,7 @@ class ItemController extends Controller
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
-            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
+            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->cursor();
             $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
             // Type 0 only: old installs can have tags filed under the home tag,
@@ -57,7 +57,7 @@ class ItemController extends Controller
                 $query->where('id', 0);
             })->orWhere(function ($query) {
                 $query->where('type', 1)->whereNot('id', 0);
-            })->orderBy('order', 'asc')->get();
+            })->orderBy('order', 'asc')->cursor();
         }
 
         //$data['all_apps'] = Item::doesntHave('parents')->get();
@@ -196,11 +196,15 @@ class ItemController extends Controller
         // Get the item
         $item = Item::find($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
-            $app = Application::where('class', $item->class)->first();
+            // By the class each app has now: a stored one, of the item or of
+            // the app, can have a leading backslash, and an app may have none.
+            $class = ltrim($item->class, '\\');
+            $app = Application::all()->first(fn (Application $app) => $app->class() === $class);
             if ($app) {
                 $item->appid = $app->appid;
             }
         }
+        $item->hidePassword();
         $data['item'] = $item;
         $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
         $data['tags']->prepend(__('app.dashboard'), 0);
@@ -212,41 +216,54 @@ class ItemController extends Controller
     }
 
     /**
-     * Strip scripts and other active content from an SVG icon.
+     * The sanitized form of an SVG icon, see sanitizeSvg().
      *
      * @throws ValidationException
      */
-    private static function sanitizeSvg(string $svg): string
+    private static function sanitizeSvgIcon(string $svg): string
     {
-        $sanitized = (new Sanitizer())->sanitize($svg);
+        return sanitizeSvg($svg)
+            ?? throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
+    }
 
-        // The sanitizer returns false when the SVG is not well-formed XML;
-        // storing that would leave an empty, extensionless icon.
-        if ($sanitized === false) {
-            throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
-        }
+    /**
+     * Where the app source serves a listed app's icon. The form submits this
+     * address back, which is how storelogic() knows it from a custom icon.
+     */
+    private static function appSourceIconUrl(?string $icon): string
+    {
+        return config('app.appsource') . 'icons/' . $icon;
+    }
 
-        // Verify that the sanitization removed malicious content
-        if (stripos($sanitized, '<script') !== false) {
-            throw ValidationException::withMessages(['file' => 'SVG contains malicious content and cannot be uploaded.']);
-        }
-
-        return $sanitized;
+    /**
+     * The checks on what an item is saved with.
+     *
+     * @throws ValidationException
+     */
+    private static function validateItem(Request $request): void
+    {
+        $request->validate([
+            'title' => 'required|max:255',
+            'url' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_string($value) && isScriptUrl($value)) {
+                    $fail('This kind of URL is not allowed.');
+                }
+            }],
+            'colour' => 'nullable|hex_color',
+            // SVG icons are accepted here because storelogic() sanitizes them.
+            'file' => 'image:allow_svg'
+        ]);
     }
 
     /**
      * @param null $id
+     * @param bool $passwordDropped set to true when the stored password could not be kept
      * @throws ValidationException
      */
-    public static function storelogic(Request $request, $id = null): Item
+    public static function storelogic(Request $request, $id = null, bool &$passwordDropped = false): Item
     {
         $application = Application::single($request->input('appid'));
-        $validatedData = $request->validate([
-            'title' => 'required|max:255',
-            'url' => 'required',
-            // SVG icons are accepted here because they are sanitized below.
-            'file' => 'image:allow_svg'
-        ]);
+        self::validateItem($request);
 
         if ($request->hasFile('file')) {
             $image = $request->file('file');
@@ -257,7 +274,7 @@ class ItemController extends Controller
                 // Save the sanitized SVG back to the file
                 file_put_contents(
                     $image->getRealPath(),
-                    self::sanitizeSvg(file_get_contents($image->getRealPath()))
+                    self::sanitizeSvgIcon(file_get_contents($image->getRealPath()))
                 );
             }
 
@@ -290,19 +307,18 @@ class ItemController extends Controller
             $contents = (string) $response->getBody();
 
             if ($extension === 'svg') {
-                $contents = self::sanitizeSvg($contents);
+                $contents = self::sanitizeSvgIcon($contents);
             }
 
             if (!isImage($contents, $extension)) {
                 throw ValidationException::withMessages(['file' => 'Icon must be an image.']);
             }
 
-            $path = 'icons/' . ($application ? $application->icon : md5($contents) . '.' . $extension);
+            // Every item of a listed app shares that app's own icon file. Any
+            // other icon is named after its contents, so it stays apart from it.
+            $isAppIcon = $application && $file === self::appSourceIconUrl($application->icon);
+            $path = 'icons/' . ($isAppIcon ? $application->icon : md5($contents) . '.' . $extension);
 
-            // Private apps could have here duplicated icons folder
-            if (strpos($path, 'icons/icons/') !== false) {
-                $path = str_replace('icons/icons/', 'icons/', $path);
-            }
             if (!Storage::disk('public')->exists($path)) {
                 Storage::disk('public')->put($path, $contents);
             }
@@ -311,22 +327,16 @@ class ItemController extends Controller
             ]);
         }
 
-        $config = Item::checkConfig($request->input('config'));
+        $config = $request->input('config');
 
-        // Don't overwrite the stored password if it wasn't submitted when updating the item
-        if ($id !== null && strpos($config, '"password":null') !== false) {
-            $storedItem = Item::find($id);
-            $storedConfigObject = json_decode($storedItem->getAttribute('description'));
-
-            $configObject = json_decode($config);
-            if ($storedConfigObject && property_exists($storedConfigObject, 'password')) {
-                $configObject->password = $storedConfigObject->password;
-            } else {
-                $configObject->password = null;
-            }
-
-            $config = json_encode($configObject);
+        // The form does not get the stored password, so a blank one keeps it,
+        // unless the item is now for another app or server.
+        if ($id !== null && is_array($config)) {
+            $address = ($config['override_url'] ?? null) ?: $request->input('url');
+            $passwordDropped = ! Item::find($id)->fillPassword($config, $application, $address);
         }
+
+        $config = Item::checkConfig($config);
 
         $request->merge([
             'description' => $config,
@@ -388,7 +398,15 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        self::storelogic($request, $id);
+        $passwordDropped = false;
+        self::storelogic($request, $id, $passwordDropped);
+
+        if ($passwordDropped) {
+            return redirect(route('items.edit', $id))
+                ->with('success', __('app.alert.success.item_updated'))
+                ->withErrors(['password' => __('app.alert.error.password_again')]);
+        }
+
         $route = route('dash', []);
 
         return redirect($route)
@@ -433,11 +451,12 @@ class ItemController extends Controller
     }
 
     /**
-     * Return details for supported apps
+     * Return details for supported apps. With the id of the item being edited
+     * they include its config, but never its password.
      *
      * @throws GuzzleException
      */
-    public function appload(Request $request): \Illuminate\Http\JsonResponse|string|null
+    public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $output = [];
         $appid = $request->input('app');
@@ -462,28 +481,27 @@ class ItemController extends Controller
         }
 
         if ((bool)$app->enhanced === true) {
-            $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
+            $item = $itemId ? Item::find($itemId) : null;
 
             // An edited item's config belongs to the app it was saved for, so
             // its keys and addresses are not filled in for a different one. An
             // item that lost its class still gets its config back.
-            if ($itemId && $item && $item->class &&
-                $item->appid !== $appid && $item->class !== $app->class
-            ) {
+            if ($item?->class && ! $item->isForApp($app)) {
                 $item = null;
             }
 
-            if ($item) {
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = $item->description;
-            } else {
-                // Ensure the app is installed if not found
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = null;
+            $output['custom'] = className($appdetails->name) . '.config';
+            $output['appvalue'] = null;
+
+            $config = json_decode((string) $item?->description);
+            if (is_object($config)) {
+                unset($config->password);
+                // A string, which the form's script parses itself
+                $output['appvalue'] = json_encode($config);
             }
         }
 
-        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : '#161b1f';
+        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : Item::DEFAULT_COLOUR;
 
         if (strpos($app->icon, '://') !== false) {
             $output['iconview'] = $app->icon;
@@ -491,37 +509,36 @@ class ItemController extends Controller
             $output['iconview'] = URL::to('/') . '/storage/' . $app->icon;
             $output['icon'] = str_replace('icons/', '', $output['icon']);
         } else {
-            $output['iconview'] = config('app.appsource') . 'icons/' . $app->icon;
+            $output['iconview'] = self::appSourceIconUrl($app->icon);
         }
 
-        return json_encode($output);
+        return response()->json($output);
     }
 
     /**
-     * @return void
+     * Run the app's connection test, which prints its result.
      */
-    public function testConfig(Request $request)
+    public function testConfig(Request $request): ?Response
     {
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
         $single = Application::single($data['type']);
         $app = $single->class;
 
-        // If password is not resubmitted fill it from the database when in edit mode
-        if (array_key_exists('password', $data) &&
-            $data['password'] === null &&
-            array_key_exists('id', $data)
-        ) {
-            $item = Item::find($data['id']);
-            if ($item) {
-                $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password ?? null;
-            }
+        // If password is not resubmitted fill it from the database when in edit
+        // mode, but only to test the app and server it was entered for. The app
+        // is given all of $data, so both the url and an override have to match.
+        $url = $data['url'] ?? null;
+        $item = Item::find($data['id'] ?? null);
+        if ($item && ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)) {
+            return response(__('app.alert.error.password_again'));
         }
 
         $app_details = new $app();
         $app_details->config = (object)$data;
         $app_details->test();
+
+        return null;
     }
 
     /**

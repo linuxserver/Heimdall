@@ -2,6 +2,9 @@
 
 namespace App;
 
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
+use GuzzleHttp\Psr7\Uri;
+use GuzzleHttp\Psr7\UriComparator;
 use Illuminate\Contracts\Routing\UrlGenerator;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Factories\HasFactory;
@@ -54,6 +57,7 @@ use Symfony\Component\ClassLoader\ClassMapGenerator;
  * @method static \Illuminate\Database\Query\Builder|Item onlyTrashed()
  * @method static Builder|Item pinned()
  * @method static Builder|Item withTilesFor(\Illuminate\Http\Request $request)
+ * @method static Builder|Item shownToVisitor()
  * @method static Builder|Item query()
  * @method static Builder|Item whereAppdescription($value)
  * @method static Builder|Item whereRole($value)
@@ -82,6 +86,9 @@ class Item extends Model
     use SoftDeletes;
 
     use HasFactory;
+
+    /** The colour of a tile that has none of its own */
+    public const DEFAULT_COLOUR = '#161b1f';
 
     protected static function boot(): void
     {
@@ -124,6 +131,33 @@ class Item extends Model
     public function scopePinned(Builder $query): Builder
     {
         return $query->where('pinned', 1);
+    }
+
+    /**
+     * Scope a query to the items the visitor may know of. That is every item,
+     * unless the user has a password and the visitor has not logged in: then
+     * it is the pinned ones of a public dashboard (public_front), and none of
+     * a private one.
+     */
+    public function scopeShownToVisitor(Builder $query): Builder
+    {
+        $user = User::currentUser();
+        if ($user?->isOpenToVisitor()) {
+            return $query;
+        }
+
+        return $user?->public_front ? $query->pinned() : $query->whereIn('id', []);
+    }
+
+    /**
+     * Whether the visitor may know of this item or tag, as in
+     * scopeShownToVisitor(), for the pages a visitor can open. The home tag is
+     * the dashboard itself. The web server's login is only taken on when a
+     * page is output, so views ask this instead of the controller.
+     */
+    public function isShownToVisitor(): bool
+    {
+        return $this->id === 0 || $this->pinned || User::currentUser()?->isOpenToVisitor();
     }
 
     /**
@@ -193,6 +227,24 @@ class Item extends Model
         );
     }
 
+    /**
+     * Only ever a hex colour, or blank when none is set. Rows saved before
+     * colours were checked can hold anything: an app then gets the default, and
+     * a tag none, as its colour can be that of text on the background.
+     */
+    protected function colour(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value) {
+                if (blank($value) || preg_match('/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iD', $value)) {
+                    return $value;
+                }
+
+                return (int) $this->type === 1 ? null : self::DEFAULT_COLOUR;
+            },
+        );
+    }
+
     protected function tagUrl(): Attribute
     {
         return Attribute::make(
@@ -200,12 +252,19 @@ class Item extends Model
         );
     }
 
+    /**
+     * The CSS classes the taglist filters tiles by, one for each tag the
+     * visitor is shown.
+     */
     public function getTagClass(): string
     {
         $tags = $this->tags();
         $slugs = [];
 
         foreach ($tags as $tag) {
+            if (! $tag->isShownToVisitor()) {
+                continue;
+            }
             if ($tag->id === 0) {
                 $tag->url = '0-dash';
             }
@@ -242,6 +301,10 @@ class Item extends Model
     }
 
     /**
+     * Where the tile links to. Items saved before addresses were checked can
+     * hold one that runs script, which is left out: the tile then opens
+     * Heimdall itself.
+     *
      * @return \Illuminate\Contracts\Foundation\Application|UrlGenerator|mixed|string
      */
     public function getLinkAttribute()
@@ -249,7 +312,7 @@ class Item extends Model
         if ((int) $this->type === 1) {
             return url('tag/'.$this->url);
         } else {
-            return $this->url;
+            return isScriptUrl((string) $this->url) ? '#' : $this->url;
         }
     }
 
@@ -272,13 +335,7 @@ class Item extends Model
 
     public function getLinkTargetAttribute(): string
     {
-        $target = Setting::fetch('window_target');
-
-        if ((int) $this->type === 1 || $target === 'current') {
-            return '';
-        } else {
-            return ' target="'.$target.'"';
-        }
+        return (int) $this->type === 1 ? '' : \getLinkTargetAttribute();
     }
 
     public function getLinkIconAttribute(): string
@@ -420,6 +477,116 @@ class Item extends Model
         }
 
         return $config;
+    }
+
+    /**
+     * Whether the item is for the given app. Items from before app ids only
+     * have a class, which used to be stored with a leading backslash. With
+     * neither, there is no telling which app it was for.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     */
+    public function isForApp(?object $app): bool
+    {
+        return $app !== null && (
+            ($this->appid !== null && $this->appid === $app->appid) ||
+            ($this->class !== null && ltrim($this->class, '\\') === $app->class)
+        );
+    }
+
+    /**
+     * Blank the stored password on this instance, for showing the item in a
+     * form. The key stays, as the config views of some apps read it.
+     */
+    public function hidePassword(): void
+    {
+        $config = json_decode((string) $this->description);
+        if (isset($config->password)) {
+            $config->password = null;
+            $this->description = json_encode($config);
+        }
+    }
+
+    /**
+     * Fill in a password left blank in a submitted config with the stored one,
+     * which may only be used for the same app, at the same server.
+     *
+     * @param  object|null  $app  as Application::single() returns it
+     * @param  string|null  ...$addresses  every address the app is given
+     * @return bool  false when there is a stored password that may not be used
+     */
+    public function fillPassword(array &$config, ?object $app, ?string ...$addresses): bool
+    {
+        // The form's script shows stars for a password that it was not given
+        if (($config['password'] ?? null) === '*****') {
+            $config['password'] = null;
+        }
+        if (! array_key_exists('password', $config) || $config['password'] !== null) {
+            return true;
+        }
+
+        $stored = json_decode((string) $this->description);
+        $password = $stored->password ?? null;
+        if ($password === null || $password === '') {
+            return true;
+        }
+
+        if (! $this->isForApp($app)) {
+            return false;
+        }
+
+        // Some apps build their address from the user name as well, so a new
+        // one must not hold a character that separates the parts of an address.
+        $username = $config['username'] ?? null;
+        if (is_string($username) &&
+            $username !== ($stored->username ?? null) &&
+            strpbrk($username, '/?#') !== false
+        ) {
+            return false;
+        }
+
+        $server = (string) $this->getconfig()->url;
+        foreach ($addresses as $address) {
+            if (! self::isSameServer($server, (string) $address)) {
+                return false;
+            }
+        }
+
+        $config['password'] = $password;
+
+        return true;
+    }
+
+    /**
+     * Whether two addresses have the same scheme, host and port. Ones that
+     * cannot be compared only count as the same when they are identical.
+     */
+    private static function isSameServer(string $first, string $second): bool
+    {
+        [$first, $second] = [trim($first), trim($second)];
+        if ($first === $second) {
+            return true;
+        }
+
+        $uris = [];
+        foreach ([$first, $second] as $address) {
+            // Without a scheme ("nas:8080", "nas/app"), Guzzle and curl use http
+            if (preg_match('~^[^/?#:]+(:\d+)?([/?#]|$)~', $address)) {
+                $address = 'http://'.$address;
+            }
+
+            try {
+                $uri = new Uri($address);
+            } catch (MalformedUriException) {
+                return false;
+            }
+            if ($uri->getScheme() === '' || $uri->getHost() === '') {
+                return false;
+            }
+            $uris[] = $uri;
+        }
+
+        return ! UriComparator::isCrossOrigin(...$uris);
     }
 
     /**
