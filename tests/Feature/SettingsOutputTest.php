@@ -10,6 +10,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Symfony\Component\Yaml\Yaml;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
 
@@ -29,6 +30,7 @@ class SettingsOutputTestSearchApp implements SearchInterface
  */
 class SettingsOutputTest extends TestCase
 {
+    use InstallsAppClasses;
     use InteractsWithSettings;
     use RefreshDatabase;
 
@@ -138,7 +140,7 @@ class SettingsOutputTest extends TestCase
     public function test_search_app_titles_are_shown_as_typed(): void
     {
         $app = Item::factory()->create([
-            'title' => self::TEXT, 'pinned' => 1, 'class' => SettingsOutputTestSearchApp::class,
+            'title' => self::TEXT, 'pinned' => 1, 'class' => $this->installAppClass(SettingsOutputTestSearchApp::class, 'SettingsOutputTestSearchApp'),
         ]);
         $setting = $this->store('search_provider', (string) $app->id);
         $this->store('homepage_search', '1');

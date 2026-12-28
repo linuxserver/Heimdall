@@ -22,6 +22,7 @@
         "phrity/websocket": "^3.6",
         "spatie/laravel-html": "^3.11",
         "spatie/laravel-ignition": "^2.4",
+        "symfony/html-sanitizer": "^8.2.2",
         "symfony/yaml": "^7.0"
     },
     "require-dev": {
