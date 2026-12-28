@@ -4510,7 +4510,7 @@ $.when($.ready).then(() => {
 	const passwordNote = itemForm.data("password-note");
 	const fakePassword = "*****";
 	const getPasswordField = () => $("input[name=\"config[password]\"]").first();
-	if (passwordNote) getPasswordField().filter((index, field) => field.value === "").after($("<small class=\"help\"></small>").text(passwordNote));
+	if (passwordNote) getPasswordField().not("[type=hidden]").filter((index, field) => field.value === "").after($("<small class=\"help\"></small>").text(passwordNote));
 	else if (itemForm.is("[data-password-stored]")) getPasswordField().attr("value", fakePassword);
 	$(".message-container").on("click", ".message-close", (e) => {
 		$(e.delegateTarget).remove();

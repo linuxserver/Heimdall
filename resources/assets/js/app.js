@@ -37,6 +37,7 @@ $.when($.ready).then(() => {
   // or, when the server did not send it back, has to be entered again.
   if (passwordNote) {
     getPasswordField()
+      .not("[type=hidden]")
       .filter((index, field) => field.value === "")
       .after($('<small class="help"></small>').text(passwordNote));
   } else if (itemForm.is("[data-password-stored]")) {

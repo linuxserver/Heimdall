@@ -11,8 +11,12 @@ const NOTE = "Enter it again";
  * @param {string} state what the server says about the password, as attributes
  * @param {string} value the password the server filled in
  * @param {string} override the override url the server filled in
+ * @param {string} type of the password field
  */
-const openForm = async (t, { state = "", value = "", override = "" } = {}) => {
+const openForm = async (
+  t,
+  { state = "", value = "", override = "", type = "password" } = {}
+) => {
   const posts = [];
   const window = await openPage(
     t,
@@ -20,7 +24,7 @@ const openForm = async (t, { state = "", value = "", override = "" } = {}) => {
       <div id="create"><input name="url" value="http://main.test"></div>
       <div id="sapconfig">
         <input name="config[override_url]" value="${override}">
-        <input type="password" name="config[password]" class="config-item"
+        <input type="${type}" name="config[password]" class="config-item"
           data-config="password" value="${value}">
         <button id="test_config"></button>
       </div>
@@ -33,7 +37,7 @@ const openForm = async (t, { state = "", value = "", override = "" } = {}) => {
     posts.push(data);
     return $.Deferred().resolve("").promise();
   };
-  const field = window.document.querySelector("[type=password]");
+  const field = window.document.querySelector('[name="config[password]"]');
 
   return {
     field,
@@ -107,6 +111,12 @@ test("a new password that is gone after a refused save is asked for", async (t) 
   assert.equal(form.field.value, "");
   assert.equal(form.field.nextElementSibling.textContent, NOTE);
   assert.equal(form.saved(), "");
+});
+
+test("an app that hides its password field does not ask for the password", async (t) => {
+  const form = await openForm(t, { state: refused, type: "hidden" });
+
+  assert.equal(form.field.nextElementSibling.id, "test_config");
 });
 
 // The server trims every value it gets, so to a save these are no override
