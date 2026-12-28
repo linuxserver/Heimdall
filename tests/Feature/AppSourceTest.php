@@ -11,12 +11,31 @@ use Tests\Feature\Concerns\FakesAppSource;
 use Tests\TestCase;
 
 /**
- * How often the app source is asked for.
+ * How much, and how often, the app source is asked for.
  */
 class AppSourceTest extends TestCase
 {
     use FakesAppSource;
     use RefreshDatabase;
+
+    private const LIMIT = 10 * 1024 * 1024;
+
+    public function test_a_file_up_to_the_limit_is_given(): void
+    {
+        $this->answerWith(new Response(200, [], str_repeat('0', self::LIMIT)));
+
+        $this->assertSame(self::LIMIT, strlen(app(AppSource::class)->get('list.json')));
+    }
+
+    public function test_a_larger_file_is_not_given_nor_kept_in_full(): void
+    {
+        $mock = $this->answerWith(new Response(200, [], str_repeat('0', self::LIMIT + 100)));
+
+        $this->assertNull(app(AppSource::class)->get('list.json'));
+
+        // cURL ends a download once this takes less than it is given.
+        $this->assertSame(self::LIMIT + 1, $mock->getLastOptions()['sink']->getSize());
+    }
 
     public function test_an_unreachable_source_is_not_asked_for_the_next_file(): void
     {

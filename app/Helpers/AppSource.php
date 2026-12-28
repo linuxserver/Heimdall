@@ -7,8 +7,11 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\DroppingStream;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
+use Psr\Http\Message\RequestInterface;
 use Throwable;
 
 /**
@@ -28,13 +31,17 @@ class AppSource
 {
     public const DEFAULT = 'https://appslist.heimdall.site/';
 
-    private ?HandlerStack $handler;
+    // The list is 330 KB, and the archives are far smaller.
+    private const MAX_BYTES = 10 * 1024 * 1024;
+
+    private HandlerStack $handler;
 
     private bool $unreachable = false;
 
     public function __construct(?HandlerStack $handler = null)
     {
-        $this->handler = $handler;
+        $this->handler = $handler ?? HandlerStack::create();
+        $this->handler->push(self::limitSize());
     }
 
     /**
@@ -55,6 +62,7 @@ class AppSource
         $verify = $source === self::DEFAULT || ! self::skipsVerification();
 
         $options = [
+            'handler' => $this->handler,
             'http_errors' => false,
             'timeout' => $timeout,
             'connect_timeout' => 15,
@@ -66,16 +74,12 @@ class AppSource
             $options['allow_redirects'] = ['protocols' => ['https']];
         }
 
-        if ($this->handler !== null) {
-            $options['handler'] = $this->handler;
-        }
-
         try {
             $response = (new Client($options))->request('GET', $source.$path);
         } catch (GuzzleException | InvalidArgumentException $e) {
             // The second is an APP_SOURCE that is not a valid address.
             $this->unreachable = $e instanceof ConnectException;
-            Log::error('The app source could not be reached: '.$e->getMessage(), ['file' => $path]);
+            Log::error('The app source did not give the file: '.$e->getMessage(), ['file' => $path]);
 
             return null;
         }
@@ -89,7 +93,27 @@ class AppSource
             return null;
         }
 
-        return (string) $response->getBody();
+        $contents = (string) $response->getBody();
+        if (strlen($contents) > self::MAX_BYTES) {
+            Log::error('The file from the app source is too large.', ['file' => $path]);
+
+            return null;
+        }
+
+        return $contents;
+    }
+
+    /**
+     * Ends a download once it is larger than any file should be. Each request
+     * gets a stream of its own: in a shared one, the end of a redirect's page
+     * would follow the contents of a shorter file.
+     */
+    private static function limitSize(): callable
+    {
+        return fn (callable $next) => fn (RequestInterface $request, array $options) => $next(
+            $request,
+            ['sink' => new DroppingStream(Utils::streamFor(), self::MAX_BYTES + 1)] + $options
+        );
     }
 
     /**
