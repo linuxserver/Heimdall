@@ -53,8 +53,8 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
             $app->save();
         }
 
-        // This also runs while Heimdall starts, so do not wait for one
-        // download after the other when the app source just failed.
+        // This also runs while Heimdall starts, so ask for nothing more when
+        // the app source just failed.
         if (! $this->refreshList()) {
             return;
         }
@@ -74,6 +74,8 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
      * Replace the stored list of apps with the app source's. Whatever else the
      * answer is (an error, a network's login page, half a file), the stored
      * list stays, as the item form and app updates depend on it.
+     *
+     * @return bool whether the app source answered with a list
      */
     private function refreshList(): bool
     {
@@ -84,12 +86,17 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
             return false;
         }
 
+        // Written beside the list first: a full disk must not cut that short.
+        $path = storage_path('app/supportedapps.json');
+        $path = realpath($path) ?: $path;
+        $new = $path.'.'.bin2hex(random_bytes(4));
         try {
-            File::replace(storage_path('app/supportedapps.json'), $json, 0666 & ~umask());
+            File::put($new, $json);
+            File::move($new, $path);
         } catch (Throwable $e) {
             Log::error('The list of apps could not be stored: '.$e->getMessage());
-
-            return false;
+        } finally {
+            File::delete($new);
         }
 
         return true;

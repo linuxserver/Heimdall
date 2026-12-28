@@ -167,6 +167,24 @@ class AppListRefreshTest extends TestCase
         $this->assertSame($left, $mock->count());
     }
 
+    public function test_missing_apps_are_downloaded_when_the_list_cannot_be_stored(): void
+    {
+        $this->seed();
+        $app = new Application;
+        $app->forceFill(['appid' => 'mine', 'name' => 'My App', 'sha' => self::SHA]);
+        $app->forceFill(['class' => $app->class()])->save();
+        Item::factory()->create(['class' => $app->class]);
+        // A folder in the list's place cannot be replaced by a file.
+        File::delete(storage_path('app/supportedapps.json'));
+        File::makeDirectory(storage_path('app/supportedapps.json'));
+        $mock = $this->answerWith(new Response(200, [], self::OLD_LIST), new Response(404));
+
+        ProcessApps::dispatchSync();
+
+        $this->assertSame(0, $mock->count());
+        $this->assertSame([storage_path('app/supportedapps.json')], File::glob(storage_path('app/supportedapps*')));
+    }
+
     public static function unreadableLists(): array
     {
         return ['missing' => [null], 'empty' => [''], 'a web page' => ['<html></html>'], 'no apps key' => ['{}']];
