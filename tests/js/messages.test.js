@@ -3,25 +3,18 @@ import { test } from "node:test";
 import { openPage } from "./page.js";
 
 test("messages fade, except one that has to be dismissed", async (t) => {
-  const later = [];
   const window = await openPage(
+    t,
     `<div class="message-container" id="success">Saved</div>
     <div class="message-container" id="question">
       Enter the password again <button class="message-close"></button>
-    </div>`,
-    (page) => {
-      const { setTimeout } = page;
-      Object.assign(page, {
-        setTimeout: (callback, delay) =>
-          delay > 1000 ? later.push(callback) : setTimeout(callback, delay),
-      });
-    }
+    </div>`
   );
-  t.after(() => window.close());
   const message = (id) => window.document.getElementById(id);
+  assert.equal(message("success").style.display, "");
 
-  later.forEach((callback) => callback());
-  await window.$(".message-container").promise();
+  // Skips the wait and the fading
+  window.$(".message-container").finish();
   assert.equal(message("success").style.display, "none");
   assert.equal(message("question").style.display, "");
 

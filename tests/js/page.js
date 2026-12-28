@@ -16,16 +16,16 @@ export const bundle = `(() => {${built("resources/assets/js/index.js")}\n})()`;
 /**
  * Open a page with the given body and run jQuery and the bundle on it.
  *
+ * @param {TestContext} t the test, at the end of which the page is closed
  * @param {string} body
- * @param {function(Window): void} prepare called before any script runs
  * @returns {Promise<Window>} once jQuery's ready callbacks have run
  */
-export const openPage = async (body, prepare = () => {}) => {
+export const openPage = async (t, body) => {
   const { window } = new JSDOM(`<base href="https://heimdall.test/">${body}`, {
     url: "https://heimdall.test/",
     runScripts: "outside-only",
   });
-  prepare(window);
+  t.after(() => window.close());
   window.eval(jquery);
   window.eval(bundle);
   // The way app.js waits, so this comes after it

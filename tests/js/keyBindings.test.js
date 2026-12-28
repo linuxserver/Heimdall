@@ -5,6 +5,7 @@ import { openPage } from "./page.js";
 const pressEnter = async (t, provider) => {
   const opened = [];
   const window = await openPage(
+    t,
     `<div id="search-container">
       <select name="provider"><option>${provider}</option></select>
       <input name="q">
@@ -16,10 +17,9 @@ const pressEnter = async (t, provider) => {
       <section class="item-container" data-name="Plex">
         <a href="https://plex.test/"></a>
       </section>
-    </div>`,
-    (page) => Object.assign(page, { open: (...args) => opened.push(args) })
+    </div>`
   );
-  t.after(() => window.close());
+  window.open = (...args) => opened.push(args);
 
   // The page shows every tile when it opens, so search for one
   const input = window.document.querySelector("input");

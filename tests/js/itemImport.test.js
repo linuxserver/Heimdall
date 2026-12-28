@@ -11,26 +11,22 @@ import { openPage } from "./page.js";
 const importWith = async (t, response) => {
   const field = (name) => `<p data-field="${name}"></p>`;
   const window = await openPage(
+    t,
     `<meta name="csrf-token" content="token">
     <input name="import" type="file">
     <ul class="import-status"></ul>
     <div id="import-modal">
-      ${["loading", "counts", "note", "error", "name", "kind", "items"]
-        .concat("icons", "icons-row")
+      ${"loading counts note error name kind items icons icons-row"
+        .split(" ")
         .map(field)
         .join("")}
       <button data-confirm></button>
-    </div>`,
-    (page) => {
-      Object.assign(page, { fetch: async () => response });
-      Object.assign(page.console, { log() {} });
-      // jsdom has no Blob.arrayBuffer()
-      Object.assign(page.Blob.prototype, {
-        arrayBuffer: async () => new ArrayBuffer(4),
-      });
-    }
+    </div>`
   );
-  t.after(() => window.close());
+  window.fetch = async () => response;
+  window.console.log = () => {};
+  // jsdom has no Blob.arrayBuffer()
+  window.Blob.prototype.arrayBuffer = async () => new ArrayBuffer(4);
 
   const { document } = window;
   const input = document.querySelector("input");

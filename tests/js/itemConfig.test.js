@@ -10,21 +10,23 @@ const NOTE = "Enter it again";
  *
  * @param {string} state what the server says about the password, as attributes
  * @param {string} value the password the server filled in
+ * @param {string} override the override url the server filled in
  */
-const openForm = async (t, { state = "", value = "" } = {}) => {
+const openForm = async (t, { state = "", value = "", override = "" } = {}) => {
   const posts = [];
   const window = await openPage(
+    t,
     `<div id="app"><form id="itemform" data-item-id="3" ${state}>
       <div id="create"><input name="url" value="http://main.test"></div>
       <div id="sapconfig">
+        <input name="config[override_url]" value="${override}">
         <input type="password" name="config[password]" class="config-item"
           data-config="password" value="${value}">
         <button id="test_config"></button>
       </div>
-    </form></div>`,
-    (page) => Object.assign(page, { alert() {} })
+    </form></div>`
   );
-  t.after(() => window.close());
+  window.alert = () => {};
 
   const { $ } = window;
   $.post = (url, { data }) => {
@@ -35,14 +37,16 @@ const openForm = async (t, { state = "", value = "" } = {}) => {
 
   return {
     field,
-    // What a user who types it leaves in the field
+    // What a user who types it leaves in the password field
     type(text) {
       field.value = text;
     },
+    /** The data the Test button sends */
     tested() {
       window.document.querySelector("#test_config").click();
       return posts.at(-1);
     },
+    /** The password that saving sends */
     saved() {
       const form = window.document.querySelector("form");
       form.addEventListener("submit", (event) => event.preventDefault());
@@ -65,7 +69,6 @@ test("stars stand for a stored password, and leave it as it is", async (t) => {
 
 test("stars typed over with the same stars leave the password as it is", async (t) => {
   const form = await openForm(t, { state: stored });
-  form.type("new");
   form.type(STARS);
 
   assert.equal(form.tested().password, "");
@@ -104,4 +107,19 @@ test("a new password that is gone after a refused save is asked for", async (t) 
   assert.equal(form.field.value, "");
   assert.equal(form.field.nextElementSibling.textContent, NOTE);
   assert.equal(form.saved(), "");
+});
+
+// The server trims every value it gets, so to a save these are no override
+["", " ", "   "].forEach((override) => {
+  test(`the url is tested when the override is "${override}"`, async (t) => {
+    const form = await openForm(t, { override });
+
+    assert.equal(form.tested().url, "http://main.test");
+  });
+});
+
+test("an override is tested instead of the url", async (t) => {
+  const form = await openForm(t, { override: " http://override.test " });
+
+  assert.equal(form.tested().url, "http://override.test");
 });

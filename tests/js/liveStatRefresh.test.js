@@ -3,7 +3,6 @@ import { test } from "node:test";
 import { setImmediate as settle } from "node:timers/promises";
 import { JSDOM } from "jsdom";
 
-const SECONDS = 1000;
 let pages = 0;
 
 /**
@@ -35,7 +34,7 @@ const openTile = async (t, ...answers) => {
     async next() {
       const before = requests.length;
       for (let seconds = 1; seconds <= 3600; seconds += 1) {
-        t.mock.timers.tick(1 * SECONDS);
+        t.mock.timers.tick(1000);
         await settle(); // eslint-disable-line no-await-in-loop
         if (requests.length > before) return seconds;
       }
