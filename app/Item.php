@@ -458,7 +458,7 @@ class Item extends Model
 
         $stored = json_decode((string) $this->description);
         $password = $stored->password ?? null;
-        if ($password === null) {
+        if ($password === null || $password === '') {
             return true;
         }
 

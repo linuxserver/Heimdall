@@ -442,9 +442,11 @@ class StoredPasswordTest extends TestCase
         $this->assertKeeps('typed', $item, $response);
     }
 
-    public function test_saving_asks_for_no_password_when_none_was_stored(): void
+    #[TestWith([null])]
+    #[TestWith([''])]
+    public function test_saving_asks_for_no_password_when_none_was_stored(?string $stored): void
     {
-        $item = $this->addItem('http://nas', config: ['password' => null]);
+        $item = $this->addItem('http://nas', config: ['password' => $stored]);
 
         $response = $this->save($item, 'http://other');
 
