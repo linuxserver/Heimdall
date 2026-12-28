@@ -7,7 +7,6 @@ use App\Helpers\AppSource;
 use App\Item;
 use App\Jobs\ProcessApps;
 use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Request;
@@ -18,6 +17,7 @@ use Illuminate\Foundation\Bootstrap\BootProviders;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\FakesAppSource;
 use Tests\TestCase;
 
 /**
@@ -26,6 +26,7 @@ use Tests\TestCase;
  */
 class AppListRefreshTest extends TestCase
 {
+    use FakesAppSource;
     use RefreshDatabase;
 
     private const OLD_LIST = '{"appcount":1,"apps":[{"appid":"old","name":"Old App"}]}';
@@ -64,14 +65,6 @@ class AppListRefreshTest extends TestCase
         parent::tearDown();
 
         (new Filesystem)->deleteDirectory($this->storage);
-    }
-
-    private function answerWith(Response|ConnectException ...$answers): MockHandler
-    {
-        $mock = new MockHandler($answers);
-        $this->app->instance(AppSource::class, new AppSource(HandlerStack::create($mock)));
-
-        return $mock;
     }
 
     private function storedList(): string

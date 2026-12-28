@@ -3,17 +3,15 @@
 namespace Tests\Feature;
 
 use App\Application;
-use App\Helpers\AppSource;
 use App\SupportedApps;
 use Composer\Autoload\ClassLoader;
 use GuzzleHttp\Exception\ConnectException;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\FakesAppSource;
 use Tests\TestCase;
 use ZipArchive;
 
@@ -23,6 +21,7 @@ use ZipArchive;
  */
 class AppInstallTest extends TestCase
 {
+    use FakesAppSource;
     use RefreshDatabase;
 
     private const APP = 'InstallTestApp';
@@ -95,14 +94,6 @@ class AppInstallTest extends TestCase
         ] + $extra;
     }
 
-    private function answerWith(Response|ConnectException ...$answers): MockHandler
-    {
-        $mock = new MockHandler($answers);
-        $this->app->instance(AppSource::class, new AppSource(HandlerStack::create($mock)));
-
-        return $mock;
-    }
-
     private function install(string $archive, string $name = self::APP): bool
     {
         $this->answerWith(new Response(200, [], $archive));
@@ -130,7 +121,7 @@ class AppInstallTest extends TestCase
     {
         $files = [];
         foreach (File::allFiles($this->folder, true) as $file) {
-            $files[str_replace($this->folder.'/', '', $file->getPathname())] = $file->getContents();
+            $files[$file->getRelativePathname()] = $file->getContents();
         }
         ksort($files);
 
@@ -376,35 +367,35 @@ class AppInstallTest extends TestCase
         $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
     }
 
-    public function test_a_private_app_works_without_the_app_source(): void
+    private function assertLoadsWithoutADownload(): void
     {
-        $this->registerLocally();
         $mock = $this->answerWith(new Response(404));
 
         $this->assertSame(self::APP, Application::getApp('install-test')->name);
 
         $this->assertSame(1, $mock->count());
+    }
+
+    public function test_a_private_app_works_without_the_app_source(): void
+    {
+        $this->registerLocally();
+
+        $this->assertLoadsWithoutADownload();
     }
 
     public function test_a_listed_app_without_a_sha_uses_the_local_folder(): void
     {
         $this->registerLocally();
         $this->listApp([]);
-        $mock = $this->answerWith(new Response(404));
 
-        $this->assertSame(self::APP, Application::getApp('install-test')->name);
-
-        $this->assertSame(1, $mock->count());
+        $this->assertLoadsWithoutADownload();
     }
 
     public function test_a_private_app_whose_folder_is_gone_does_not_fail(): void
     {
         $this->registerLocally();
         File::deleteDirectory(app_path('SupportedApps/'.self::APP));
-        $mock = $this->answerWith(new Response(404));
 
-        $this->assertSame(self::APP, Application::getApp('install-test')->name);
-
-        $this->assertSame(1, $mock->count());
+        $this->assertLoadsWithoutADownload();
     }
 }

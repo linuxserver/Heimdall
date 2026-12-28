@@ -5,12 +5,11 @@ namespace Tests\Feature;
 use App\Helpers\AppSource;
 use App\Setting;
 use App\SupportedApps;
-use GuzzleHttp\Handler\MockHandler;
-use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Schema;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\FakesAppSource;
 use Tests\TestCase;
 
 /**
@@ -19,6 +18,7 @@ use Tests\TestCase;
  */
 class AppSourceTlsTest extends TestCase
 {
+    use FakesAppSource;
     use RefreshDatabase;
 
     private const SHA = '0371d3bff0265d5a33bbcb8d6b06869420acc184';
@@ -30,9 +30,9 @@ class AppSourceTlsTest extends TestCase
         $this->seed();
     }
 
-    private function skipTlsVerification(string $value): void
+    private function skipTlsVerification(): void
     {
-        Setting::where('key', 'skip_tls_verification')->update(['value' => $value]);
+        Setting::where('key', 'skip_tls_verification')->update(['value' => '1']);
     }
 
     /**
@@ -41,8 +41,7 @@ class AppSourceTlsTest extends TestCase
     private function requestOptions(string $source): array
     {
         config(['app.appsource' => $source]);
-        $mock = new MockHandler([new Response(404), new Response(404)]);
-        $this->app->instance(AppSource::class, new AppSource(HandlerStack::create($mock)));
+        $mock = $this->answerWith(new Response(404), new Response(404));
 
         SupportedApps::getList();
         $list = $mock->getLastOptions();
@@ -78,7 +77,7 @@ class AppSourceTlsTest extends TestCase
     #[DataProvider('defaultSources')]
     public function test_the_default_source_is_verified_with_the_setting_on(string $source): void
     {
-        $this->skipTlsVerification('1');
+        $this->skipTlsVerification();
 
         $this->assertVerified(true, $source);
     }
@@ -97,7 +96,7 @@ class AppSourceTlsTest extends TestCase
 
     public function test_a_self_hosted_source_is_not_verified_with_the_setting_on(): void
     {
-        $this->skipTlsVerification('1');
+        $this->skipTlsVerification();
 
         $this->assertVerified(false, 'https://heimdall.local/');
     }
