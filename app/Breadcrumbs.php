@@ -26,7 +26,9 @@ class Breadcrumbs
 
         switch ($name) {
             case 'tags.show':
-                $tag = Item::tagPage($route->parameter('slug'), $request)->first();
+                // tag/{slug} and tags/{tag} both open the page
+                $slug = $route->parameter('slug') ?? $route->parameter('tag');
+                $tag = Item::tagPage($slug, $request)->first();
                 if ($tag) {
                     $crumbs[] = self::crumb($tag->title, $tag->link, 'tag');
                 }
