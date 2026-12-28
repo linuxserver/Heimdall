@@ -5125,7 +5125,7 @@ var updateStatus = ({ item, errors }) => {
 	icon.className = ok ? "fas fa-circle-check" : "fas fa-circle-xmark";
 	const statusLine = document.createElement("li");
 	statusLine.className = ok ? "success" : "fail";
-	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors[0]} `);
+	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors[0].message} `);
 	document.querySelector(".import-status").append(statusLine);
 };
 /**
@@ -5136,9 +5136,18 @@ function clearStatus() {
 	statusContainer.innerHTML = "";
 }
 /**
+* What a failed validation says is wrong with the item, or "" for any other
+* answer.
+*
+* @param {Response} response
+* @returns {Promise<string>}
+*/
+var validationMessages = (response) => response.status === 422 ? response.json().then(({ errors }) => Object.values(errors).flat().join(" ")).catch(() => "") : Promise.resolve("");
+/**
 * Rejects when the server refuses the item, which fetch() does not do on its
-* own. Asking for JSON makes a failed validation answer 422 instead of a
-* redirect that fetch() would follow to a 200.
+* own, with what validation said as the error's reason. Asking for JSON makes a
+* failed validation answer 422 instead of a redirect that fetch() would follow
+* to a 200.
 *
 * @param {object} data
 * @param {string} csrfToken
@@ -5154,8 +5163,10 @@ var postToApi = (data, csrfToken) => fetch(IMPORT_API_URL, {
 	},
 	body: JSON.stringify(data)
 }).then((response) => {
-	if (!response.ok) throw new Error(`Failed to create item: ${data.title}`);
-	return response;
+	if (response.ok) return response;
+	return validationMessages(response).then((reason) => {
+		throw Object.assign(/* @__PURE__ */ new Error("Item refused"), { reason });
+	});
 });
 /**
 *
@@ -5209,7 +5220,7 @@ var importItems = (items) => {
 		const errors = [];
 		fetchAppDetails(item.appid).catch(() => errors.push(/* @__PURE__ */ new Error(`Failed to find app id: ${item.appid}`))).then((appDetails) => {
 			return postToApi(mergeItemWithAppDetails(item, appDetails), getCSRFToken());
-		}).catch(() => errors.push(/* @__PURE__ */ new Error(`Failed to create item: ${item.title}`))).finally(() => {
+		}).catch(({ reason }) => errors.push(new Error(reason || `Failed to create item: ${item.title}`))).finally(() => {
 			updateStatus({
 				item,
 				errors
