@@ -2,12 +2,14 @@
 
 namespace App\Helpers;
 
+use App\Setting;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\HandlerStack;
 use Illuminate\Support\Facades\Log;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
+use Throwable;
 
 /**
  * Fetches files from the app source (APP_SOURCE): the list of apps and each
@@ -15,9 +17,14 @@ use Psr\Http\Message\ResponseInterface;
  *
  * The app source is chosen by whoever runs Heimdall and is often a server on
  * their own network, so SafeUrlFetcher's address checks do not apply to it.
+ *
+ * The archives hold PHP that Heimdall runs, so the source's certificate is
+ * checked. See skipsVerification() for the one exception.
  */
 class AppSource
 {
+    public const DEFAULT = 'https://appslist.heimdall.site/';
+
     private ?HandlerStack $handler;
 
     public function __construct(?HandlerStack $handler = null)
@@ -33,12 +40,18 @@ class AppSource
      */
     public function get(string $path, int $timeout = 15): ?ResponseInterface
     {
+        $isDefault = self::isDefault();
+
         $options = [
             'http_errors' => false,
             'timeout' => $timeout,
             'connect_timeout' => 15,
-            'verify' => false,
+            'verify' => $isDefault || ! self::skipsVerification(),
         ];
+
+        if ($isDefault) {
+            $options['allow_redirects'] = ['protocols' => ['https']];
+        }
 
         if ($this->handler !== null) {
             $options['handler'] = $this->handler;
@@ -51,6 +64,31 @@ class AppSource
             Log::error('The app source could not be reached: '.$e->getMessage(), ['file' => $path]);
 
             return null;
+        }
+    }
+
+    /**
+     * Whether APP_SOURCE is the public app source, however it is written. One
+     * without a readable host counts as such.
+     */
+    private static function isDefault(): bool
+    {
+        $host = parse_url((string) config('app.appsource'), PHP_URL_HOST) ?: '';
+
+        return in_array(strtolower(rtrim($host, '.')), ['', parse_url(self::DEFAULT, PHP_URL_HOST)], true);
+    }
+
+    /**
+     * Whether a self-hosted source may use a certificate that cannot be
+     * checked, by the setting that allows it for the user's other servers.
+     */
+    private static function skipsVerification(): bool
+    {
+        try {
+            return (bool) Setting::fetch('skip_tls_verification');
+        } catch (Throwable) {
+            // There may be no settings yet while Heimdall is being set up.
+            return false;
         }
     }
 }

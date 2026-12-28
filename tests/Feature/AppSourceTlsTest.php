@@ -1,0 +1,111 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Helpers\AppSource;
+use App\Setting;
+use App\SupportedApps;
+use GuzzleHttp\Handler\MockHandler;
+use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\Response;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Schema;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\TestCase;
+
+/**
+ * The app source's certificate is checked. Only a self-hosted source may go
+ * without, when skip_tls_verification is on.
+ */
+class AppSourceTlsTest extends TestCase
+{
+    use RefreshDatabase;
+
+    private const SHA = '0371d3bff0265d5a33bbcb8d6b06869420acc184';
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+    }
+
+    private function skipTlsVerification(string $value): void
+    {
+        Setting::where('key', 'skip_tls_verification')->update(['value' => $value]);
+    }
+
+    /**
+     * The options the list and an archive were requested with.
+     */
+    private function requestOptions(string $source): array
+    {
+        config(['app.appsource' => $source]);
+        $mock = new MockHandler([new Response(404), new Response(404)]);
+        $this->app->instance(AppSource::class, new AppSource(HandlerStack::create($mock)));
+
+        SupportedApps::getList();
+        $list = $mock->getLastOptions();
+        SupportedApps::getFiles((object) ['name' => 'Emby', 'sha' => self::SHA]);
+        $this->assertSame(0, $mock->count());
+
+        return [$list, $mock->getLastOptions()];
+    }
+
+    private function assertVerified(bool $expected, string $source): void
+    {
+        foreach ($this->requestOptions($source) as $options) {
+            $this->assertSame($expected, $options['verify'], $source);
+        }
+    }
+
+    public static function defaultSources(): array
+    {
+        return [
+            'as shipped' => ['https://appslist.heimdall.site/'],
+            'another case' => ['HTTPS://AppsList.Heimdall.Site/'],
+            'with the port' => ['https://appslist.heimdall.site:443/'],
+            'as a full domain name' => ['https://appslist.heimdall.site./'],
+        ];
+    }
+
+    #[DataProvider('defaultSources')]
+    public function test_the_default_source_is_verified(string $source): void
+    {
+        $this->assertVerified(true, $source);
+    }
+
+    #[DataProvider('defaultSources')]
+    public function test_the_default_source_is_verified_with_the_setting_on(string $source): void
+    {
+        $this->skipTlsVerification('1');
+
+        $this->assertVerified(true, $source);
+    }
+
+    public function test_the_default_source_only_redirects_to_https(): void
+    {
+        foreach ($this->requestOptions(AppSource::DEFAULT) as $options) {
+            $this->assertSame(['https'], $options['allow_redirects']['protocols']);
+        }
+    }
+
+    public function test_a_self_hosted_source_is_verified(): void
+    {
+        $this->assertVerified(true, 'https://heimdall.local/');
+    }
+
+    public function test_a_self_hosted_source_is_not_verified_with_the_setting_on(): void
+    {
+        $this->skipTlsVerification('1');
+
+        $this->assertVerified(false, 'https://heimdall.local/');
+    }
+
+    public function test_a_self_hosted_source_is_verified_while_there_is_no_settings_table(): void
+    {
+        Schema::drop('settings');
+
+        $this->assertVerified(true, 'https://heimdall.local/');
+    }
+}
