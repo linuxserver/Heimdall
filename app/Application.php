@@ -5,6 +5,7 @@ namespace App;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Throwable;
 
@@ -133,29 +134,44 @@ class Application extends Model
     {
         Log::debug("Get app triggered for: $appid");
 
-        $localapp = self::where('appid', $appid)->first();
         $app = self::single($appid);
-
-        $application = ($localapp) ? $localapp : new self;
-
-        // Files missing? || app not in db || old sha version
-        if (! file_exists(app_path('SupportedApps/'.className($app->name))) ||
-            ! $localapp ||
-            $localapp->sha !== ($app->sha ?? null)
-        ) {
-            $gotFiles = SupportedApps::getFiles($app);
-            if ($gotFiles) {
-                try {
-                    $app = SupportedApps::saveApp($app, $application);
-                } catch (Throwable $e) {
-                    // One app that does not work must not keep Heimdall from
-                    // starting, or the other apps from being updated.
-                    Log::error('The app '.$app->name.' could not be registered: '.$e->getMessage());
-                }
-            }
+        if (self::isCurrent($app)) {
+            return $app;
         }
 
-        return $app;
+        try {
+            // Two requests at once could record one version with the files of
+            // another. The second waits for as long as a download may take,
+            // and then mostly finds the app in place.
+            return Cache::lock('get-app-'.$appid, 90)->block(60, fn () => self::install(self::single($appid)));
+        } catch (Throwable $e) {
+            // One app that does not work must not keep Heimdall from
+            // starting, or the other apps from being updated.
+            Log::error('The app '.$app->name.' could not be registered: '.($e->getMessage() ?: $e::class));
+
+            return $app;
+        }
+    }
+
+    /**
+     * Whether the installed version of an app is the one $app describes.
+     */
+    private static function isCurrent(object $app): bool
+    {
+        $localapp = self::where('appid', $app->appid)->first();
+
+        return $localapp !== null
+            && $localapp->sha === ($app->sha ?? null)
+            && file_exists(app_path('SupportedApps/'.className($app->name)));
+    }
+
+    private static function install(object $app): object
+    {
+        if (self::isCurrent($app) || ! SupportedApps::getFiles($app)) {
+            return $app;
+        }
+
+        return SupportedApps::saveApp($app, self::where('appid', $app->appid)->first() ?? new self);
     }
 
     /**

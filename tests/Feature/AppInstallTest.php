@@ -12,7 +12,9 @@ use GuzzleHttp\Psr7\Response;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Artisan;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Sleep;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\FakesAppSource;
 use Tests\TestCase;
@@ -529,6 +531,24 @@ class AppInstallTest extends TestCase
         $this->answerWith(new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2']))));
         Application::getApp('install-test');
         $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
+    }
+
+    public function test_an_app_that_another_request_installs_is_not_downloaded_again(): void
+    {
+        $this->listApp(['sha' => self::SHA]);
+        $mock = $this->answerWith(new Response(404));
+        $lock = Cache::lock('get-app-install-test', 90);
+        $this->assertTrue($lock->get());
+        Sleep::fake();
+        Sleep::whenFakingSleep(function () use ($lock) {
+            $this->registerLocally(['sha' => self::SHA]);
+            $lock->release();
+        });
+
+        $this->assertSame(self::APP, Application::getApp('install-test')->name);
+
+        $this->assertSame(1, $mock->count());
+        $this->assertSame(self::SHA, Application::find('install-test')->sha);
     }
 
     public function test_an_app_that_is_installed_from_its_database_row_keeps_its_icon(): void
