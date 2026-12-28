@@ -54,6 +54,7 @@ class SettingsOutputTest extends TestCase
      */
     private function searchFormWith(array $providers): string
     {
+        $original = storage_path();
         $storage = sys_get_temp_dir().'/'.uniqid('heimdall-storage-');
         File::ensureDirectoryExists($storage.'/app');
         File::put($storage.'/app/searchproviders.yaml', Yaml::dump($providers));
@@ -62,6 +63,7 @@ class SettingsOutputTest extends TestCase
         try {
             return Search::form();
         } finally {
+            $this->app->useStoragePath($original);
             File::deleteDirectory($storage);
         }
     }
@@ -98,8 +100,17 @@ class SettingsOutputTest extends TestCase
             $this->assertStringContainsString('href="'.e(asset('storage/'.self::TEXT)).'"', $html);
             $this->assertStringNotContainsString(self::TEXT, $html);
         }
-        // The page uses it as its own background as well
-        $this->assertShownAsText('/settings', ' style="background-image: url(storage/'.self::ESCAPED.')"');
+    }
+
+    public function test_the_background_address_is_percent_encoded_in_the_style(): void
+    {
+        $this->store('background_image', 'backgrounds/A & (B) \'c\'; "d".png');
+
+        $this->get('/')->assertOk()->assertSee(
+            '<div id="app" style="background-image: url(storage/backgrounds/'
+                .'A%20%26%20%28B%29%20%27c%27%3B%20%22d%22.png)">',
+            false
+        );
     }
 
     public function test_tag_titles_are_shown_as_typed(): void

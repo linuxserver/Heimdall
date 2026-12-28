@@ -79,7 +79,9 @@ class AppServiceProvider extends ServiceProvider
                 $trianglify = 'true';
                 $trianglify_seed = Setting::fetch('trianglify_seed');
             } elseif ($bg_image = Setting::fetch('background_image')) {
-                $alt_bg = ' style="background-image: url(storage/'.e($bg_image).')"';
+                // Percent-encoded, the path is a plain address in CSS and HTML alike
+                $path = implode('/', array_map('rawurlencode', explode('/', $bg_image)));
+                $alt_bg = ' style="background-image: url(storage/'.$path.')"';
             }
 
             $allusers = User::all();
