@@ -91,6 +91,7 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
         $path = realpath($path) ?: $path;
         $new = $path.'.'.bin2hex(random_bytes(4));
         try {
+            File::ensureDirectoryExists(dirname($path));
             File::put($new, $json);
             File::move($new, $path);
         } catch (Throwable $e) {

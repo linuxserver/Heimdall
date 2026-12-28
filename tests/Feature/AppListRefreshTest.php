@@ -94,6 +94,16 @@ class AppListRefreshTest extends TestCase
         $this->assertGreaterThan(600, Application::apps()->count());
     }
 
+    public function test_the_list_is_stored_when_its_folder_is_missing(): void
+    {
+        File::deleteDirectory(storage_path('app'));
+        $this->answerWith(new Response(200, [], self::OLD_LIST));
+
+        ProcessApps::dispatchSync();
+
+        $this->assertSame(self::OLD_LIST, $this->storedList());
+    }
+
     public static function answersWithoutAList(): array
     {
         $list = '{"apps":[{"appid":"new","name":"New App"}]}';
