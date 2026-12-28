@@ -447,6 +447,17 @@ class ItemAccessTest extends TestCase
         }
     }
 
+    public function test_a_tag_id_that_is_not_a_number_is_not_the_home_tag(): void
+    {
+        foreach (['Word' => ['media'], 'Blank' => [''], 'Fraction' => ['0.5'], 'List' => [['0']]] as $title => $tags) {
+            $this->post('items', ['title' => $title, 'url' => 'http://filed.test', 'appid' => 'null', 'tags' => $tags])
+                ->assertRedirect(route('dash'));
+
+            $id = DB::table('items')->where('title', $title)->value('id');
+            $this->assertDatabaseMissing('item_tag', ['item_id' => $id]);
+        }
+    }
+
     public function test_saving_an_item_keeps_it_under_its_tags_in_the_trash(): void
     {
         $tag = $this->addRow(1, ['type' => 1]);

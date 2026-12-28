@@ -380,7 +380,11 @@ class ItemController extends Controller
 
         // Only tags the visitor can see, whichever ids were sent. Those in the
         // trash count: the form always offers the home tag, even from there.
-        $tags = Item::ofType('tag')->withTrashed()->findMany((array)$request->tags);
+        // Anything but a whole number is left out, as the query reads it as 0.
+        $tags = Item::ofType('tag')->withTrashed()->findMany(array_filter(
+            (array)$request->tags,
+            fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false
+        ));
         // The form does not show which of its tags are in the trash, so the
         // item stays under those and is there again when they are restored.
         $trashed = $item->parents()->ofType('tag')->onlyTrashed()->get();
