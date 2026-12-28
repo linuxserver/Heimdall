@@ -8,10 +8,16 @@ use Dom\HTMLDocument;
 use Dom\Node;
 use Dom\Text;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\RunInSeparateProcess;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\HtmlSanitizer\Parser\NativeParser;
+use Symfony\Component\HtmlSanitizer\Parser\ParserInterface;
 
 class LiveStatsHtmlTest extends TestCase
 {
+    /** In bytes. The longest view of an app has little more than 1 KB, without its images. */
+    private const MAX_MARKUP = 20_000;
+
     /**
      * What a browser makes of $html, written out as lines: the elements with
      * the attributes that matter for how they look, and the text.
@@ -159,14 +165,103 @@ class LiveStatsHtmlTest extends TestCase
         $clean = LiveStatsHtml::clean(str_repeat('é ', 500_000).'<script>a()</script>');
 
         $this->assertNotSame('', $clean);
-        $this->assertLessThanOrEqual(50_000, strlen($clean));
+        $this->assertLessThanOrEqual(self::MAX_MARKUP, strlen($clean));
     }
 
-    public function test_the_data_of_an_image_does_not_count_as_text(): void
+    /** A parser that keeps what it is given in $parsed. Too much of it could take minutes to parse. */
+    private function recordingParser(): ParserInterface
     {
-        $html = '<img src="data:image/png;base64,'.str_repeat('AAAA', 100_000).'" /><b>5</b>';
+        return new class(self::MAX_MARKUP) implements ParserInterface
+        {
+            public array $parsed = [];
+
+            public function __construct(private int $max)
+            {
+            }
+
+            public function parse(string $html, string $context = 'body'): ?Node
+            {
+                $this->parsed[] = $html;
+
+                return strlen($html) > $this->max ? null : (new NativeParser)->parse($html, $context);
+            }
+        };
+    }
+
+    /** Each of them longer than all that is read */
+    public static function longMarkup(): array
+    {
+        $image = 'data:image/png;base64,';
+        $attributes = implode('/', range(1, 200_000));
+
+        return [
+            'text' => [str_repeat('a ', 600_000)],
+            'elements' => [str_repeat('<b>5</b>', 150_000)],
+            'elements inside each other' => [str_repeat('<div>', 240_000)],
+            'attributes' => ['<b '.str_replace('/', ' ', $attributes).'>5</b>'],
+            'attributes with a slash between them' => ['<b '.$attributes.'>5</b>'],
+            'attributes after the start of an image' => ['<b ;base64,'.$attributes.'>5</b>'],
+            'attributes after an image' => ['<img src="'.$image.'AAAA"'.$attributes.'>'],
+            'attributes after an open image' => ['<img src="'.$image.$attributes.'>'],
+            'attributes after an image without quotes' => ['<img src='.$image.' '.$attributes.'>'],
+            'attributes after an image with two kinds of quotes' => ['<img src="'.$image.$attributes."'>"],
+            'another attribute that looks like an image' => ['<b title="'.$image.$attributes.'">5</b>'],
+            'a class' => ['<b class="'.str_repeat('title ', 200_000).'">5</b>'],
+            'a style' => ['<b style="'.str_repeat('color:red;', 120_000).'">5</b>'],
+            'entities' => [str_repeat('&amp;', 240_000)],
+            'many small images' => [str_repeat('<img src="'.$image.'AAAA">', 40_000)],
+        ];
+    }
+
+    #[DataProvider('longMarkup')]
+    public function test_only_a_limited_length_is_parsed(string $html): void
+    {
+        $parser = $this->recordingParser();
+
+        LiveStatsHtml::clean($html, $parser);
+
+        // The time that takes can grow with the square of the length
+        $this->assertCount(1, $parser->parsed);
+        $this->assertLessThanOrEqual(self::MAX_MARKUP, strlen($parser->parsed[0]));
+    }
+
+    /** In a process of its own, as PCRE keeps what it has compiled */
+    #[RunInSeparateProcess]
+    public function test_the_length_is_limited_when_the_images_cannot_be_found(): void
+    {
+        ini_set('pcre.jit', '0');
+        $pattern = (new \ReflectionClassConstant(LiveStatsHtml::class, 'IMAGE'))->getValue();
+        $html = '<img src="data:image/png;base64,'.str_repeat('AAAA', 100_000).'"><b onclick="a()">5</b>';
+        $failed = 0;
+
+        // How much the pattern needs depends on the version of PCRE
+        foreach (range(1, 10) as $limit) {
+            ini_set('pcre.backtrack_limit', (string) $limit);
+            $parser = $this->recordingParser();
+
+            $this->assertStringNotContainsString('onclick', LiveStatsHtml::clean($html, $parser));
+
+            foreach ($parser->parsed as $parsed) {
+                $this->assertLessThanOrEqual(self::MAX_MARKUP, strlen($parsed));
+                $failed += preg_replace($pattern, '', $html) === null ? 1 : 0;
+            }
+        }
+        $this->assertGreaterThan(0, $failed, 'The images were always found');
+    }
+
+    public function test_images_do_not_count_as_markup(): void
+    {
+        $html = '<img src="data:image/png;base64,'.str_repeat('AAAA', 100_000).'" /><b>5</b>'
+            .str_repeat('<img src="data:image/gif;base64,'.str_repeat('BBBB', 200).'" />', 100).'<b>6</b>';
 
         $this->assertSame($html, LiveStatsHtml::clean($html));
+    }
+
+    public function test_an_image_that_is_not_kept_does_not_count_as_markup(): void
+    {
+        $image = '<img src="data:image/svg+xml;base64,'.str_repeat('AAAA', 100_000).'">';
+
+        $this->assertSame('<img /><b>5</b>', LiveStatsHtml::clean($image.'<b>5</b>'));
     }
 
     public function test_a_very_large_image_is_left_out(): void
@@ -176,10 +271,38 @@ class LiveStatsHtmlTest extends TestCase
         $this->assertSame('<b>5</b>', LiveStatsHtml::clean('<b>5</b>'.$image));
     }
 
-    public function test_only_unbroken_data_is_not_counted_as_text(): void
+    public function test_a_very_long_answer_is_not_cut_off_inside_a_character(): void
     {
-        $clean = LiveStatsHtml::clean('<p x=";base64,'.str_repeat('AAAA ', 20_000).'">5</p>');
+        $image = '<img src="data:image/png;base64,'.str_repeat('AAAA', 249_980).'" />';
+        $text = str_repeat('é', 100);
+        // One of the two ends in the middle of an "é"
+        foreach (['5', '55'] as $start) {
+            $clean = LiveStatsHtml::clean($start.$image.$text);
 
-        $this->assertSame('', $clean);
+            $this->assertStringStartsWith($start.$image.'é', $clean);
+            $this->assertStringEndsWith('é', $clean);
+            $this->assertLessThan(strlen($start.$image.$text), strlen($clean));
+        }
+    }
+
+    public function test_an_image_is_put_back_only_where_an_image_can_be(): void
+    {
+        $image = 'src="data:image/png;base64,AAAA"';
+
+        foreach (['<b '.$image.'>5</b>', '<!-- '.$image.' -->5', "<b title='".$image."'>5</b>", $image] as $html) {
+            $this->assertStringNotContainsString('AAAA', LiveStatsHtml::clean($html));
+        }
+    }
+
+    public function test_the_name_in_the_place_of_an_image_cannot_be_known(): void
+    {
+        $parser = $this->recordingParser();
+        $html = '<img src="data:image/png;base64,AAAA">';
+
+        LiveStatsHtml::clean($html, $parser);
+        $clean = LiveStatsHtml::clean($html.$parser->parsed[0], $parser);
+
+        $this->assertStringNotContainsString('AAAA', implode($parser->parsed));
+        $this->assertSame('<img src="data:image/png;base64,AAAA" /><img />', $clean);
     }
 }

@@ -5,6 +5,7 @@ namespace App\Services;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizer;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerAction;
 use Symfony\Component\HtmlSanitizer\HtmlSanitizerConfig;
+use Symfony\Component\HtmlSanitizer\Parser\ParserInterface;
 use Symfony\Component\HtmlSanitizer\Visitor\AttributeSanitizer\AttributeSanitizerInterface;
 
 /**
@@ -64,32 +65,60 @@ class LiveStatsHtml implements AttributeSanitizerInterface
     ];
 
     /**
-     * In bytes, without the data of images. Far more than fits in a tile. The
+     * In bytes, with the images taken out. Far more than fits in a tile. The
      * time that reading takes can grow with the square of this.
      */
-    private const MAX_MARKUP = 50_000;
+    private const MAX_MARKUP = 20_000;
 
-    /** In bytes, with the data of images, which takes hardly any time to read */
+    /** In bytes, with the images */
     private const MAX_LENGTH = 1_000_000;
 
-    /** Only without spaces, as text with spaces can be many attributes */
-    private const IMAGE_DATA = '~;base64,\K[a-z0-9+/=]{1000,}+~i';
+    /**
+     * An image inside the HTML: the whole value of a src attribute, between its
+     * quotes. Every repetition is possessive, so that a long text without a
+     * closing quote is read only once. It starts at the "=", as without its
+     * compiler PCRE looks for both cases of a letter up to the end each time.
+     */
+    private const IMAGE = '~(?<=\bsrc)=\s*+(["\'])\K\s*+data:[^"\'<>]*+(?=\1)~i';
 
-    public static function clean(string $html): string
+    /** @param array<string, string> $images Those taken out, by what is in their place */
+    private function __construct(private array $images)
     {
-        $markup = strlen(preg_replace(self::IMAGE_DATA, '', $html));
-
-        return (new HtmlSanitizer(self::config($markup > self::MAX_MARKUP ? self::MAX_MARKUP : self::MAX_LENGTH)))
-            ->sanitize($html);
     }
 
-    private static function config(int $maxLength): HtmlSanitizerConfig
+    /**
+     * The parser never gets more than MAX_MARKUP, whatever the HTML looks like.
+     * Images take most of the room, so those are replaced by a short name
+     * before that and put back when the src of an img is cleaned. The names are
+     * random, so the HTML cannot hold one of its own.
+     *
+     * @param ParserInterface|null $parser For tests, to see what is parsed
+     */
+    public static function clean(string $html, ?ParserInterface $parser = null): string
+    {
+        // Not in the middle of a character, as invalid text is left out as a whole
+        $html = mb_strcut($html, 0, self::MAX_LENGTH, 'UTF-8');
+
+        $images = [];
+        $prefix = bin2hex(random_bytes(16)).'-';
+        $markup = preg_replace_callback(self::IMAGE, function (array $match) use (&$images, $prefix): string {
+            $name = $prefix.count($images);
+            $images[$name] = $match[0];
+
+            return $name;
+        }, $html);
+
+        // Without the images taken out, the same limit applies to all of it
+        return (new HtmlSanitizer(self::config($images), $parser))->sanitize($markup ?? $html);
+    }
+
+    private static function config(array $images): HtmlSanitizerConfig
     {
         $config = (new HtmlSanitizerConfig)
             ->defaultAction(HtmlSanitizerAction::Block)
             ->allowMediaSchemes(['data'])
-            ->withAttributeSanitizer(new self)
-            ->withMaxInputLength($maxLength);
+            ->withAttributeSanitizer(new self($images))
+            ->withMaxInputLength(self::MAX_MARKUP);
 
         foreach (self::TEXT_ELEMENTS as $element) {
             $config = $config->allowElement($element, ['class', 'style', 'title']);
@@ -124,6 +153,7 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         return match ($attribute) {
             'class' => $this->classes($value),
             'style' => $this->style($value),
+            'src' => $this->plainValue($attribute, $this->images[$value] ?? $value),
             default => $this->plainValue($attribute, $value),
         };
     }
