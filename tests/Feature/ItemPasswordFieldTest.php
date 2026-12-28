@@ -25,11 +25,11 @@ class ItemPasswordFieldTest extends TestCase
         $this->seed();
     }
 
-    private function editPage(?string $config): TestResponse
+    private function editPage(?string $config, array $session = []): TestResponse
     {
         $item = Item::factory()->create(['description' => $config]);
 
-        return $this->get(route('items.edit', $item->id))->assertOk();
+        return $this->withSession($session)->get(route('items.edit', $item->id))->assertOk();
     }
 
     public function test_the_form_says_that_a_password_is_stored(): void
@@ -59,5 +59,26 @@ class ItemPasswordFieldTest extends TestCase
 
         // Only on that page
         $this->get($page)->assertDontSee('data-password-note', false);
+    }
+
+    public function test_a_message_about_the_password_stays_until_it_is_dismissed(): void
+    {
+        $this->editPage(null, ['errors' => $this->errors('password')])
+            ->assertSee('data-stays', false)
+            ->assertSee('class="message-close"', false);
+    }
+
+    public function test_other_messages_do_not_stay(): void
+    {
+        $this->editPage(null, ['errors' => $this->errors('title')])
+            ->assertSee('alert-danger', false)
+            ->assertDontSee('data-stays', false)
+            ->assertDontSee('class="message-close"', false);
+    }
+
+    private function errors(string $field): \Illuminate\Support\ViewErrorBag
+    {
+        return (new \Illuminate\Support\ViewErrorBag)
+            ->put('default', new \Illuminate\Support\MessageBag([$field => 'A message']));
     }
 }

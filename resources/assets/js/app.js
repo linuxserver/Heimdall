@@ -43,11 +43,13 @@ $.when($.ready).then(() => {
     getPasswordField().attr("value", fakePassword);
   }
 
-  if ($(".message-container").length) {
-    setTimeout(() => {
-      $(".message-container").fadeOut();
-    }, 3500);
-  }
+  $(".message-container")
+    .on("click", ".message-close", (e) => {
+      $(e.delegateTarget).remove();
+    })
+    .not("[data-stays]")
+    .delay(3500)
+    .fadeOut();
 
   function readURL(input) {
     if (input.files && input.files[0]) {

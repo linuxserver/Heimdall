@@ -8,13 +8,13 @@
     "src": "node_modules/select2/dist/js/select2.min.js"
   },
   "resources/assets/js/index.js": {
-    "file": "assets/index-DF0lZMch.js",
+    "file": "assets/index-DRfzW26s.js",
     "name": "index",
     "src": "resources/assets/js/index.js",
     "isEntry": true
   },
   "resources/assets/sass/app.scss": {
-    "file": "assets/app-9WprmCul.css",
+    "file": "assets/app-BcIWEVIZ.css",
     "name": "app",
     "names": [
       "app.css"
