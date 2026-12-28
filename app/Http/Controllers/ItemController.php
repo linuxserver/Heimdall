@@ -196,7 +196,10 @@ class ItemController extends Controller
         // Get the item
         $item = Item::find($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
-            $app = Application::where('class', $item->class)->first();
+            // By the class each app has now: a stored one, of the item or of
+            // the app, can have a leading backslash, and an app may have none.
+            $class = ltrim($item->class, '\\');
+            $app = Application::all()->first(fn (Application $app) => $app->class() === $class);
             if ($app) {
                 $item->appid = $app->appid;
             }

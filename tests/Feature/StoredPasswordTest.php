@@ -498,6 +498,34 @@ class StoredPasswordTest extends TestCase
         $this->assertKeeps(self::PASSWORD, $item, $this->save($item, 'http://nas'));
     }
 
+    /**
+     * The edit page finds the app of such an item, so saving it keeps its app
+     * and password. The stored class of the app can be missing as well.
+     */
+    #[TestWith(['', ''])]
+    #[TestWith(['\\', ''])]
+    #[TestWith(['', '\\'])]
+    #[TestWith(['', null])]
+    public function test_the_edit_page_selects_the_app_of_an_item_without_an_app_id(
+        string $itemPrefix,
+        ?string $appPrefix
+    ): void {
+        $this->addConfigView();
+        $class = Application::classFromName(self::APP);
+        Application::where('appid', $this->appId(self::APP))
+            ->update(['class' => $appPrefix === null ? null : $appPrefix.$class]);
+        $item = $this->addItem('http://nas', attributes: ['appid' => null, 'class' => $itemPrefix.$class]);
+
+        $html = $this->get(route('items.edit', $item->id))->assertStatus(200)->getContent();
+        $selected = (new \DOMXPath(tap(new \DOMDocument, fn ($dom) => @$dom->loadHTML($html))))
+            ->query('//select[@id="apptype"]/option[@selected]');
+        $this->assertCount(1, $selected);
+        $this->assertSame($this->appId(self::APP), $selected->item(0)->getAttribute('value'));
+
+        $this->assertKeeps(self::PASSWORD, $item, $this->save($item, 'http://nas'));
+        $this->assertSame($class, $item->class);
+    }
+
     public function test_an_item_whose_app_is_not_known_does_not_keep_its_password(): void
     {
         $item = $this->addItem('http://nas', attributes: ['appid' => null, 'class' => null]);
