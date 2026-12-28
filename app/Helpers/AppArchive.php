@@ -4,6 +4,7 @@ namespace App\Helpers;
 
 use CompileError;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use RuntimeException;
 use Throwable;
 use ZipArchive;
@@ -194,21 +195,43 @@ class AppArchive
             }
         }
 
-        $moved = [];
+        $started = [];
         try {
             foreach ($files as $file) {
+                // Noted first: a move to another disk can stop half way
+                $started[] = $file;
                 self::ensureFolderOf("$apps/$file");
                 File::move("$work/new/$file", "$apps/$file");
-                $moved[] = $file;
             }
         } catch (Throwable $e) {
-            foreach ($moved as $file) {
-                is_file("$work/old/$file")
-                    ? File::move("$work/old/$file", "$apps/$file")
-                    : File::delete("$apps/$file");
+            foreach ($started as $file) {
+                self::putBack($file, $apps, $work);
             }
 
             throw $e;
+        }
+    }
+
+    /**
+     * Undoes the move of one file. If that fails, the others are still undone.
+     */
+    private static function putBack(string $file, string $apps, string $work): void
+    {
+        try {
+            if (is_file("$work/old/$file")) {
+                File::move("$work/old/$file", "$apps/$file");
+
+                return;
+            }
+
+            File::delete("$apps/$file");
+            // The folders made for it are empty again
+            $folder = dirname($file);
+            while (str_contains($folder, '/') && @rmdir("$apps/$folder")) {
+                $folder = dirname($folder);
+            }
+        } catch (Throwable $e) {
+            Log::error('The earlier version of '.$file.' could not be put back: '.$e->getMessage());
         }
     }
 

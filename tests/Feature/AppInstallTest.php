@@ -5,9 +5,11 @@ namespace Tests\Feature;
 use App\Application;
 use App\SupportedApps;
 use Composer\Autoload\ClassLoader;
+use ErrorException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use Illuminate\Filesystem\Filesystem;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -323,12 +325,69 @@ class AppInstallTest extends TestCase
         // The last file cannot take the place of the "views" folder.
         $this->assertFalse($this->install($this->archive($this->appFiles([
             self::APP.'/livestats.blade.php' => 'new',
-            self::APP.'/new.txt' => 'new',
+            self::APP.'/new/part/new.txt' => 'new',
             self::APP.'/views' => 'file',
         ]))));
 
         $this->assertSame($before, $this->installed());
         $this->assertSame([self::APP], $this->appFolders());
+        $this->assertDirectoryDoesNotExist(app_path('SupportedApps/'.self::APP.'/new'));
+    }
+
+    /**
+     * @param callable $before is given the path and target of each move first
+     */
+    private function beforeEachMove(callable $before): void
+    {
+        File::swap(new class ($before) extends Filesystem {
+            public function __construct(private $before)
+            {
+            }
+
+            public function move($path, $target)
+            {
+                ($this->before)($path, $target);
+
+                return parent::move($path, $target);
+            }
+        });
+    }
+
+    public function test_a_file_that_is_cut_short_by_a_failed_update_is_put_back(): void
+    {
+        $this->installOldVersion();
+        $before = $this->installed();
+        // As when the app is on another disk, which is full.
+        $this->beforeEachMove(function (string $path, string $target) {
+            if (str_contains($path, '/new/') && str_ends_with($target, '/livestats.blade.php')) {
+                file_put_contents($target, 'ne');
+                throw new ErrorException('No space left on device');
+            }
+        });
+
+        $this->assertFalse($this->install($this->archive($this->appFiles([self::APP.'/livestats.blade.php' => 'new']))));
+
+        $this->assertSame($before, $this->installed());
+    }
+
+    public function test_one_file_that_cannot_be_put_back_does_not_keep_the_others_from_it(): void
+    {
+        $this->installOldVersion();
+        $this->putInFolder('app.json', 'old');
+        $before = $this->installed();
+        $this->beforeEachMove(function (string $path, string $target) {
+            if (str_ends_with($path, '/last.txt') || str_ends_with($path, '/old/'.self::APP.'/app.json')) {
+                throw new ErrorException('Permission denied');
+            }
+        });
+
+        $this->assertFalse($this->install($this->archive($this->appFiles([
+            self::APP.'/livestats.blade.php' => 'new',
+            self::APP.'/last.txt' => 'new',
+        ]))));
+
+        $before['SupportedApps/'.self::APP.'/app.json'] = '{}';
+        $this->assertSame($before, $this->installed());
     }
 
     public static function appsWithoutADownload(): array
