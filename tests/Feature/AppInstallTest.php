@@ -350,7 +350,8 @@ class AppInstallTest extends TestCase
         $storage = $this->folder.'/storage';
         File::ensureDirectoryExists($storage.'/app');
         $this->app->useStoragePath($storage);
-        File::put($storage.'/app/supportedapps.json', json_encode(['apps' => [$details + $this->details()]]));
+        $app = array_filter($details + $this->details(), fn ($value) => $value !== null);
+        File::put($storage.'/app/supportedapps.json', json_encode(['apps' => [$app]]));
     }
 
     private function details(): array
@@ -402,6 +403,27 @@ class AppInstallTest extends TestCase
         $this->answerWith(new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2']))));
         Application::getApp('install-test');
         $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
+    }
+
+    public static function unusableApps(): array
+    {
+        return [
+            'without its class' => ['<?php', ['name' => 'Unusable App']],
+            'without an icon in the list' => [self::APP_CLASS, ['icon' => null]],
+        ];
+    }
+
+    #[DataProvider('unusableApps')]
+    public function test_an_app_that_cannot_be_registered_does_not_stop_the_others(string $class, array $details): void
+    {
+        $this->listApp(['sha' => self::SHA] + $details);
+        $name = $details['name'] ?? self::APP;
+        $folder = className($name);
+        $this->answerWith(new Response(200, [], $this->archive([$folder.'/'.$folder.'.php' => $class])));
+
+        $this->assertSame($name, Application::getApp('install-test')->name);
+
+        $this->assertNull(Application::find('install-test'));
     }
 
     private function assertLoadsWithoutADownload(): void

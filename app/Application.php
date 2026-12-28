@@ -6,6 +6,7 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * App\Application
@@ -144,7 +145,13 @@ class Application extends Model
         ) {
             $gotFiles = SupportedApps::getFiles($app);
             if ($gotFiles) {
-                $app = SupportedApps::saveApp($app, $application);
+                try {
+                    $app = SupportedApps::saveApp($app, $application);
+                } catch (Throwable $e) {
+                    // One app that does not work must not keep Heimdall from
+                    // starting, or the other apps from being updated.
+                    Log::error('The app '.$app->name.' could not be registered: '.$e->getMessage());
+                }
             }
         }
 
