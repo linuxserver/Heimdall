@@ -267,6 +267,20 @@ class AppInstallTest extends TestCase
         $this->assertRefused($this->archive([self::APP.'/app.json' => '{}']));
     }
 
+    public static function invalidClasses(): array
+    {
+        return [
+            'a syntax error' => ['<?php class {'],
+            'an error in a modifier' => ['<?php class A { public public $a; }'],
+        ];
+    }
+
+    #[DataProvider('invalidClasses')]
+    public function test_an_archive_whose_class_is_not_valid_php_is_refused(string $class): void
+    {
+        $this->assertRefused($this->archive([self::APP.'/'.self::APP.'.php' => $class]));
+    }
+
     public function test_an_answer_that_is_not_an_archive_is_refused(): void
     {
         $this->expectOutputString('');

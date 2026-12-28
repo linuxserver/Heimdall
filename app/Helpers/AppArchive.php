@@ -2,6 +2,7 @@
 
 namespace App\Helpers;
 
+use CompileError;
 use Illuminate\Support\Facades\File;
 use RuntimeException;
 use Throwable;
@@ -66,6 +67,13 @@ class AppArchive
 
         if (! isset($files["$name/$name.php"])) {
             throw new RuntimeException('it does not hold the class of the app');
+        }
+
+        // The class may also need a newer PHP than this one
+        try {
+            token_get_all($files["$name/$name.php"], TOKEN_PARSE);
+        } catch (CompileError $e) {
+            throw new RuntimeException('its class cannot be read: '.$e->getMessage(), 0, $e);
         }
 
         return $files;
