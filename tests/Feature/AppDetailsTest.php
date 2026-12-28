@@ -30,6 +30,6 @@ class AppDetailsTest extends TestCase
 
         $response->assertStatus(200);
         $response->assertHeader('Content-Type', 'application/json');
-        $this->assertSame('null', $response->getContent());
+        $response->assertContent('null');
     }
 }

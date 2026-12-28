@@ -9,7 +9,7 @@ use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\TestCase;
 
 /**
- * The view/{name_view} route, which the item form loads an app's config
+ * The view/{app}.config route, which the item form loads an app's config
  * fields from.
  */
 class AppConfigViewTest extends TestCase

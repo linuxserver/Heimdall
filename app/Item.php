@@ -368,7 +368,7 @@ class Item extends Model
     public static function hasLiveStats($class): bool
     {
         return self::isAppClass($class, EnhancedApps::class, autoload: true)
-            || (self::isAppClass($class, SupportedApps::class) && method_exists($class, 'livestats'));
+            || (self::isAppClass($class, SupportedApps::class, autoload: true) && method_exists($class, 'livestats'));
     }
 
     /**

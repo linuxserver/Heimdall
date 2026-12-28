@@ -45,7 +45,7 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         font-(size|weight|style) | line-height | letter-spacing |
         text-(align|decoration|transform|overflow) | white-space | vertical-align | overflow |
         display | flex(-(direction|wrap|grow|shrink|basis))? | gap | justify-content | align-(items|self)
-    )$/xD';
+    )$/xiD';
 
     /** Words, numbers and colours. A colour is the only function, so there is no url(). */
     private const STYLE_VALUE = '/^([a-z0-9#%.,+\s-]|\b(rgb|hsl)a?\([a-z0-9%.,\/\s-]*\))+(!\s*important)?$/iD';
@@ -119,7 +119,7 @@ class LiveStatsHtml implements AttributeSanitizerInterface
         $declarations = [];
         foreach (explode(';', $value) as $declaration) {
             [$property, $setting] = array_map('trim', explode(':', $declaration, 2) + ['', '']);
-            if (preg_match(self::STYLE_PROPERTY, strtolower($property)) && preg_match(self::STYLE_VALUE, $setting)) {
+            if (preg_match(self::STYLE_PROPERTY, $property) && preg_match(self::STYLE_VALUE, $setting)) {
                 $declarations[] = $property.': '.$setting;
             }
         }

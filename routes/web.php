@@ -17,7 +17,6 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
-use Illuminate\Support\Str;
 
 /*
 |--------------------------------------------------------------------------
@@ -115,12 +114,11 @@ Route::middleware('allowed')->group(function () {
 
         // The item form loads the config view of an installed app, private
         // ones included: <App>.config, with the app named as by className().
-        Route::get('view/{name_view}', function ($name_view) {
-            $app = Str::before($name_view, '.');
+        Route::get('view/{app}.config', function ($app) {
             abort_unless(is_file(app_path('SupportedApps/'.$app.'/config.blade.php')), 404);
 
-            return view('SupportedApps::'.$name_view)->render();
-        })->where('name_view', '[\p{L}\p{N}]+\.config');
+            return view('SupportedApps::'.$app.'.config')->render();
+        })->where('app', '[\p{L}\p{N}]+');
 
         Route::resource('users', UserController::class);
 

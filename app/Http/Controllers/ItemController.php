@@ -625,25 +625,18 @@ class ItemController extends Controller
             return $graceful;
         }
 
-        // Non-enhanced items (or stale records) have no live-stats class.
-        if (empty($item->class)) {
-            return $graceful;
-        }
-
         try {
-            $config = $item->getconfig();
-
-            // Guard against a stale/renamed class string from the remote apps repo.
+            // No class, or a stale/renamed one from the remote apps repo.
             if (! Item::hasLiveStats($item->class)) {
                 return $graceful;
             }
 
             $application = new $item->class;
-            $application->config = $config;
+            $application->config = $item->getconfig();
 
             $stats = $this->liveStats($application);
             $html = $stats['html'] ?? null;
-            if (! is_string($html) && ! is_int($html) && ! is_float($html)) {
+            if (! is_string($html) && ! is_numeric($html)) {
                 return $graceful;
             }
             $status = $stats['status'] ?? null;

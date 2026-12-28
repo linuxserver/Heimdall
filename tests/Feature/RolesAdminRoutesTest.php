@@ -21,7 +21,8 @@ use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
- * Live stats fixture that records whether it was asked for stats.
+ * Live stats fixture that records whether it was asked for stats. As a private
+ * app may, it implements EnhancedApps without extending SupportedApps.
  */
 class RolesAdminRoutesStatApp implements EnhancedApps
 {
@@ -95,7 +96,7 @@ class RolesAdminRoutesTest extends TestCase
         // User 1 cannot be deleted, so users destroy targets this one.
         $this->otherUser = User::factory()->create();
 
-        // A config view for the view/{name_view} route to render.
+        // A config view for the view/{app}.config route to render.
         File::ensureDirectoryExists(app_path('SupportedApps/'.self::ENHANCED_APP_NAME));
         File::put(app_path('SupportedApps/'.self::ENHANCED_APP_NAME.'/config.blade.php'), '<div>config</div>');
     }
