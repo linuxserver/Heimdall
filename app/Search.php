@@ -66,7 +66,9 @@ abstract class Search
         $providers = [];
         $userapps = Item::shownToVisitor()->get();
         foreach ($userapps as $app) {
-            if (empty($app->class)) {
+            // Searching redirects to the app's address, so it has to be one a
+            // tile would link to as well
+            if (empty($app->class) || isScriptUrl((string) $app->url)) {
                 continue;
             }
             if (($provider = Item::isSearchProvider($app->class)) !== false) {

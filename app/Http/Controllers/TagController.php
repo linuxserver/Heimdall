@@ -49,6 +49,7 @@ class TagController extends Controller
     {
         $validatedData = $request->validate([
             'title' => 'required|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 
@@ -117,6 +118,7 @@ class TagController extends Controller
     {
         $validatedData = $request->validate([
             'title' => 'required|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 

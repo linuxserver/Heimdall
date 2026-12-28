@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Item;
+use App\SearchInterface;
 use App\Setting;
 use Illuminate\Filesystem\FilesystemAdapter;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -13,6 +14,16 @@ use Mockery;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithSettings;
 use Tests\TestCase;
+
+class SettingsUpdateTestSearchApp implements SearchInterface
+{
+    public string $type = 'external';
+
+    public function getResults($query, $providerdetails)
+    {
+        return 'results';
+    }
+}
 
 class SettingsUpdateTest extends TestCase
 {
@@ -95,6 +106,18 @@ class SettingsUpdateTest extends TestCase
             $this->save($key, $value)->assertSee('That is not one of the options for this setting.');
             $this->assertSame($option, $this->savedValue($key));
         }
+    }
+
+    public function test_an_app_is_a_search_provider_only_when_its_address_can_be_linked(): void
+    {
+        $app = Item::factory()->create(['class' => SettingsUpdateTestSearchApp::class, 'url' => 'https://app.example']);
+        $unlinked = Item::factory()->create(['class' => SettingsUpdateTestSearchApp::class, 'url' => 'javascript:void(0)']);
+
+        $this->save('search_provider', (string) $app->id)->assertSee(__('app.alert.success.setting_updated'));
+        $this->save('search_provider', (string) $unlinked->id)
+            ->assertSee('That is not one of the options for this setting.');
+
+        $this->assertSame((string) $app->id, $this->savedValue('search_provider'));
     }
 
     public function test_the_default_tag_can_be_unset(): void

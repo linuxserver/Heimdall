@@ -262,6 +262,24 @@ class PublicFrontTest extends TestCase
         $this->get($search)->assertOk()->assertSee('results');
     }
 
+    public function test_a_visitor_searches_a_pinned_app_only_when_its_address_can_be_linked(): void
+    {
+        Setting::where('key', 'homepage_search')->update(['value' => '1']);
+        $class = ['class' => PublicFrontTestSearchApp::class];
+        $offered = $this->add('Offered', $class + ['pinned' => 1]);
+        $unpinned = $this->add('Unpinned', $class + ['pinned' => 0]);
+        $unlinked = $this->add('Unlinked', $class + ['pinned' => 1, 'url' => 'javascript:void(0)']);
+
+        $this->get('/')->assertOk()
+            ->assertSee('>Offered</option>', false)
+            ->assertDontSee('>Unpinned</option>', false)
+            ->assertDontSee('>Unlinked</option>', false);
+        $this->get(route('search', ['provider' => $offered->id, 'q' => 'q']))->assertOk()->assertSee('results');
+        foreach ([$unpinned, $unlinked] as $app) {
+            $this->get(route('search', ['provider' => $app->id, 'q' => 'q']))->assertNotFound();
+        }
+    }
+
     public function test_the_search_apps_of_a_private_dashboard_are_for_its_user_only(): void
     {
         $this->user->forceFill(['public_front' => 0])->save();

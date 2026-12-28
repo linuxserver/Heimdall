@@ -84,6 +84,9 @@ class Item extends Model
 
     use HasFactory;
 
+    /** The colour of a tile that has none of its own */
+    public const DEFAULT_COLOUR = '#161b1f';
+
     protected static function boot(): void
     {
         parent::boot();
@@ -221,6 +224,24 @@ class Item extends Model
         );
     }
 
+    /**
+     * Only ever a hex colour, or blank when none is set. Rows saved before
+     * colours were checked can hold anything: an app then gets the default, and
+     * a tag none, as its colour can be that of text on the background.
+     */
+    protected function colour(): Attribute
+    {
+        return Attribute::make(
+            get: function (?string $value) {
+                if (blank($value) || preg_match('/^#([0-9a-f]{3,4}|[0-9a-f]{6}|[0-9a-f]{8})$/iD', $value)) {
+                    return $value;
+                }
+
+                return (int) $this->type === 1 ? null : self::DEFAULT_COLOUR;
+            },
+        );
+    }
+
     protected function tagUrl(): Attribute
     {
         return Attribute::make(
@@ -277,6 +298,10 @@ class Item extends Model
     }
 
     /**
+     * Where the tile links to. Items saved before addresses were checked can
+     * hold one that runs script, which is left out: the tile then opens
+     * Heimdall itself.
+     *
      * @return \Illuminate\Contracts\Foundation\Application|UrlGenerator|mixed|string
      */
     public function getLinkAttribute()
@@ -284,7 +309,7 @@ class Item extends Model
         if ((int) $this->type === 1) {
             return url('tag/'.$this->url);
         } else {
-            return $this->url;
+            return isScriptUrl((string) $this->url) ? '#' : $this->url;
         }
     }
 

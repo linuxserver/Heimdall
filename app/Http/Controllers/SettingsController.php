@@ -59,8 +59,7 @@ class SettingsController extends Controller
             if ($setting->type === 'image') {
                 $setting_value = $background = $this->storeBackground($request);
             } else {
-                $data = Setting::getInput($request);
-                $setting_value = $data->value;
+                $setting_value = $request->input('value');
             }
 
             if (! $setting->accepts($setting_value)) {
