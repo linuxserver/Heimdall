@@ -30,6 +30,8 @@ class AppListRefreshTest extends TestCase
 
     private const OLD_LIST = '{"appcount":1,"apps":[{"appid":"old","name":"Old App"}]}';
 
+    private const SHA = '0371d3bff0265d5a33bbcb8d6b06869420acc184';
+
     private string $storage;
 
     private bool $reachableAtBoot = true;
@@ -145,6 +147,31 @@ class AppListRefreshTest extends TestCase
         // The rest of the job does not depend on the list.
         $this->assertSame($app->class(), $app->fresh()->class);
         $this->assertSame(0, $mock->count());
+    }
+
+    public static function refreshes(): array
+    {
+        $list = '{"apps":[{"appid":"mine","name":"My App","sha":"'.self::SHA.'"}]}';
+
+        return [
+            'a new list' => [new Response(200, [], $list), 0],
+            'no list' => [new Response(500), 1],
+        ];
+    }
+
+    #[DataProvider('refreshes')]
+    public function test_missing_apps_are_only_downloaded_after_a_refresh(Response $answer, int $left): void
+    {
+        $this->seed();
+        $app = new Application;
+        $app->forceFill(['appid' => 'mine', 'name' => 'My App', 'sha' => self::SHA]);
+        $app->forceFill(['class' => $app->class()])->save();
+        Item::factory()->create(['class' => $app->class]);
+        $mock = $this->answerWith($answer, new Response(404));
+
+        ProcessApps::dispatchSync();
+
+        $this->assertSame($left, $mock->count());
     }
 
     public static function unreadableLists(): array
