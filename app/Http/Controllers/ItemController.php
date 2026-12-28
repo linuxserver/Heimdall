@@ -467,6 +467,8 @@ class ItemController extends Controller
             ) {
                 $item = null;
             }
+            // Nor are they filled in for someone who may not change the item.
+            $item = $item?->isChangeable() ? $item : null;
 
             if ($item) {
                 $output['custom'] = className($appdetails->name) . '.config';
@@ -508,7 +510,7 @@ class ItemController extends Controller
             array_key_exists('id', $data)
         ) {
             $item = Item::find($data['id']);
-            if ($item) {
+            if ($item?->isChangeable()) {
                 $itemConfig = $item->getConfig();
                 $data['password'] = $itemConfig->password ?? null;
             }

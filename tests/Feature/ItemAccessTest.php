@@ -2,15 +2,33 @@
 
 namespace Tests\Feature;
 
+use App\Application;
 use App\Item;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
+use ZipArchive;
+
+/**
+ * Fixture app that records the config its connection test was given.
+ */
+class ItemAccessTestApp
+{
+    public static ?object $tested = null;
+
+    public $config;
+
+    public function test()
+    {
+        self::$tested = $this->config;
+    }
+}
 
 /**
  * Who may change an item or a tag, and read an item's stored config: users
@@ -21,6 +39,8 @@ class ItemAccessTest extends TestCase
 {
     use InteractsWithRoles;
     use RefreshDatabase;
+
+    private const APP_NAME = 'ItemAccessTestApp';
 
     private const CONFIG = '{"enabled":true,"apikey":"stored-key","password":"stored-password"}';
 
@@ -34,6 +54,13 @@ class ItemAccessTest extends TestCase
         Http::fake();
         // Passwordless, so the "allowed" middleware lets the requests through.
         $this->user = User::factory()->create(['password' => null]);
+    }
+
+    protected function tearDown(): void
+    {
+        File::deleteDirectory(app_path('SupportedApps/'.self::APP_NAME));
+
+        parent::tearDown();
     }
 
     /**
@@ -71,6 +98,25 @@ class ItemAccessTest extends TestCase
     private function trash(int $id): void
     {
         DB::table('items')->where('id', $id)->update(['deleted_at' => now()]);
+    }
+
+    private function addApp(): Application
+    {
+        $class = Application::classFromName(self::APP_NAME);
+        if (! class_exists($class, false)) {
+            class_alias(ItemAccessTestApp::class, $class);
+        }
+        File::ensureDirectoryExists(app_path('SupportedApps/'.self::APP_NAME));
+
+        $app = new Application;
+        $app->appid = 'item-access-test-app';
+        $app->name = self::APP_NAME;
+        $app->sha = 'item-access-test-sha';
+        $app->icon = 'item-access-test.png';
+        $app->enhanced = true;
+        $app->save();
+
+        return $app;
     }
 
     /**
@@ -315,7 +361,7 @@ class ItemAccessTest extends TestCase
     }
 
     /**
-     * Edit forms
+     * Stored config
      */
     public function test_only_those_who_may_change_a_shared_item_open_its_edit_form(): void
     {
@@ -339,5 +385,76 @@ class ItemAccessTest extends TestCase
     {
         $this->get('items/999999/edit')->assertStatus(404);
         $this->get('tags/999999/edit')->assertStatus(404);
+    }
+
+    public function test_appload_gives_a_shared_items_config_only_to_those_who_may_change_it(): void
+    {
+        $app = $this->addApp();
+        $shared = $this->addRow(0, ['appid' => $app->appid, 'description' => self::CONFIG]);
+        $own = $this->addRow($this->user->id, ['appid' => $app->appid, 'description' => self::CONFIG]);
+
+        $this->actAsUser($this->user->id);
+        $response = $this->post('appload', ['app' => $app->appid, 'item_id' => $shared->id])->assertStatus(200);
+        $this->assertNull($response->json('appvalue'));
+        $this->assertNotNull($response->json('custom'));
+        $this->assertStringContainsString(
+            'stored-key',
+            $this->post('appload', ['app' => $app->appid, 'item_id' => $own->id])->json('appvalue')
+        );
+
+        $this->actAsUser(1);
+        $this->assertStringContainsString(
+            'stored-key',
+            $this->post('appload', ['app' => $app->appid, 'item_id' => $shared->id])->json('appvalue')
+        );
+    }
+
+    public function test_test_config_uses_a_shared_items_password_only_for_those_who_may_change_it(): void
+    {
+        $app = $this->addApp();
+        $item = $this->addRow(0, [
+            'appid' => $app->appid,
+            'class' => Application::classFromName(self::APP_NAME),
+            'url' => 'http://app.test',
+            'description' => self::CONFIG,
+        ]);
+        $data = ['type' => $app->appid, 'id' => $item->id, 'url' => 'http://app.test', 'password' => ''];
+
+        $this->actAsUser($this->user->id);
+        $this->post('test_config', ['data' => $data])->assertStatus(200);
+        $this->assertNull(ItemAccessTestApp::$tested->password);
+
+        $this->actAsUser(1);
+        $this->post('test_config', ['data' => $data])->assertStatus(200);
+        $this->assertSame('stored-password', ItemAccessTestApp::$tested->password);
+    }
+
+    public function test_exports_hold_a_shared_items_config_only_for_those_who_may_change_it(): void
+    {
+        $this->addRow(0, ['title' => 'Shared', 'url' => 'http://shared.test', 'description' => self::CONFIG]);
+        $this->addRow($this->user->id, ['title' => 'Own', 'description' => self::CONFIG]);
+
+        $this->actAsUser($this->user->id);
+        foreach ([$this->get('api/item')->assertStatus(200)->json(), $this->zipExport()] as $rows) {
+            $rows = collect($rows)->keyBy('title');
+            $this->assertSame('http://shared.test', $rows['Shared']['url']);
+            $this->assertNull($rows['Shared']['description']);
+            $this->assertSame(self::CONFIG, $rows['Own']['description']);
+        }
+
+        $this->actAsUser(1);
+        foreach ([$this->get('api/item')->assertStatus(200)->json(), $this->zipExport()] as $rows) {
+            $this->assertSame(self::CONFIG, collect($rows)->keyBy('title')['Shared']['description']);
+        }
+    }
+
+    private function zipExport(): array
+    {
+        $zip = new ZipArchive;
+        $zip->open($this->get(route('items.export.backup'))->assertStatus(200)->getFile()->getPathname());
+        $rows = json_decode($zip->getFromName('HeimdallExport.json'), true);
+        $zip->close();
+
+        return $rows;
     }
 }
