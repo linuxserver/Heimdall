@@ -65,6 +65,8 @@ class AppSourceTlsTest extends TestCase
             'another case' => ['HTTPS://AppsList.Heimdall.Site/'],
             'with the port' => ['https://appslist.heimdall.site:443/'],
             'as a full domain name' => ['https://appslist.heimdall.site./'],
+            'without the slash' => ['https://appslist.heimdall.site'],
+            'over http' => ['http://appslist.heimdall.site/'],
         ];
     }
 
@@ -72,6 +74,17 @@ class AppSourceTlsTest extends TestCase
     public function test_the_default_source_is_verified(string $source): void
     {
         $this->assertVerified(true, $source);
+    }
+
+    #[DataProvider('defaultSources')]
+    public function test_the_default_source_is_asked_over_https(string $source): void
+    {
+        config(['app.appsource' => $source]);
+        $mock = $this->answerWith(new Response(404));
+
+        SupportedApps::getList();
+
+        $this->assertSame(AppSource::DEFAULT.'list.json', (string) $mock->getLastRequest()->getUri());
     }
 
     #[DataProvider('defaultSources')]

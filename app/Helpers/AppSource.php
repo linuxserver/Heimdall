@@ -51,7 +51,8 @@ class AppSource
             return null;
         }
 
-        $isDefault = self::isDefault();
+        $source = self::address();
+        $isDefault = $source === self::DEFAULT;
 
         $options = [
             'http_errors' => false,
@@ -69,7 +70,7 @@ class AppSource
         }
 
         try {
-            $response = (new Client($options))->request('GET', config('app.appsource').$path);
+            $response = (new Client($options))->request('GET', $source.$path);
         } catch (GuzzleException | InvalidArgumentException $e) {
             // The second is an APP_SOURCE that is not a valid address.
             $this->unreachable = $e instanceof ConnectException;
@@ -91,14 +92,15 @@ class AppSource
     }
 
     /**
-     * Whether APP_SOURCE is the public app source, however it is written. One
-     * without a readable host counts as such.
+     * APP_SOURCE, or DEFAULT when it is the public app source written in some
+     * other way, such as with http.
      */
-    private static function isDefault(): bool
+    private static function address(): string
     {
-        $host = parse_url((string) config('app.appsource'), PHP_URL_HOST) ?: '';
+        $source = (string) config('app.appsource');
+        $host = strtolower(rtrim((string) parse_url($source, PHP_URL_HOST), '.'));
 
-        return in_array(strtolower(rtrim($host, '.')), ['', parse_url(self::DEFAULT, PHP_URL_HOST)], true);
+        return $host === parse_url(self::DEFAULT, PHP_URL_HOST) ? self::DEFAULT : $source;
     }
 
     /**
