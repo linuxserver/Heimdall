@@ -647,15 +647,18 @@ class ItemController extends Controller
     {
         $stats = json_decode(is_string($answer) ? $answer : json_encode($answer), true);
         $html = $stats['html'] ?? null;
-        if (! is_string($html) && ! is_numeric($html)) {
-            return new JsonResponse(['status' => 'inactive', 'html' => '']);
-        }
         $status = $stats['status'] ?? null;
+        $data = is_string($html) || is_numeric($html)
+            ? ['status' => is_string($status) ? $status : 'inactive', 'html' => LiveStatsHtml::clean((string) $html)]
+            : ['status' => 'inactive', 'html' => ''];
 
-        return new JsonResponse([
-            'status' => is_string($status) ? $status : 'inactive',
-            'html' => LiveStatsHtml::clean((string) $html),
-        ]);
+        return new class($data) extends JsonResponse {
+            /** An app that calls flush() has sent them, and a second time is an error */
+            public function sendHeaders(?int $statusCode = null): static
+            {
+                return headers_sent() ? $this : parent::sendHeaders($statusCode);
+            }
+        };
     }
 
     /**
@@ -669,6 +672,10 @@ class ItemController extends Controller
         // as printed, text it clears does not.
         $printed = '';
         $level = ob_get_level();
+        if (! headers_sent()) {
+            // An app that calls flush() sends the headers there are by then
+            header('Content-Type: application/json');
+        }
         ob_start(function (string $text, int $phase) use (&$printed): string {
             if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
                 $printed .= $text;
@@ -681,7 +688,8 @@ class ItemController extends Controller
         // runs after that, "finally" included.
         $running = true;
         register_shutdown_function(function () use (&$running, &$printed, $level, $item) {
-            if ($running && ! headers_sent()) {
+            // One that closed every buffer has sent what it printed already
+            if ($running && (ob_get_level() > $level || ! headers_sent())) {
                 $this->closeBuffers($level);
                 if (! json_validate($printed)) {
                     Log::error('getStats failed for item '.$item->id.' ('.$item->class.'): the app ended the script. '

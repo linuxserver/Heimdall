@@ -6,10 +6,12 @@ use App\EnhancedApps;
 use App\Item;
 use App\SupportedApps;
 use Database\Seeders\UsersSeeder;
+use GuzzleHttp\Client;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\File;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use PHPUnit\Framework\Attributes\TestWith;
 use Symfony\Component\Process\Process;
 use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\TestCase;
@@ -349,6 +351,31 @@ class GetStatsTest extends TestCase
             base_path(),
             ['APP_RUNNING_IN_CONSOLE' => 'false', 'LOG_CHANNEL' => 'stderr', 'LIVE_STATS_CODE' => $code]
         );
+    }
+
+    #[TestWith(['ob_flush(); flush();'], 'and returns nothing')]
+    #[TestWith(['ob_flush(); flush(); exit;'], 'and ends the script')]
+    public function test_an_app_that_flushes_its_output_still_gets_a_json_answer(string $ending): void
+    {
+        // The command line does not mind headers that are sent twice, a web server does
+        $socket = stream_socket_server('tcp://127.0.0.1:0');
+        $address = stream_socket_get_name($socket, false);
+        fclose($socket);
+        $server = $this->liveStatsProcess(
+            ['-S', $address],
+            'echo json_encode(["status" => "active", "html" => "<a>5</a>"]); '.$ending
+        );
+        $server->start();
+
+        try {
+            $server->waitUntil(fn ($type, $output) => str_contains($output, 'started'));
+            $response = (new Client)->get('http://'.$address, ['timeout' => 20]);
+        } finally {
+            $server->stop();
+        }
+
+        $this->assertSame('{"status":"active","html":"5"}', (string) $response->getBody());
+        $this->assertStringStartsWith('application/json', $response->getHeaderLine('Content-Type'));
     }
 
     #[DataProvider('endings')]
