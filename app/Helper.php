@@ -76,7 +76,8 @@ function get_brightness($hex)
     // strip off any leading #
     // $hex = str_replace('#', '', $hex);
     $hex = preg_replace("/[^0-9A-Fa-f]/", '', $hex);
-    if (strlen($hex) == 3) {
+    // Three digits, or four when the last one is the transparency
+    if (strlen($hex) == 3 || strlen($hex) == 4) {
         $hex = $hex[0] . $hex[0] . $hex[1] . $hex[1] . $hex[2] . $hex[2];
     }
 
