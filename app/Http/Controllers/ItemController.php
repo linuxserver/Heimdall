@@ -194,11 +194,15 @@ class ItemController extends Controller
         // Get the item
         $item = Item::find($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
-            $app = Application::where('class', $item->class)->first();
+            // By the class each app has now: a stored one, of the item or of
+            // the app, can have a leading backslash, and an app may have none.
+            $class = ltrim($item->class, '\\');
+            $app = Application::all()->first(fn (Application $app) => $app->class() === $class);
             if ($app) {
                 $item->appid = $app->appid;
             }
         }
+        $item->hidePassword();
         $data['item'] = $item;
         $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
         $data['tags']->prepend(__('app.dashboard'), 0);
@@ -251,9 +255,10 @@ class ItemController extends Controller
 
     /**
      * @param null $id
+     * @param bool $passwordDropped set to true when the stored password could not be kept
      * @throws ValidationException
      */
-    public static function storelogic(Request $request, $id = null): Item
+    public static function storelogic(Request $request, $id = null, bool &$passwordDropped = false): Item
     {
         $application = Application::single($request->input('appid'));
         self::validateItem($request);
@@ -320,22 +325,16 @@ class ItemController extends Controller
             ]);
         }
 
-        $config = Item::checkConfig($request->input('config'));
+        $config = $request->input('config');
 
-        // Don't overwrite the stored password if it wasn't submitted when updating the item
-        if ($id !== null && strpos($config, '"password":null') !== false) {
-            $storedItem = Item::find($id);
-            $storedConfigObject = json_decode($storedItem->getAttribute('description'));
-
-            $configObject = json_decode($config);
-            if ($storedConfigObject && property_exists($storedConfigObject, 'password')) {
-                $configObject->password = $storedConfigObject->password;
-            } else {
-                $configObject->password = null;
-            }
-
-            $config = json_encode($configObject);
+        // The form does not get the stored password, so a blank one keeps it,
+        // unless the item is now for another app or server.
+        if ($id !== null && is_array($config)) {
+            $address = ($config['override_url'] ?? null) ?: $request->input('url');
+            $passwordDropped = ! Item::find($id)->fillPassword($config, $application, $address);
         }
+
+        $config = Item::checkConfig($config);
 
         $request->merge([
             'description' => $config,
@@ -397,7 +396,15 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        self::storelogic($request, $id);
+        $passwordDropped = false;
+        self::storelogic($request, $id, $passwordDropped);
+
+        if ($passwordDropped) {
+            return redirect(route('items.edit', $id))
+                ->with('success', __('app.alert.success.item_updated'))
+                ->withErrors(['password' => __('app.alert.error.password_again')]);
+        }
+
         $route = route('dash', []);
 
         return redirect($route)
@@ -442,9 +449,12 @@ class ItemController extends Controller
     }
 
     /**
-     * Return details for supported apps
+     * Return details for supported apps. With the id of the item being edited
+     * they include its config, but never its password.
+     *
+     * @throws GuzzleException
      */
-    public function appload(Request $request): \Illuminate\Http\JsonResponse|string|null
+    public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $output = [];
         $appid = $request->input('app');
@@ -469,24 +479,23 @@ class ItemController extends Controller
         }
 
         if ((bool)$app->enhanced === true) {
-            $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
+            $item = $itemId ? Item::find($itemId) : null;
 
             // An edited item's config belongs to the app it was saved for, so
             // its keys and addresses are not filled in for a different one. An
             // item that lost its class still gets its config back.
-            if ($itemId && $item && $item->class &&
-                $item->appid !== $appid && $item->class !== $app->class
-            ) {
+            if ($item?->class && ! $item->isForApp($app)) {
                 $item = null;
             }
 
-            if ($item) {
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = $item->description;
-            } else {
-                // Ensure the app is installed if not found
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = null;
+            $output['custom'] = className($appdetails->name) . '.config';
+            $output['appvalue'] = null;
+
+            $config = json_decode((string) $item?->description);
+            if (is_object($config)) {
+                unset($config->password);
+                // A string, which the form's script parses itself
+                $output['appvalue'] = json_encode($config);
             }
         }
 
@@ -501,34 +510,33 @@ class ItemController extends Controller
             $output['iconview'] = self::appSourceIconUrl($app->icon);
         }
 
-        return json_encode($output);
+        return response()->json($output);
     }
 
     /**
-     * @return void
+     * Run the app's connection test, which prints its result.
      */
-    public function testConfig(Request $request)
+    public function testConfig(Request $request): ?Response
     {
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
         $single = Application::single($data['type']);
         $app = $single->class;
 
-        // If password is not resubmitted fill it from the database when in edit mode
-        if (array_key_exists('password', $data) &&
-            $data['password'] === null &&
-            array_key_exists('id', $data)
-        ) {
-            $item = Item::find($data['id']);
-            if ($item) {
-                $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password ?? null;
-            }
+        // If password is not resubmitted fill it from the database when in edit
+        // mode, but only to test the app and server it was entered for. The app
+        // is given all of $data, so both the url and an override have to match.
+        $url = $data['url'] ?? null;
+        $item = Item::find($data['id'] ?? null);
+        if ($item && ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)) {
+            return response(__('app.alert.error.password_again'));
         }
 
         $app_details = new $app();
         $app_details->config = (object)$data;
         $app_details->test();
+
+        return null;
     }
 
     /**
