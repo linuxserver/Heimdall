@@ -38,7 +38,7 @@ class PublicFrontTest extends TestCase
     use RefreshDatabase;
 
     private const ADMIN_CONTROLS = [
-        'id="pinlist"', 'class="sidenav"', 'id="add-item"',
+        'id="pinlist"', 'class="sidenav"', 'id="add-item"', 'class="item-edit"',
         'id="config-button"', 'id="dash"', 'id="users"', 'id="items"', 'id="folder"', 'id="settings"',
     ];
 
@@ -85,7 +85,7 @@ class PublicFrontTest extends TestCase
      */
     private function assertHasEverything(TestResponse $response, string $path, string $mode): void
     {
-        foreach (['class="sidenav"', 'id="config-button"', 'id="settings"'] as $control) {
+        foreach (['class="sidenav"', 'id="config-button"', 'id="settings"', 'class="item-edit"'] as $control) {
             $response->assertSee($control, false);
         }
         $response->assertDontSee(self::LOGIN_LINK, false);
