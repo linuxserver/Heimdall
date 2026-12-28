@@ -5374,6 +5374,7 @@ if (fileInput && importModalElement) {
 // resources/assets/js/liveStatRefresh.js
 var REFRESH_INTERVAL_SMALL = 5e3;
 var REFRESH_INTERVAL_BIG = 3e4;
+var RETRY_INTERVAL_MAX = 3e5;
 var QUEUE_PROCESSING_INTERVAL = 1e3;
 var CONTAINER_SELECTOR = ".livestats-container";
 /**
@@ -5410,25 +5411,38 @@ function getQueueInterval(dataOnly, active) {
 	return REFRESH_INTERVAL_BIG;
 }
 /**
+* Half a minute after the first failure, and twice as long after each next one
+*
+* @param {number} failures how many requests in a row have failed
+* @returns {number}
+*/
+function getRetryInterval(failures) {
+	return Math.min(REFRESH_INTERVAL_BIG * Math.pow(2, failures - 1), RETRY_INTERVAL_MAX);
+}
+/**
 * @param {HTMLElement} container
 * @param {array} queue
-* @returns {function(): Promise<Response>}
+* @returns {function(): Promise<void>}
 */
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
-	return () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
+	let failures = 0;
+	const update = () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
 		if (response.ok) return response.json();
-		throw new Error(`Network response was not ok: ${response.status}`);
+		throw Object.assign(/* @__PURE__ */ new Error(`Network response was not ok: ${response.status}`), { status: response.status });
 	}).then((data) => {
 		container.innerHTML = data.html;
-		const isActive = data.status === "active";
-		if (queue) setTimeout(() => {
-			queue.push(createUpdateJob(container, queue));
-		}, getQueueInterval(isDataOnly, isActive));
+		failures = 0;
+		return getQueueInterval(isDataOnly, data.status === "active");
 	}).catch((error) => {
 		console.error(error);
+		failures += 1;
+		return error.status === 401 ? null : getRetryInterval(failures);
+	}).then((interval) => {
+		if (interval !== null) setTimeout(() => queue.push(update), interval);
 	});
+	return update;
 }
 var livestatContainers = getContainers();
 if (livestatContainers.length > 0) {
