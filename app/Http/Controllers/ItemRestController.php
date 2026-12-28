@@ -33,17 +33,28 @@ class ItemRestController extends Controller
      */
     public function store(Request $request): object
     {
-        // Imports pass tags as an array of tag titles so they can round-trip
-        // across instances. Resolve those titles into local tag ids (creating
-        // any that don't yet exist) before handing off to the shared store
-        // logic. When no tags are supplied we keep the previous behaviour.
-        if ($request->has('tags')) {
+        // An older backup can hold any colour. It is read like that of a stored
+        // item, so the app is not lost over it.
+        if (is_string($request->input('colour'))) {
             $request->merge([
-                'tags' => $this->resolveTags($request->input('tags')),
+                'colour' => (new Item(['colour' => $request->input('colour')]))->colour,
             ]);
         }
 
+        // Imports pass tags as an array of tag titles so they can round-trip
+        // across instances. They are resolved into local tag ids (creating any
+        // that don't yet exist) only once the item is saved, so that an item
+        // that is refused leaves no tags behind.
+        // When no tags are supplied the item gets none.
+        $hasTags = $request->has('tags');
+        $tags = $request->input('tags');
+        $request->merge(['tags' => []]);
+
         $item = ItemController::storelogic($request);
+
+        if ($hasTags) {
+            ItemController::fileUnder($item, $this->resolveTags($tags));
+        }
 
         if ($item) {
             return (object) ['status' => 'OK'];

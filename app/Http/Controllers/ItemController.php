@@ -8,7 +8,6 @@ use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use App\Jobs\ProcessApps;
 use App\User;
-use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\TransferStats;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
@@ -21,7 +20,6 @@ use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
-use enshrined\svgSanitize\Sanitizer;
 
 class ItemController extends Controller
 {
@@ -244,26 +242,44 @@ class ItemController extends Controller
     }
 
     /**
-     * Strip scripts and other active content from an SVG icon.
+     * The sanitized form of an SVG icon, see sanitizeSvg().
      *
      * @throws ValidationException
      */
-    private static function sanitizeSvg(string $svg): string
+    private static function sanitizeSvgIcon(string $svg): string
     {
-        $sanitized = (new Sanitizer())->sanitize($svg);
+        return sanitizeSvg($svg)
+            ?? throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
+    }
 
-        // The sanitizer returns false when the SVG is not well-formed XML;
-        // storing that would leave an empty, extensionless icon.
-        if ($sanitized === false) {
-            throw ValidationException::withMessages(['file' => 'SVG could not be parsed and cannot be uploaded.']);
-        }
+    /**
+     * Where the app source serves a listed app's icon. The form submits this
+     * address back, which is how storelogic() knows it from a custom icon.
+     */
+    private static function appSourceIconUrl(?string $icon): string
+    {
+        return config('app.appsource') . 'icons/' . $icon;
+    }
 
-        // Verify that the sanitization removed malicious content
-        if (stripos($sanitized, '<script') !== false) {
-            throw ValidationException::withMessages(['file' => 'SVG contains malicious content and cannot be uploaded.']);
-        }
-
-        return $sanitized;
+    /**
+     * The checks on what an item is saved with.
+     *
+     * @throws ValidationException
+     */
+    private static function validateItem(Request $request): void
+    {
+        $request->validate([
+            'title' => 'required|max:255',
+            'url' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_string($value) && isScriptUrl($value)) {
+                    $fail('This kind of URL is not allowed.');
+                }
+            }],
+            'config.override_url' => 'nullable|string',
+            'colour' => 'nullable|hex_color',
+            // SVG icons are accepted here because storelogic() sanitizes them.
+            'file' => 'image:allow_svg'
+        ]);
     }
 
     /**
@@ -274,13 +290,7 @@ class ItemController extends Controller
     public static function storelogic(Request $request, $id = null, bool &$passwordDropped = false): Item
     {
         $application = Application::single($request->input('appid'));
-        $validatedData = $request->validate([
-            'title' => 'required|max:255',
-            'url' => 'required|string',
-            'config.override_url' => 'nullable|string',
-            // SVG icons are accepted here because they are sanitized below.
-            'file' => 'image:allow_svg'
-        ]);
+        self::validateItem($request);
 
         if ($request->hasFile('file')) {
             $image = $request->file('file');
@@ -291,7 +301,7 @@ class ItemController extends Controller
                 // Save the sanitized SVG back to the file
                 file_put_contents(
                     $image->getRealPath(),
-                    self::sanitizeSvg(file_get_contents($image->getRealPath()))
+                    self::sanitizeSvgIcon(file_get_contents($image->getRealPath()))
                 );
             }
 
@@ -324,19 +334,18 @@ class ItemController extends Controller
             $contents = (string) $response->getBody();
 
             if ($extension === 'svg') {
-                $contents = self::sanitizeSvg($contents);
+                $contents = self::sanitizeSvgIcon($contents);
             }
 
             if (!isImage($contents, $extension)) {
                 throw ValidationException::withMessages(['file' => 'Icon must be an image.']);
             }
 
-            $path = 'icons/' . ($application ? $application->icon : md5($contents) . '.' . $extension);
+            // Every item of a listed app shares that app's own icon file. Any
+            // other icon is named after its contents, so it stays apart from it.
+            $isAppIcon = $application && $file === self::appSourceIconUrl($application->icon);
+            $path = 'icons/' . ($isAppIcon ? $application->icon : md5($contents) . '.' . $extension);
 
-            // Private apps could have here duplicated icons folder
-            if (strpos($path, 'icons/icons/') !== false) {
-                $path = str_replace('icons/icons/', 'icons/', $path);
-            }
             if (!Storage::disk('public')->exists($path)) {
                 Storage::disk('public')->put($path, $contents);
             }
@@ -388,19 +397,27 @@ class ItemController extends Controller
             $item->update($request->except(['user_id', 'type']));
         }
 
+        self::fileUnder($item, $request->tags);
+
+        return $item;
+    }
+
+    /**
+     * File the item under the tags with these ids, and no others.
+     */
+    public static function fileUnder(Item $item, mixed $ids): void
+    {
         // Only tags the visitor can see, whichever ids were sent. Those in the
         // trash count: the form always offers the home tag, even from there.
         // Anything but a whole number is left out, as the query reads it as 0.
         $tags = Item::ofType('tag')->withTrashed()->findMany(array_filter(
-            (array)$request->tags,
+            (array)$ids,
             fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false
         ));
         // The form does not show which of its tags are in the trash, so the
         // item stays under those and is there again when they are restored.
         $trashed = $item->parents()->ofType('tag')->onlyTrashed()->get();
         $item->parents()->sync($tags->merge($trashed));
-
-        return $item;
     }
 
     /**
@@ -479,8 +496,6 @@ class ItemController extends Controller
     /**
      * Return details for supported apps. With the id of the item being edited
      * they include its config, but never its password.
-     *
-     * @throws GuzzleException
      */
     public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
@@ -529,7 +544,7 @@ class ItemController extends Controller
             }
         }
 
-        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : '#161b1f';
+        $output['colour'] = ($app->tile_background == 'light') ? '#fafbfc' : Item::DEFAULT_COLOUR;
 
         if (strpos($app->icon, '://') !== false) {
             $output['iconview'] = $app->icon;
@@ -537,7 +552,7 @@ class ItemController extends Controller
             $output['iconview'] = URL::to('/') . '/storage/' . $app->icon;
             $output['icon'] = str_replace('icons/', '', $output['icon']);
         } else {
-            $output['iconview'] = config('app.appsource') . 'icons/' . $app->icon;
+            $output['iconview'] = self::appSourceIconUrl($app->icon);
         }
 
         return response()->json($output);

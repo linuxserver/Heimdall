@@ -637,6 +637,27 @@ class ItemAccessTest extends TestCase
         }
     }
 
+    public function test_an_imported_item_is_filed_only_under_tags_the_user_can_see(): void
+    {
+        $shared = $this->addRow(0, ['type' => 1, 'title' => 'Shared']);
+        $others = $this->addRow(1, ['type' => 1, 'title' => 'Media']);
+        $data = ['url' => 'http://filed.test', 'appid' => 'null', 'tags' => [0, 'Shared', 'Media']];
+        $this->actAsUser($this->user->id);
+
+        $this->postJson('api/item', ['title' => 'Home is shared'] + $data)->assertStatus(200);
+        // As on installs where the home tag was once saved for one user
+        DB::table('items')->where('id', 0)->update(['user_id' => 1]);
+        $this->postJson('api/item', ['title' => 'Home is not shared'] + $data)->assertStatus(200);
+
+        $own = DB::table('items')->where(['title' => 'Media', 'user_id' => $this->user->id])->sole()->id;
+        $this->assertNotSame($others->id, $own);
+        foreach (['Home is shared' => [0, $shared->id, $own], 'Home is not shared' => [$shared->id, $own]] as $title => $expected) {
+            $id = DB::table('items')->where('title', $title)->value('id');
+            $tags = DB::table('item_tag')->where('item_id', $id)->orderBy('tag_id')->pluck('tag_id')->all();
+            $this->assertSame($expected, $tags, $title);
+        }
+    }
+
     public function test_a_tag_id_that_is_not_a_number_is_not_the_home_tag(): void
     {
         foreach (['Word' => ['media'], 'Blank' => [''], 'Fraction' => ['0.5'], 'List' => [['0']]] as $title => $tags) {
@@ -748,6 +769,21 @@ class ItemAccessTest extends TestCase
     /**
      * Stored config
      */
+    public function test_a_shared_row_is_refused_before_its_fields_are_checked(): void
+    {
+        $item = $this->addRow(0);
+        $tag = $this->addRow(0, ['type' => 1]);
+        $data = ['title' => 'Changed', 'url' => 'javascript:void(0)', 'colour' => 'red', 'appid' => 'null'];
+
+        $this->actAsUser($this->user->id);
+        $this->assertRefused('PATCH', 'items/{id}', $data, $item->id);
+        $this->assertRefused('PATCH', 'tags/{id}', $data, $tag->id);
+
+        $this->actAsUser(1);
+        $this->patch('items/'.$item->id, $data)->assertSessionHasErrors(['url', 'colour']);
+        $this->patch('tags/'.$tag->id, $data)->assertSessionHasErrors('colour');
+    }
+
     public function test_only_those_who_may_change_a_shared_item_open_its_edit_form(): void
     {
         $item = $this->addRow(0, ['description' => self::CONFIG]);

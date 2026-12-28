@@ -34,7 +34,7 @@
                         @foreach($apps as $app)
                             <tr>
                                 <td>{{ $app->title }}</td>
-                                <td><a href="{{ $app->url }}">{{ $app->link }}</a></td>
+                                <td><a rel="noopener noreferrer" href="{{ $app->link }}">{{ $app->url }}</a></td>
                                 <td>{{ $app->getTagList() }}</td>
                                 <td class="text-center">
                                         @if($app->isChangeable())

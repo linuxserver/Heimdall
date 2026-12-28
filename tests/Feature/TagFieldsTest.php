@@ -63,6 +63,18 @@ class TagFieldsTest extends TestCase
         $this->assertStoredTag(['id' => $tag->id, 'url' => 'media'] + self::FORM);
     }
 
+    public function test_a_tag_with_other_fields_and_a_colour_that_is_not_hex_is_refused(): void
+    {
+        $form = ['colour' => 'red'] + self::FORM + self::OTHER;
+        $tag = Item::factory()->create(['type' => 1, 'title' => 'Films', 'url' => 'films', 'colour' => '#445566', 'user_id' => 1]);
+
+        $this->post('tags', $form)->assertSessionHasErrors('colour');
+        $this->patch('tags/'.$tag->id, $form)->assertSessionHasErrors('colour');
+
+        $this->assertDatabaseMissing('items', ['title' => 'Media']);
+        $this->assertStoredTag(['id' => $tag->id, 'title' => 'Films', 'url' => 'films', 'colour' => '#445566']);
+    }
+
     public function test_the_role_of_a_tag_is_saved_in_roles_mode(): void
     {
         $this->enableRolesMode();

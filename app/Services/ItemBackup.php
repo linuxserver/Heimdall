@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Item;
-use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -229,8 +228,8 @@ class ItemBackup
 
         $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if ($extension === 'svg') {
-            $contents = (new Sanitizer)->sanitize($contents);
-            if ($contents === false || stripos($contents, '<script') !== false) {
+            $contents = sanitizeSvg($contents);
+            if ($contents === null) {
                 return null;
             }
         }
