@@ -4505,12 +4505,13 @@ var reloadWhenRefused = (jqXHR) => {
 };
 $.when($.ready).then(() => {
 	const base = (document.querySelector("base") || {}).href;
-	const itemID = $("form[data-item-id]").data("item-id");
+	const itemForm = $("form[data-item-id]");
+	const itemID = itemForm.data("item-id");
+	const passwordNote = itemForm.data("password-note");
 	const fakePassword = "*****";
-	if (itemID) {
-		const passwordField = $("input[name=\"config[password]\"]").first();
-		if (passwordField.length > 0) passwordField.attr("value", fakePassword);
-	}
+	const getPasswordField = () => $("input[name=\"config[password]\"]").first();
+	if (passwordNote) getPasswordField().filter((index, field) => field.value === "").after($("<small class=\"help\"></small>").text(passwordNote));
+	else if (itemForm.is("[data-password-stored]")) getPasswordField().attr("value", fakePassword);
 	if ($(".message-container").length) setTimeout(() => {
 		$(".message-container").fadeOut();
 	}, 3500);
@@ -4717,7 +4718,7 @@ $.when($.ready).then(() => {
 			if ($(this).is(":checkbox")) data[config] = $(this).is(":checked") ? "1" : "0";
 			else data[config] = $(this).val();
 		});
-		data.id = $("form[data-item-id]").data("item-id");
+		data.id = itemID;
 		if (data.password && data.password === fakePassword) data.password = "";
 		$.post(`${base}test_config`, { data }).done((responseData) => {
 			alert(responseData);
@@ -4740,10 +4741,8 @@ $.when($.ready).then(() => {
 		}).fail(reloadWhenRefused);
 	});
 	$("#itemform").on("submit", () => {
-		const passwordField = $("input[name=\"config[password]\"]").first();
-		if (passwordField.length > 0) {
-			if (passwordField.attr("value") === fakePassword) passwordField.attr("value", "");
-		}
+		const passwordField = getPasswordField();
+		if (passwordField.val() === fakePassword) passwordField.val("");
 	});
 });
 // resources/assets/js/keyBindings.js

@@ -381,6 +381,17 @@ class Item extends Model
     }
 
     /**
+     * Whether the saved config has a password. Looks at what is in the database,
+     * so it still tells after the password was blanked on this instance.
+     */
+    public function hasStoredPassword(): bool
+    {
+        $config = json_decode((string) $this->getRawOriginal('description'));
+
+        return ($config->password ?? '') !== '';
+    }
+
+    /**
      * @return mixed|stdClass
      */
     public function getconfig()

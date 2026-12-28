@@ -91,6 +91,7 @@ return array (
   'apps.hex' => 'Hex colour',
   'apps.username' => 'Username',
   'apps.password' => 'Password',
+  'apps.password_again' => 'If you changed the password, enter it again.',
   'apps.config' => 'Config',
   'apps.apikey' => 'API Key',
   'apps.enable' => 'Enable',
