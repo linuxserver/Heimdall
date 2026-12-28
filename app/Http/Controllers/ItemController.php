@@ -266,7 +266,8 @@ class ItemController extends Controller
         $application = Application::single($request->input('appid'));
         $validatedData = $request->validate([
             'title' => 'required|max:255',
-            'url' => 'required',
+            'url' => 'required|string',
+            'config.override_url' => 'nullable|string',
             // SVG icons are accepted here because they are sanitized below.
             'file' => 'image:allow_svg'
         ]);
@@ -537,6 +538,11 @@ class ItemController extends Controller
      */
     public function testConfig(Request $request): ?Response
     {
+        $request->validate([
+            'data.url' => 'nullable|string',
+            'data.override_url' => 'nullable|string',
+        ]);
+
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
         $single = Application::single($data['type']);

@@ -402,6 +402,25 @@ class StoredPasswordTest extends TestCase
         $this->assertTestedWith(self::PASSWORD);
     }
 
+    #[TestWith(['url'])]
+    #[TestWith(['override_url'])]
+    public function test_the_connection_test_refuses_a_list_for_an_address(string $field): void
+    {
+        $item = $this->addItem('http://nas');
+        $data = [$field => ['http://nas']] + [
+            'type' => $this->appId(self::APP),
+            'id' => $item->id,
+            'url' => 'http://nas',
+            'password' => '',
+        ];
+
+        $this->postJson('/test_config', ['data' => $data])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('data.'.$field);
+
+        $this->assertNull(StoredPasswordApp::$tested);
+    }
+
     public function test_the_connection_test_asks_for_the_password_for_another_app(): void
     {
         $item = $this->addItem('http://nas');
@@ -441,6 +460,31 @@ class StoredPasswordTest extends TestCase
         $response = $this->save($item, 'http://nas', app: self::OTHER_APP);
 
         $this->assertDropsPassword($item, $response);
+    }
+
+    #[TestWith(['url', ['url' => ['http://nas']]])]
+    #[TestWith(['config.override_url', ['config' => ['override_url' => ['http://nas'], 'password' => '']]])]
+    public function test_saving_refuses_a_list_for_an_address(string $field, array $fields): void
+    {
+        $item = $this->addItem('http://nas');
+        $stored = $item->refresh()->getAttributes();
+        $items = Item::count();
+        $data = $fields + [
+            'title' => 'Saved',
+            'url' => 'http://nas',
+            'appid' => $this->appId(self::APP),
+            'pinned' => 1,
+            'tags' => [0],
+            'config' => ['password' => ''],
+        ];
+
+        $this->patch(route('items.update', $item->id), $data)->assertStatus(302)->assertSessionHasErrors($field);
+        $this->patchJson(route('items.update', $item->id), $data)->assertStatus(422);
+        $this->post(route('items.store'), $data)->assertStatus(302)->assertSessionHasErrors($field);
+        $this->postJson('/api/item', $data)->assertStatus(422);
+
+        $this->assertSame($stored, $item->refresh()->getAttributes());
+        $this->assertSame($items, Item::count());
     }
 
     public function test_saving_an_app_without_a_password_asks_for_none(): void
