@@ -95,11 +95,33 @@ class AppSourceTlsTest extends TestCase
         $this->assertVerified(true, $source);
     }
 
-    public function test_the_default_source_only_redirects_to_https(): void
+    private function listAfterRedirect(string $source, string $location): ?string
     {
-        foreach ($this->requestOptions(AppSource::DEFAULT) as $options) {
-            $this->assertSame(['https'], $options['allow_redirects']['protocols']);
-        }
+        config(['app.appsource' => $source]);
+        $this->answerWith(new Response(301, ['Location' => $location]), new Response(200, [], 'list'));
+
+        return SupportedApps::getList();
+    }
+
+    public static function httpsSources(): array
+    {
+        return ['the default' => [AppSource::DEFAULT], 'self-hosted' => ['HTTPS://heimdall.local/']];
+    }
+
+    #[DataProvider('httpsSources')]
+    public function test_a_verified_source_only_redirects_to_https(string $source): void
+    {
+        $this->assertSame('list', $this->listAfterRedirect($source, 'https://other.local/list.json'));
+        $this->assertNull($this->listAfterRedirect($source, 'http://other.local/list.json'));
+    }
+
+    public function test_a_source_that_is_not_verified_may_redirect_to_http(): void
+    {
+        $this->assertSame('list', $this->listAfterRedirect('http://heimdall.local/', 'http://other.local/list.json'));
+
+        $this->skipTlsVerification();
+
+        $this->assertSame('list', $this->listAfterRedirect('https://heimdall.local/', 'http://other.local/list.json'));
     }
 
     public function test_a_self_hosted_source_is_verified(): void

@@ -52,16 +52,17 @@ class AppSource
         }
 
         $source = self::address();
-        $isDefault = $source === self::DEFAULT;
+        $verify = $source === self::DEFAULT || ! self::skipsVerification();
 
         $options = [
             'http_errors' => false,
             'timeout' => $timeout,
             'connect_timeout' => 15,
-            'verify' => $isDefault || ! self::skipsVerification(),
+            'verify' => $verify,
         ];
 
-        if ($isDefault) {
+        // Following a redirect to http would leave nothing to check.
+        if ($verify && strtolower((string) parse_url($source, PHP_URL_SCHEME)) === 'https') {
             $options['allow_redirects'] = ['protocols' => ['https']];
         }
 
