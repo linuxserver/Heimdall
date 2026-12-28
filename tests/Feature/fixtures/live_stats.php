@@ -3,8 +3,8 @@
 /**
  * Answers with the live stats of an app whose livestats() is the PHP code in
  * the environment variable LIVE_STATS_CODE. For what can only be tested in a
- * process of its own. It starts Laravel up to its error handling, which needs
- * no database.
+ * process of its own. It starts Laravel up to registering its services,
+ * which needs no database.
  */
 
 namespace App\SupportedApps\GetStatsProcessApp;
@@ -28,6 +28,7 @@ $app->bootstrapWith([
     \Illuminate\Foundation\Bootstrap\LoadConfiguration::class,
     \Illuminate\Foundation\Bootstrap\HandleExceptions::class,
     \Illuminate\Foundation\Bootstrap\RegisterFacades::class,
+    \Illuminate\Foundation\Bootstrap\RegisterProviders::class,
 ]);
 
 $controller = new \App\Http\Controllers\ItemController;

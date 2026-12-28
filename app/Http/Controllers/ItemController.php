@@ -19,6 +19,7 @@ use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Redirector;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
@@ -628,7 +629,7 @@ class ItemController extends Controller
         }
 
         try {
-            return $this->statsResponse($this->liveStats($item));
+            return $this->statsResponse($this->liveStats($item), $item);
         } catch (\Throwable $e) {
             Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
@@ -642,15 +643,25 @@ class ItemController extends Controller
      *
      * @param mixed $answer Usually the JSON of getLiveStats(), but an app may
      *     build its own, or answer with something else
+     * @param Item|null $item To log why its app's answer is of no use
      */
-    private function statsResponse(mixed $answer): JsonResponse
+    private function statsResponse(mixed $answer, ?Item $item = null): JsonResponse
     {
-        $stats = json_decode(is_string($answer) ? $answer : json_encode($answer), true);
+        $json = is_string($answer) ? $answer : json_encode($answer);
+        $stats = json_decode($json, true);
         $html = $stats['html'] ?? null;
         $status = $stats['status'] ?? null;
-        $data = is_string($html) || is_numeric($html)
-            ? ['status' => is_string($status) ? $status : 'inactive', 'html' => LiveStatsHtml::clean((string) $html)]
-            : ['status' => 'inactive', 'html' => ''];
+        $data = ['status' => 'inactive', 'html' => ''];
+        if (is_string($html) || is_numeric($html)) {
+            $data = ['status' => is_string($status) ? $status : 'inactive', 'html' => LiveStatsHtml::clean((string) $html)];
+        } elseif ($item !== null) {
+            $this->logLeftOut($item, match (true) {
+                // False is what json_encode() makes of invalid text
+                in_array($answer, [null, false, ''], true) => 'the app gave no answer',
+                ! json_validate($json) => 'the answer is not JSON',
+                default => 'the answer has no html',
+            });
+        }
 
         return new class($data) extends JsonResponse {
             /** An app that calls flush() has sent them, and a second time is an error */
@@ -662,8 +673,20 @@ class ItemController extends Controller
     }
 
     /**
-     * What an item's app answers for its tile, or else prints. Null if it has
-     * no live stats.
+     * Log why something an app gave is not shown, without its content, which
+     * can hold anything. Tiles ask every few seconds, so each reason is logged
+     * once an hour for an item.
+     */
+    private function logLeftOut(Item $item, string $reason): void
+    {
+        if (Cache::add('getStats:'.$item->id.':'.$item->class.':'.$reason, true, now()->addHour())) {
+            Log::warning('getStats for item '.$item->id.' ('.$item->class.'): '.$reason);
+        }
+    }
+
+    /**
+     * What an item's app answers for its tile, or else prints. An empty tile if
+     * it has no live stats.
      */
     private function liveStats(Item $item): mixed
     {
@@ -691,11 +714,12 @@ class ItemController extends Controller
             // One that closed every buffer has sent what it printed already
             if ($running && (ob_get_level() > $level || ! headers_sent())) {
                 $this->closeBuffers($level);
-                if (! json_validate($printed)) {
+                $isJson = json_validate($printed);
+                if (! $isJson) {
                     Log::error('getStats failed for item '.$item->id.' ('.$item->class.'): the app ended the script. '
                         .Str::limit($printed, 500));
                 }
-                SecurityHeaders::addTo($this->statsResponse($printed))->send();
+                SecurityHeaders::addTo($this->statsResponse($printed, $isJson ? $item : null))->send();
             }
         });
 
@@ -714,7 +738,7 @@ class ItemController extends Controller
         try {
             // No class, or a stale/renamed one from the remote apps repo.
             if (! Item::hasLiveStats($item->class)) {
-                return null;
+                return ['html' => ''];
             }
 
             $application = new $item->class;
@@ -725,7 +749,14 @@ class ItemController extends Controller
             $this->closeBuffers($level);
         }
 
-        return $answer ?? $printed;
+        if ($answer === null) {
+            return $printed;
+        }
+        if (trim($printed) !== '') {
+            $this->logLeftOut($item, 'the app printed text besides its answer');
+        }
+
+        return $answer;
     }
 
     /**

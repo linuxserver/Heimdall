@@ -8,7 +8,9 @@ use App\SupportedApps;
 use Database\Seeders\UsersSeeder;
 use GuzzleHttp\Client;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\File;
+use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\Attributes\TestWith;
@@ -308,6 +310,114 @@ class GetStatsTest extends TestCase
         $this->statsFor($answer)->assertExactJson($expected);
     }
 
+    /**
+     * What is logged from now on, as "level: line", except for debug lines.
+     */
+    private function logged(): \ArrayObject
+    {
+        $lines = new \ArrayObject;
+        Log::listen(function (MessageLogged $message) use ($lines) {
+            if ($message->level !== 'debug') {
+                $lines[] = $message->level.': '.$message->message;
+            }
+        });
+
+        return $lines;
+    }
+
+    public static function answersLeftOut(): array
+    {
+        return [
+            'text' => [fn () => 'private <b>5</b>', 'the answer is not JSON'],
+            'printed text' => [function () {
+                echo 'private';
+            }, 'the answer is not JSON'],
+            'nothing' => [fn () => null, 'the app gave no answer'],
+            'false, from json_encode() on invalid text' => [fn () => false, 'the app gave no answer'],
+            'null as JSON' => [fn () => 'null', 'the answer has no html'],
+            'no html' => [fn () => ['status' => 'private'], 'the answer has no html'],
+            'html that is not text' => [fn () => ['html' => ['private']], 'the answer has no html'],
+            'printed text before the JSON' => [function () {
+                echo 'private';
+
+                return json_encode(['status' => 'active', 'html' => '5']);
+            }, 'the app printed text besides its answer'],
+        ];
+    }
+
+    #[DataProvider('answersLeftOut')]
+    public function test_why_something_is_left_out_is_logged_once_an_hour(\Closure $answer, string $reason): void
+    {
+        $logged = $this->logged();
+        GetStatsApp::$answer = $answer;
+        $class = $this->installAppClass(GetStatsApp::class, self::APP);
+        [$item, $other] = Item::factory()->count(2)->create(['class' => $class]);
+        // The whole line, so nothing of what the app gave is in it
+        $line = fn (Item $item) => 'warning: getStats for item '.$item->id.' ('.$class.'): '.$reason;
+
+        $this->get('get_stats/'.$item->id);
+        $this->travel(59)->minutes();
+        $this->get('get_stats/'.$item->id);
+        $this->get('get_stats/'.$other->id);
+
+        $this->assertSame([$line($item), $line($other)], (array) $logged);
+
+        $this->travel(2)->minutes();
+        $this->get('get_stats/'.$item->id);
+
+        $this->assertSame([$line($item), $line($other), $line($item)], (array) $logged);
+    }
+
+    public function test_another_reason_is_logged_at_once(): void
+    {
+        $logged = $this->logged();
+        GetStatsApp::$answer = fn () => null;
+        $item = Item::factory()->create(['class' => $this->installAppClass(GetStatsApp::class, self::APP)]);
+
+        $this->get('get_stats/'.$item->id);
+        GetStatsApp::$answer = fn () => 'text';
+        $this->get('get_stats/'.$item->id);
+
+        $this->assertCount(2, $logged);
+    }
+
+    public function test_nothing_is_logged_when_nothing_is_left_out(): void
+    {
+        $logged = $this->logged();
+        $class = $this->installAppClass(GetStatsApp::class, self::APP);
+        $answers = [
+            fn () => ['status' => 'active', 'html' => '5'],
+            // An app that has nothing to show
+            fn () => ['status' => 'inactive', 'html' => ''],
+            function () {
+                echo "\n";
+
+                return ['status' => 'active', 'html' => '5'];
+            },
+        ];
+        foreach ($answers as $answer) {
+            GetStatsApp::$answer = $answer;
+            $this->get('get_stats/'.Item::factory()->create(['class' => $class])->id);
+        }
+        // Without live stats there is no answer to leave out
+        foreach ([null, $this->installAppClass(GetStatsPlainApp::class, 'GetStatsPlainTestApp')] as $class) {
+            $this->get('get_stats/'.Item::factory()->create(['class' => $class])->id);
+        }
+        $this->get('get_stats/999999');
+
+        $this->assertSame([], (array) $logged);
+    }
+
+    public function test_an_app_that_fails_is_logged_as_an_error_only(): void
+    {
+        $logged = $this->logged();
+
+        $this->statsFor(fn () => throw new \Exception('boom'));
+
+        $this->assertCount(1, $logged);
+        $this->assertStringStartsWith('error: ', $logged[0]);
+    }
+
     public function test_what_an_app_prints_when_it_is_created_is_left_out(): void
     {
         $this->expectOutputString('');
@@ -329,6 +439,11 @@ class GetStatsTest extends TestCase
                 '{"status":"active","html":"5"}',
                 '',
             ],
+            'after printing JSON without html' => [
+                'echo json_encode(["text" => "private"]); exit;',
+                $inactive,
+                'the answer has no html',
+            ],
             // Its class lacks the methods of the interface
             'with a fatal error' => [
                 'echo "text"; eval("class Incomplete implements \\App\\EnhancedApps {}");',
@@ -349,7 +464,7 @@ class GetStatsTest extends TestCase
         return new Process(
             [PHP_BINARY, '-d', 'display_errors=0', ...$options, __DIR__.'/fixtures/live_stats.php'],
             base_path(),
-            ['APP_RUNNING_IN_CONSOLE' => 'false', 'LOG_CHANNEL' => 'stderr', 'LIVE_STATS_CODE' => $code]
+            ['APP_RUNNING_IN_CONSOLE' => 'false', 'LOG_CHANNEL' => 'stderr', 'CACHE_STORE' => 'array', 'LIVE_STATS_CODE' => $code]
         );
     }
 
