@@ -64,7 +64,7 @@
 
             <div class="input">
                 <label>{{ __('app.apps.colour') }}</label>
-                {{ html()->text('colour', $item->colour ?? '#161b1f')->placeholder(__('app.apps.hex'))->id('appcolour')->class('form-control color-picker set-bg-elem') }}
+                {{ html()->text('colour', $item->colour ?? App\Item::DEFAULT_COLOUR)->placeholder(__('app.apps.hex'))->id('appcolour')->class('form-control color-picker set-bg-elem') }}
             </div>
 
             <div class="input">

@@ -6,10 +6,8 @@ use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
 use Illuminate\Database\Eloquent\Relations\BelongsToMany;
-use Illuminate\Http\Request;
 use Illuminate\Session\SessionManager;
 use Illuminate\Session\Store;
-use enshrined\svgSanitize\Sanitizer;
 
 /**
  * App\Setting
@@ -68,28 +66,6 @@ class Setting extends Model
      * @var array
      */
     protected static $cache = [];
-
-    public static function getInput(Request $request): object
-    {
-        $image = $request->file('value');
-        if ($image && $image->getClientOriginalExtension() === 'svg') {
-            $sanitizer = new Sanitizer();
-            $sanitizedSvg = $sanitizer->sanitize(file_get_contents($image->getRealPath()));
-
-            // Verify that the sanitization removed malicious content
-            if (strpos($sanitizedSvg, '<script>') !== false) {
-                throw new \Exception('SVG contains malicious content and cannot be uploaded.');
-            }
-
-            // Save the sanitized SVG back to the file
-            file_put_contents($image->getRealPath(), $sanitizedSvg);
-        }
-
-        return (object) [
-            'value' => $request->input('value'),
-            'image' => $image,
-        ];
-    }
 
     public function getListValueAttribute()
     {

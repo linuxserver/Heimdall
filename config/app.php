@@ -1,5 +1,6 @@
 <?php
 
+use App\Helpers\AppSource;
 use Illuminate\Support\ServiceProvider;
 use Illuminate\Support\Facades\Facade;
 
@@ -7,7 +8,7 @@ return [
 
     'version' => '2.8.9',
 
-    'appsource' => env('APP_SOURCE', 'https://appslist.heimdall.site/'),
+    'appsource' => env('APP_SOURCE', AppSource::DEFAULT),
 
     'allow_internal_requests' => env('ALLOW_INTERNAL_REQUESTS', false),
 

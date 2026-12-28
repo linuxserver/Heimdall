@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Application;
+use App\Helpers\AppSource;
 use App\Jobs\ProcessApps;
 use App\Jobs\UpdateApps;
 use App\Setting;
@@ -221,6 +222,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton('settings', function () {
             return new Setting();
         });
+
+        $this->app->scoped(AppSource::class);
     }
 
     /**
