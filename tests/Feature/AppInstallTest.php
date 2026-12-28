@@ -366,10 +366,10 @@ class AppInstallTest extends TestCase
         ];
     }
 
-    private function registerLocally(): void
+    private function registerLocally(array $details = []): void
     {
         $this->putInFolder(self::APP.'.php', self::APP_CLASS);
-        SupportedApps::saveApp((object) $this->details(), new Application);
+        SupportedApps::saveApp((object) ($details + $this->details()), new Application);
     }
 
     public static function failedUpdates(): array
@@ -403,6 +403,18 @@ class AppInstallTest extends TestCase
         $this->answerWith(new Response(200, [], $this->archive($this->appFiles([self::APP.'/version' => '2']))));
         Application::getApp('install-test');
         $this->assertSame(['2', self::NEXT_SHA], [File::get($version), $sha()]);
+    }
+
+    public function test_an_app_that_is_installed_from_its_database_row_keeps_its_icon(): void
+    {
+        $this->registerLocally(['sha' => self::SHA]);
+        File::deleteDirectory(app_path('SupportedApps/'.self::APP));
+        $this->answerWith(new Response(200, [], $this->archive($this->appFiles())));
+
+        Application::getApp('install-test');
+
+        $this->assertDirectoryExists(app_path('SupportedApps/'.self::APP));
+        $this->assertSame('icons/icon.png', Application::find('install-test')->icon);
     }
 
     public static function unusableApps(): array

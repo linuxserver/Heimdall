@@ -9,6 +9,7 @@ use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\ServerException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
@@ -213,7 +214,8 @@ abstract class SupportedApps
         $app->appid = $details->appid;
         $app->name = $details->name;
         $app->sha = $details->sha ?? null;
-        $app->icon = 'icons/'.$details->icon;
+        // Details that come from the database have the folder already
+        $app->icon = Str::start($details->icon, 'icons/');
         $app->website = $details->website;
         $app->license = $details->license;
 
