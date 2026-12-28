@@ -15,6 +15,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Psr\Container\ContainerExceptionInterface;
@@ -118,6 +119,7 @@ class AppServiceProvider extends ServiceProvider
             // yet. adminControlsEnabled() treats that as holding no roles,
             // which fails closed.
             $view->with('enable_auth_admin_controls', adminControlsEnabled());
+            $view->with('auth_page', Route::is('login', 'register', 'password.*'));
         });
 
         $this->app['view']->addNamespace('SupportedApps', app_path('SupportedApps'));

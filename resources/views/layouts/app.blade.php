@@ -34,10 +34,13 @@
         @else
         <base href="{{ url('') }}">
         @endif
+        {{-- A user's own CSS and JavaScript are for their dashboard, not for the login pages. --}}
+        @if(! $auth_page)
         <style id="custom_css">
         /* editable using the 'Settings > Advanced > Custom CSS' option */
         {!! \App\Setting::fetch('custom_css') !!}
         </style>
+        @endif
     </head>
     <body>
         <div id="app"{!! $alt_bg !!}>
@@ -157,9 +160,11 @@
         @endif
         @yield('scripts')
         
+        @if(! $auth_page)
         <script id="custom_js">
         /* editable using the 'Settings > Advanced > Custom JavaScript' option */
         {!! \App\Setting::fetch('custom_js') !!}
         </script>
+        @endif
     </body>
 </html>
