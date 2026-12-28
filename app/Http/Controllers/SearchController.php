@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Item;
 use App\Search;
+use App\Services\ServerLogin;
 use App\Setting;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,10 @@ class SearchController extends Controller
 
         // Sanitize the query to prevent XSS
         $query = htmlspecialchars($query, ENT_QUOTES, 'UTF-8'); 
+
+        // The providers depend on whether the visitor has logged in, and this
+        // can be the first address they open.
+        ServerLogin::attempt($request);
 
         $provider = Search::providerDetails($requestprovider);
 
