@@ -4,7 +4,7 @@ use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 
-return Application::configure(basePath: dirname(__DIR__))
+$app = Application::configure(basePath: dirname(__DIR__))
     ->withProviders([
         \Spatie\Html\HtmlServiceProvider::class,
     ])
@@ -57,3 +57,11 @@ return Application::configure(basePath: dirname(__DIR__))
     ->withExceptions(function (Exceptions $exceptions) {
         //
     })->create();
+
+$app->singleton(\Illuminate\Foundation\PackageManifest::class, fn () => new \App\Services\PackageManifest(
+    new \Illuminate\Filesystem\Filesystem,
+    $app->basePath(),
+    $app->getCachedPackagesPath()
+));
+
+return $app;
