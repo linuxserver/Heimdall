@@ -7,8 +7,10 @@ use App\Item;
 use App\SupportedApps;
 use Database\Seeders\UsersSeeder;
 use GuzzleHttp\Client;
+use Illuminate\Cache\Events\RetrievingKey;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
+use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Testing\TestResponse;
@@ -408,6 +410,59 @@ class GetStatsTest extends TestCase
         $this->assertSame([], (array) $logged);
     }
 
+    /** An answer that is shown, with something to log about it */
+    private static function answerWithPrintedText(): \Closure
+    {
+        return function () {
+            echo 'text';
+
+            return ['status' => 'active', 'html' => '5'];
+        };
+    }
+
+    public function test_a_tile_is_shown_when_the_cache_fails(): void
+    {
+        $logged = $this->logged();
+        $failed = 0;
+        Event::listen(function (RetrievingKey $event) use (&$failed) {
+            $failed++;
+            throw new \RuntimeException('no cache');
+        });
+
+        $this->statsFor(self::answerWithPrintedText())->assertExactJson(['status' => 'active', 'html' => '5']);
+
+        $this->assertSame(1, $failed);
+        // Without a cache it would be logged on every request
+        $this->assertSame([], (array) $logged);
+    }
+
+    public static function answersWhenTheLogFails(): array
+    {
+        return [
+            'an answer that is shown' => [self::answerWithPrintedText(), ['status' => 'active', 'html' => '5']],
+            'an app that fails' => [
+                fn () => throw new \Exception('boom'),
+                ['status' => 'inactive', 'html' => ''],
+            ],
+        ];
+    }
+
+    #[DataProvider('answersWhenTheLogFails')]
+    public function test_a_tile_gets_its_answer_when_the_log_fails(\Closure $answer, array $expected): void
+    {
+        $failed = 0;
+        Log::listen(function (MessageLogged $message) use (&$failed) {
+            if (str_starts_with($message->message, 'getStats')) {
+                $failed++;
+                throw new \RuntimeException('no log');
+            }
+        });
+
+        $this->statsFor($answer)->assertExactJson($expected);
+
+        $this->assertSame(1, $failed);
+    }
+
     public function test_an_app_that_fails_is_logged_as_an_error_only(): void
     {
         $logged = $this->logged();
@@ -459,12 +514,18 @@ class GetStatsTest extends TestCase
     }
 
     /** Runs the live stats of an app with this code, see the fixture */
-    private function liveStatsProcess(array $options, string $code): Process
+    private function liveStatsProcess(array $options, string $code, array $env = []): Process
     {
         return new Process(
             [PHP_BINARY, '-d', 'display_errors=0', ...$options, __DIR__.'/fixtures/live_stats.php'],
             base_path(),
-            ['APP_RUNNING_IN_CONSOLE' => 'false', 'LOG_CHANNEL' => 'stderr', 'CACHE_STORE' => 'array', 'LIVE_STATS_CODE' => $code]
+            [
+                'APP_RUNNING_IN_CONSOLE' => 'false',
+                'LOG_CHANNEL' => 'stderr',
+                'CACHE_STORE' => 'array',
+                'LIVE_STATS_CODE' => $code,
+                ...$env,
+            ]
         );
     }
 
@@ -510,6 +571,16 @@ class GetStatsTest extends TestCase
         } else {
             $this->assertStringContainsString($logged, $process->getErrorOutput());
         }
+    }
+
+    #[TestWith(['no connection', ['LOG_CHANNEL' => 'single', 'LARAVEL_STORAGE_PATH' => '/dev/null']], 'log')]
+    #[TestWith(['{}', ['CACHE_STORE' => 'missing']], 'cache')]
+    public function test_an_app_that_ends_the_script_leaves_an_answer_without_a(string $printed, array $env): void
+    {
+        $process = $this->liveStatsProcess([], 'echo '.var_export($printed, true).'; exit;', $env);
+        $process->run();
+
+        $this->assertSame('{"status":"inactive","html":""}', $process->getOutput());
     }
 
     public function test_a_class_with_a_leading_backslash_still_works(): void

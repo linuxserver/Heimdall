@@ -631,7 +631,7 @@ class ItemController extends Controller
         try {
             return $this->statsResponse($this->liveStats($item), $item);
         } catch (\Throwable $e) {
-            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
+            $this->logStats('error', 'getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
             return $this->statsResponse(null);
         }
@@ -679,8 +679,28 @@ class ItemController extends Controller
      */
     private function logLeftOut(Item $item, string $reason): void
     {
-        if (Cache::add('getStats:'.$item->id.':'.$item->class.':'.$reason, true, now()->addHour())) {
-            Log::warning('getStats for item '.$item->id.' ('.$item->class.'): '.$reason);
+        try {
+            $isNew = Cache::add('getStats:'.$item->id.':'.$item->class.':'.$reason, true, now()->addHour());
+        } catch (\Throwable) {
+            // Without a cache it would be logged every few seconds
+            return;
+        }
+
+        if ($isNew) {
+            $this->logStats('warning', 'getStats for item '.$item->id.' ('.$item->class.'): '.$reason);
+        }
+    }
+
+    /**
+     * Log a line about a tile. The tile is still shown when that fails, for
+     * example because the log cannot be written.
+     */
+    private function logStats(string $level, string $line): void
+    {
+        try {
+            Log::log($level, $line);
+        } catch (\Throwable) {
+            // There is nowhere left to report it
         }
     }
 
@@ -716,8 +736,8 @@ class ItemController extends Controller
                 $this->closeBuffers($level);
                 $isJson = json_validate($printed);
                 if (! $isJson) {
-                    Log::error('getStats failed for item '.$item->id.' ('.$item->class.'): the app ended the script. '
-                        .Str::limit($printed, 500));
+                    $this->logStats('error', 'getStats failed for item '.$item->id.' ('.$item->class.'): '
+                        .'the app ended the script. '.Str::limit($printed, 500));
                 }
                 SecurityHeaders::addTo($this->statsResponse($printed, $isJson ? $item : null))->send();
             }
