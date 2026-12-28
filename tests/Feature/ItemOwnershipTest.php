@@ -90,7 +90,7 @@ class ItemOwnershipTest extends TestCase
             'appid' => 'null',
             'title' => 'Shared Item Edited',
             'url' => 'http://example.test',
-            'user_id' => 1, // crafted mass-assignment attempt
+            'user_id' => 1, // not a field of the form
             'tags' => [0],
         ]);
 
