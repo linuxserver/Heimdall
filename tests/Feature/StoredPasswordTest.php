@@ -220,6 +220,30 @@ class StoredPasswordTest extends TestCase
         );
     }
 
+    /** The config views of some apps print the password they find in the item */
+    private function addConfigView(): void
+    {
+        File::put($this->appFolder(self::APP).'/config.blade.php', <<<'BLADE'
+            {!! Form::text('config[username]', $item->getconfig()->username) !!}
+            {!! Form::input('password', 'config[password]', $item->getconfig()->password) !!}
+            BLADE);
+    }
+
+    public function test_the_edit_page_does_not_hold_the_stored_password(): void
+    {
+        $this->addConfigView();
+        $item = $this->addItem();
+
+        $this->get(route('items.edit', $item->id))
+            ->assertStatus(200)
+            ->assertSee('name="config[password]"', false)
+            ->assertSee('value="me"', false)
+            ->assertDontSee(self::PASSWORD);
+
+        // Showing the form changes nothing about the item itself
+        $this->assertSame(self::PASSWORD, $item->refresh()->getconfig()->password);
+    }
+
     /**
      * Leaving the password blank
      */

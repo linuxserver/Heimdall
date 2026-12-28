@@ -430,6 +430,19 @@ class Item extends Model
     }
 
     /**
+     * Blank the stored password on this instance, for showing the item in a
+     * form. The key stays, as the config views of some apps read it.
+     */
+    public function hidePassword(): void
+    {
+        $config = json_decode((string) $this->description);
+        if (isset($config->password)) {
+            $config->password = null;
+            $this->description = json_encode($config);
+        }
+    }
+
+    /**
      * Fill in a password left blank in a submitted config with the stored one,
      * which may only be used for the same app, at the same server.
      *

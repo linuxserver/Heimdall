@@ -201,6 +201,7 @@ class ItemController extends Controller
                 $item->appid = $app->appid;
             }
         }
+        $item->hidePassword();
         $data['item'] = $item;
         $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
         $data['tags']->prepend(__('app.dashboard'), 0);
