@@ -4,6 +4,8 @@ namespace Tests\Feature;
 
 use App\Item;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\MessageBag;
+use Illuminate\Support\ViewErrorBag;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\TestWith;
 use Tests\TestCase;
@@ -64,7 +66,6 @@ class ItemPasswordFieldTest extends TestCase
     public function test_a_message_about_the_password_stays_until_it_is_dismissed(): void
     {
         $this->editPage(null, ['errors' => $this->errors('password')])
-            ->assertSee('data-stays', false)
             ->assertSee('class="message-close"', false);
     }
 
@@ -72,13 +73,11 @@ class ItemPasswordFieldTest extends TestCase
     {
         $this->editPage(null, ['errors' => $this->errors('title')])
             ->assertSee('alert-danger', false)
-            ->assertDontSee('data-stays', false)
             ->assertDontSee('class="message-close"', false);
     }
 
-    private function errors(string $field): \Illuminate\Support\ViewErrorBag
+    private function errors(string $field): ViewErrorBag
     {
-        return (new \Illuminate\Support\ViewErrorBag)
-            ->put('default', new \Illuminate\Support\MessageBag([$field => 'A message']));
+        return (new ViewErrorBag)->put('default', new MessageBag([$field => 'A message']));
     }
 }

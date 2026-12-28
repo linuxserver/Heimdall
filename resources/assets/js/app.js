@@ -47,7 +47,7 @@ $.when($.ready).then(() => {
     .on("click", ".message-close", (e) => {
       $(e.delegateTarget).remove();
     })
-    .not("[data-stays]")
+    .not(":has(.message-close)")
     .delay(3500)
     .fadeOut();
 

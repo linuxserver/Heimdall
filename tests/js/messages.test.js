@@ -6,7 +6,7 @@ test("messages fade, except one that has to be dismissed", async (t) => {
   const later = [];
   const window = await openPage(
     `<div class="message-container" id="success">Saved</div>
-    <div class="message-container" id="question" data-stays>
+    <div class="message-container" id="question">
       Enter the password again <button class="message-close"></button>
     </div>`,
     (page) => {

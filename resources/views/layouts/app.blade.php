@@ -82,14 +82,14 @@
                     </div>
                     @endif
                     @if (count($errors) > 0)
-                    {{-- One about a password asks for an action, so it does not fade. --}}
-                    <div class="message-container"@if($errors->has('password')) data-stays @endif>
+                    <div class="message-container">
                         <div class="alert alert-danger">
                             <ul>
                                 @foreach ($errors->all() as $error)
                                     <li>{{ $error }}</li>
                                 @endforeach
                             </ul>
+                            {{-- One about a password asks for an action. With a button to close it, it does not fade. --}}
                             @if($errors->has('password'))
                             <button type="button" class="message-close" aria-label="{{ __('app.buttons.cancel') }}"><i class="fas fa-times"></i></button>
                             @endif
