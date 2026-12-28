@@ -80,6 +80,8 @@ class SettingsOutputTest extends TestCase
             $this->assertStringContainsString('href="'.e(asset('storage/'.self::TEXT)).'"', $html);
             $this->assertStringNotContainsString(self::TEXT, $html);
         }
+        // The page uses it as its own background as well
+        $this->assertShownAsText('/settings', ' style="background-image: url(storage/'.self::ESCAPED.')"');
     }
 
     public function test_tag_titles_are_shown_as_typed(): void
