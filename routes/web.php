@@ -13,6 +13,7 @@ use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
 use Illuminate\Support\Facades\Auth;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
 use Illuminate\Support\Facades\Route;
@@ -44,7 +45,8 @@ Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('us
     ->withoutMiddleware(AuthenticateSession::class);
 
 Route::get('single/{appid}', function ($appid) {
-    return json_encode(Application::single($appid));
+    // Not response()->json(), which sends {} instead of null for an unknown app
+    return JsonResponse::fromJsonString(json_encode(Application::single($appid)));
 })->name('single');
 
 Route::get('titlecolour', function (Request $request) {
