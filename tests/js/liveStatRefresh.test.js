@@ -112,3 +112,15 @@ test("an answer ends the slower pace", async (t) => {
   assertAbout(await tile.next(), 5);
   assertAbout(await tile.next(), 30);
 });
+
+Object.entries({ shown: stats("1"), failing: failure }).forEach(
+  ([state, answer]) => {
+    test(`a tile with ${state} live stats asks for no more once it is removed`, async (t) => {
+      const tile = await openTile(t, answer);
+      await tile.next();
+      tile.container.remove();
+
+      assert.equal(await tile.next(), null);
+    });
+  }
+);

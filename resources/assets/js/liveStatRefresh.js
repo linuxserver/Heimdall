@@ -57,7 +57,7 @@ function getQueueInterval(dataOnly, active) {
 /**
  * @param {HTMLElement} container
  * @param {array} queue
- * @returns {function(): Promise<void>}
+ * @returns {function(): void}
  */
 function createUpdateJob(container, queue) {
   const id = container.getAttribute("data-id");
@@ -66,12 +66,15 @@ function createUpdateJob(container, queue) {
   let retryInterval = REFRESH_INTERVAL_BIG;
 
   const update = () => {
+    // The tile is no longer on the page, as after pinning or unpinning an item
+    if (!container.isConnected) return;
+
     const updateAfter = (interval) =>
       setTimeout(() => queue.push(update), interval);
 
     // Asking for JSON gets a 401 when a login is needed. A redirect would make
     // this address the page to return to after logging in.
-    return fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } })
+    fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } })
       .then((response) => {
         if (response.ok) {
           return response.json();

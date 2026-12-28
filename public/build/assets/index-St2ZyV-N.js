@@ -5411,15 +5411,16 @@ function getQueueInterval(dataOnly, active) {
 /**
 * @param {HTMLElement} container
 * @param {array} queue
-* @returns {function(): Promise<void>}
+* @returns {function(): void}
 */
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
 	let retryInterval = REFRESH_INTERVAL_BIG;
 	const update = () => {
+		if (!container.isConnected) return;
 		const updateAfter = (interval) => setTimeout(() => queue.push(update), interval);
-		return fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
+		fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
 			if (response.ok) return response.json();
 			throw Object.assign(/* @__PURE__ */ new Error(`Network response was not ok: ${response.status}`), { status: response.status });
 		}).then((data) => {
