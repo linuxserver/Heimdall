@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Facades\Form;
 use App\Item;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\MessageBag;
@@ -61,6 +62,23 @@ class ItemPasswordFieldTest extends TestCase
 
         // Only on that page
         $this->get($page)->assertDontSee('data-password-note', false);
+    }
+
+    /**
+     * The config views of the apps make their fields with Form::input().
+     */
+    public function test_a_browser_is_told_not_to_fill_in_its_login_for_heimdall(): void
+    {
+        $asked = 'autocomplete="new-password"';
+
+        $this->assertStringContainsString($asked, Form::input('password', 'config[password]', ''));
+        $this->assertStringContainsString($asked, Form::password('config[password]'));
+        $this->assertStringNotContainsString('autocomplete', Form::input('text', 'config[username]', ''));
+        // The choice of the app comes first
+        $this->assertStringContainsString(
+            'autocomplete="off"',
+            Form::input('password', 'config[apikey]', '', ['autocomplete' => 'off'])
+        );
     }
 
     public function test_a_message_about_the_password_stays_until_it_is_dismissed(): void
