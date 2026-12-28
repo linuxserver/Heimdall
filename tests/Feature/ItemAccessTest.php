@@ -4,7 +4,6 @@ namespace Tests\Feature;
 
 use App\Application;
 use App\Item;
-use App\ItemTag;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\DB;
@@ -184,7 +183,7 @@ class ItemAccessTest extends TestCase
 
     private function change(string $method, string $uri, array $data, int $id): TestResponse
     {
-        return $this->call($method, str_replace('{id}', $id, $uri), $data, [], [], $this->transformHeadersToServerVars([]));
+        return $this->{strtolower($method)}(str_replace('{id}', $id, $uri), $data);
     }
 
     private function assertRefused(string $method, string $uri, array $data, int $id): void
@@ -593,12 +592,9 @@ class ItemAccessTest extends TestCase
      */
     public function test_pages_offer_changes_only_to_those_who_may_make_them(): void
     {
-        $item = $this->addRow(0, ['title' => 'Shared Item']);
+        $item = $this->addItemForRole('Shared Item', null, 0, ['user_id' => 0]);
         $tag = $this->addRow(0, ['title' => 'Shared Tag', 'type' => 1]);
-        $own = $this->addRow($this->user->id, ['title' => 'Own Item']);
-        foreach ([$item, $own] as $row) {
-            ItemTag::factory()->create(['item_id' => $row->id, 'tag_id' => 0]);
-        }
+        $own = $this->addItemForRole('Own Item', null, 0, ['user_id' => $this->user->id]);
         $trashedItem = $this->addRow(0, ['title' => 'Trashed Item']);
         $trashedTag = $this->addRow(0, ['title' => 'Trashed Tag', 'type' => 1]);
         $this->trash($trashedItem->id);
@@ -613,23 +609,19 @@ class ItemAccessTest extends TestCase
             '/tags?trash=1' => ['Trashed Tag', [route('tags.restore', $trashedTag->id), '"'.route('tags.destroy', $trashedTag->id).'"']],
         ];
 
-        $this->actAsUser($this->user->id);
-        foreach ($pages as $page => [$title, $links]) {
-            $response = $this->get($page)->assertStatus(200)->assertSee($title);
-            foreach ($links as $link) {
-                $response->assertDontSee($link, false);
+        foreach ([$this->user->id => 'assertDontSee', 1 => 'assertSee'] as $user => $assert) {
+            $this->actAsUser($user);
+            foreach ($pages as $page => [$title, $links]) {
+                $response = $this->get($page)->assertStatus(200)->assertSee($title);
+                foreach ($links as $link) {
+                    $response->$assert($link, false);
+                }
             }
         }
+
+        $this->actAsUser($this->user->id);
         $this->get('/')
             ->assertSee(route('items.edit', $own->id), false)
             ->assertSee(route('items.pintoggle', $own->id), false);
-
-        $this->actAsUser(1);
-        foreach ($pages as $page => [$title, $links]) {
-            $response = $this->get($page)->assertStatus(200)->assertSee($title);
-            foreach ($links as $link) {
-                $response->assertSee($link, false);
-            }
-        }
     }
 }
