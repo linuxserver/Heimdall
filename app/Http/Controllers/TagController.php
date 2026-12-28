@@ -101,8 +101,7 @@ class TagController extends Controller
      */
     public function edit(int $id): View
     {
-        // Get the item
-        $item = Item::find($id);
+        $item = Item::ofType('tag')->findOrFail($id)->changeableOrFail();
 
         // show the edit form and pass the nerd
         return view('tags.edit')
@@ -114,6 +113,8 @@ class TagController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        $tag = Item::ofType('tag')->findOrFail($id)->changeableOrFail();
+
         $validatedData = $request->validate([
             'title' => 'required|max:255',
             'file' => 'image'
@@ -133,7 +134,7 @@ class TagController extends Controller
         ]);
 
         // Exclude user_id so an update can never reassign ownership
-        Item::find($id)->update($request->except(['user_id']));
+        $tag->update($request->except(['user_id']));
 
         $route = route('dash', []);
 
@@ -146,14 +147,10 @@ class TagController extends Controller
      */
     public function destroy(Request $request, int $id): RedirectResponse
     {
-        //
-        $force = (bool) $request->input('force');
-        if ($force) {
-            Item::withTrashed()
-                ->where('id', $id)
-                ->forceDelete();
+        if ($request->input('force')) {
+            Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->forceDelete();
         } else {
-            Item::find($id)->delete();
+            Item::ofType('tag')->findOrFail($id)->changeableOrFail()->delete();
         }
 
         $route = route('tags.index', []);
@@ -167,10 +164,7 @@ class TagController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        //
-        Item::withTrashed()
-                ->where('id', $id)
-                ->restore();
+        Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->restore();
         $route = route('tags.index', []);
 
         return redirect($route)
@@ -178,7 +172,8 @@ class TagController extends Controller
     }
 
     /**
-     * Add item to tag
+     * Add item to tag. The visitor has to be allowed to change the item, but
+     * not the tag: everyone's items go under the home tag and shared tags.
      *
      * @param $tag
      * @param $item
@@ -191,7 +186,7 @@ class TagController extends Controller
         if ($tag && $item) {
             // only add items, not cats
             if ((int) $item->type === 0) {
-                $tag->children()->attach($item);
+                $tag->children()->attach($item->changeableOrFail());
 
                 return 1;
             }

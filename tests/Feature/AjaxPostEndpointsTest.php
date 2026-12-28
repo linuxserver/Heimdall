@@ -55,12 +55,12 @@ class AjaxPostEndpointsTest extends TestCase
         $this->assertSame(1, (int) $first->fresh()->order);
     }
 
-    public function test_order_endpoint_reorders_categories_including_the_home_tag(): void
+    public function test_order_endpoint_reorders_categories_around_the_home_tag(): void
     {
         $this->seed();
 
-        // The seeder creates the home dashboard tag at id 0; it is a valid
-        // category and must not be dropped as a "falsy" id.
+        // The seeder creates the home dashboard tag at id 0. It can be one of
+        // the categories, but it is every user's, so it keeps its own order.
         $media = Item::factory()->create(['title' => 'Media', 'type' => 1, 'order' => 0]);
         $work = Item::factory()->create(['title' => 'Work', 'type' => 1, 'order' => 1]);
 
@@ -71,7 +71,7 @@ class AjaxPostEndpointsTest extends TestCase
         $response->assertStatus(200);
 
         $this->assertSame(0, (int) $work->fresh()->order);
-        $this->assertSame(1, (int) Item::find(0)->order);
+        $this->assertSame(0, (int) Item::find(0)->order);
         $this->assertSame(2, (int) $media->fresh()->order);
     }
 

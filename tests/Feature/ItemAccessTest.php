@@ -1,0 +1,343 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Item;
+use App\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\DB;
+use Illuminate\Support\Facades\Http;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithRoles;
+use Tests\TestCase;
+
+/**
+ * Who may change an item or a tag, and read an item's stored config: users
+ * their own, user 1 (or the admin role in roles mode) the shared ones too,
+ * and nobody the home tag.
+ */
+class ItemAccessTest extends TestCase
+{
+    use InteractsWithRoles;
+    use RefreshDatabase;
+
+    private const CONFIG = '{"enabled":true,"apikey":"stored-key","password":"stored-password"}';
+
+    private User $user;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+        Http::fake();
+        // Passwordless, so the "allowed" middleware lets the requests through.
+        $this->user = User::factory()->create(['password' => null]);
+    }
+
+    /**
+     * Helpers
+     */
+    private function actAsUser(int $id): void
+    {
+        $this->withSession(['current_user' => User::find($id)]);
+    }
+
+    /**
+     * A user other than user 1, whose proxy forwards the admin role.
+     */
+    private function actAsAdminRole(): void
+    {
+        $this->actAsUser($this->user->id);
+        $this->enableRolesMode();
+        $this->withHeaders($this->rolesHeaders('admin'));
+    }
+
+    private function addRow(int $userId, array $attributes = []): Item
+    {
+        return Item::factory()->create($attributes + ['user_id' => $userId, 'pinned' => 1]);
+    }
+
+    /**
+     * The stored row, read past the model scopes: trashed rows and those of
+     * other users count too.
+     */
+    private function stored(int $id): ?object
+    {
+        return DB::table('items')->find($id);
+    }
+
+    private function trash(int $id): void
+    {
+        DB::table('items')->where('id', $id)->update(['deleted_at' => now()]);
+    }
+
+    /**
+     * Every route that changes one item or tag, as
+     * [method, uri, data, type of the row, attributes it starts with].
+     */
+    public static function changes(): array
+    {
+        $item = ['title' => 'Changed', 'url' => 'http://changed.test', 'appid' => 'null', 'tags' => [0]];
+
+        return [
+            'items update' => ['PATCH', 'items/{id}', $item, 0],
+            'items destroy' => ['DELETE', 'items/{id}', [], 0],
+            'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
+            'items pin' => ['POST', 'items/pin/{id}', [], 0, ['pinned' => 0]],
+            'items unpin' => ['POST', 'items/unpin/{id}', [], 0],
+            'items pintoggle' => ['POST', 'items/pintoggle/{id}', [], 0],
+            'items pintoggle ajax' => ['POST', 'items/pintoggle/{id}/true/0', [], 0],
+            'tags update' => ['PATCH', 'tags/{id}', ['title' => 'Changed'], 1],
+            'tags destroy' => ['DELETE', 'tags/{id}', [], 1],
+            'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
+            'tags pintoggle' => ['POST', 'items/pintoggle/{id}/true/0', [], 1],
+        ];
+    }
+
+    /**
+     * Every route that changes a row in the trash.
+     */
+    public static function trashChanges(): array
+    {
+        return [
+            'items restore' => ['POST', 'items/restore/{id}', [], 0],
+            'items destroy for good' => ['DELETE', 'items/{id}', ['force' => 1], 0],
+            'tags restore' => ['POST', 'tag/restore/{id}', [], 1],
+            'tags destroy for good' => ['DELETE', 'tags/{id}', ['force' => 1], 1],
+        ];
+    }
+
+    private function change(string $method, string $uri, array $data, int $id): TestResponse
+    {
+        return $this->call($method, str_replace('{id}', $id, $uri), $data, [], [], $this->transformHeadersToServerVars([]));
+    }
+
+    private function assertRefused(string $method, string $uri, array $data, int $id): void
+    {
+        $before = [DB::table('items')->get()->all(), DB::table('item_tag')->get()->all()];
+
+        $this->change($method, $uri, $data, $id)->assertStatus(403);
+
+        $this->assertEquals($before, [DB::table('items')->get()->all(), DB::table('item_tag')->get()->all()]);
+    }
+
+    private function assertChanges(string $method, string $uri, array $data, int $id): void
+    {
+        $before = $this->stored($id);
+
+        $this->assertContains($this->change($method, $uri, $data, $id)->status(), [200, 302]);
+
+        $this->assertNotEquals($before, $this->stored($id));
+    }
+
+    /**
+     * The home tag
+     */
+    #[DataProvider('changes')]
+    public function test_the_home_tag_stays_as_it_is_for_every_user(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $this->actAsUser($this->user->id);
+        $this->assertRefused($method, $uri, $data, 0);
+
+        $this->actAsUser(1);
+        $this->assertRefused($method, $uri, $data, 0);
+
+        $this->actAsAdminRole();
+        $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    #[DataProvider('trashChanges')]
+    public function test_a_trashed_home_tag_stays_as_it_is(string $method, string $uri, array $data, int $type): void
+    {
+        $this->trash(0);
+
+        $this->actAsUser($this->user->id);
+        $this->assertRefused($method, $uri, $data, 0);
+
+        $this->actAsUser(1);
+        $this->assertRefused($method, $uri, $data, 0);
+    }
+
+    public function test_the_home_tag_has_no_edit_form(): void
+    {
+        $this->get('items/0/edit')->assertStatus(403);
+        $this->get('tags/0/edit')->assertStatus(403);
+    }
+
+    public function test_users_file_their_items_under_the_home_tag(): void
+    {
+        $this->actAsUser($this->user->id);
+        $item = $this->addRow($this->user->id);
+
+        $this->post('tag/add/0/'.$item->id)->assertStatus(200)->assertSee('1');
+        $this->assertDatabaseHas('item_tag', ['item_id' => $item->id, 'tag_id' => 0]);
+
+        $this->post('items', ['title' => 'On Home', 'url' => 'http://home.test', 'appid' => 'null', 'tags' => [0]])
+            ->assertRedirect(route('dash'));
+        $created = DB::table('items')->where('title', 'On Home')->value('id');
+        $this->assertDatabaseHas('item_tag', ['item_id' => $created, 'tag_id' => 0]);
+    }
+
+    /**
+     * Shared rows
+     */
+    #[DataProvider('changes')]
+    public function test_a_shared_row_is_read_only_for_other_users(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $row = $this->addRow(0, $attributes + ['type' => $type]);
+        $this->actAsUser($this->user->id);
+
+        $this->assertRefused($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('trashChanges')]
+    public function test_a_shared_row_in_the_trash_is_read_only_for_other_users(string $method, string $uri, array $data, int $type): void
+    {
+        $row = $this->addRow(0, ['type' => $type]);
+        $this->trash($row->id);
+        $this->actAsUser($this->user->id);
+
+        $this->assertRefused($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('changes')]
+    public function test_user_1_changes_a_shared_row(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $row = $this->addRow(0, $attributes + ['type' => $type]);
+
+        $this->assertChanges($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('trashChanges')]
+    public function test_user_1_changes_a_shared_row_in_the_trash(string $method, string $uri, array $data, int $type): void
+    {
+        $row = $this->addRow(0, ['type' => $type]);
+        $this->trash($row->id);
+
+        $this->assertChanges($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('changes')]
+    public function test_the_admin_role_changes_a_shared_row(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $row = $this->addRow(0, $attributes + ['type' => $type]);
+        $this->actAsAdminRole();
+
+        $this->assertChanges($method, $uri, $data, $row->id);
+    }
+
+    public function test_a_shared_item_is_filed_only_by_those_who_may_change_it(): void
+    {
+        $item = $this->addRow(0);
+        $tag = $this->addRow($this->user->id, ['type' => 1]);
+        $shared = $this->addRow(0, ['type' => 1]);
+
+        $this->actAsUser($this->user->id);
+        $this->post("tag/add/{$tag->id}/{$item->id}")->assertStatus(403);
+        $this->assertDatabaseMissing('item_tag', ['item_id' => $item->id]);
+
+        $this->actAsUser(1);
+        $this->post("tag/add/{$shared->id}/{$item->id}")->assertStatus(200)->assertSee('1');
+        $this->assertDatabaseHas('item_tag', ['item_id' => $item->id, 'tag_id' => $shared->id]);
+    }
+
+    public function test_users_file_their_items_under_a_shared_tag(): void
+    {
+        $item = $this->addRow($this->user->id);
+        $tag = $this->addRow(0, ['type' => 1]);
+        $this->actAsUser($this->user->id);
+
+        $this->post("tag/add/{$tag->id}/{$item->id}")->assertStatus(200)->assertSee('1');
+
+        $this->assertDatabaseHas('item_tag', ['item_id' => $item->id, 'tag_id' => $tag->id]);
+    }
+
+    /**
+     * Own rows, and those of another user
+     */
+    #[DataProvider('changes')]
+    public function test_users_change_their_own_rows(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $row = $this->addRow($this->user->id, $attributes + ['type' => $type]);
+        $this->actAsUser($this->user->id);
+
+        $this->assertChanges($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('trashChanges')]
+    public function test_users_change_their_own_rows_in_the_trash(string $method, string $uri, array $data, int $type): void
+    {
+        $row = $this->addRow($this->user->id, ['type' => $type]);
+        $this->trash($row->id);
+        $this->actAsUser($this->user->id);
+
+        $this->assertChanges($method, $uri, $data, $row->id);
+    }
+
+    #[DataProvider('changes')]
+    public function test_another_users_row_is_not_found(string $method, string $uri, array $data, int $type, array $attributes = []): void
+    {
+        $row = $this->addRow(1, $attributes + ['type' => $type]);
+        $before = $this->stored($row->id);
+        $this->actAsUser($this->user->id);
+
+        $this->change($method, $uri, $data, $row->id)->assertStatus(404);
+
+        $this->assertEquals($before, $this->stored($row->id));
+    }
+
+    /**
+     * Reordering
+     */
+    public function test_reordering_moves_only_the_rows_the_user_may_change(): void
+    {
+        $first = $this->addRow($this->user->id, ['order' => 20]);
+        $shared = $this->addRow(0, ['order' => 21]);
+        $second = $this->addRow($this->user->id, ['order' => 22]);
+        DB::table('items')->where('id', 0)->update(['order' => 23]);
+        $order = ['order' => [$second->id, $shared->id, 0, $first->id]];
+
+        $this->actAsUser($this->user->id);
+        $this->post('order', $order)->assertStatus(200);
+
+        $this->assertSame(0, $this->stored($second->id)->order);
+        $this->assertSame(21, $this->stored($shared->id)->order);
+        $this->assertSame(23, $this->stored(0)->order);
+        $this->assertSame(3, $this->stored($first->id)->order);
+
+        $this->actAsUser(1);
+        $this->post('order', $order)->assertStatus(200);
+
+        $this->assertSame(1, $this->stored($shared->id)->order);
+        $this->assertSame(23, $this->stored(0)->order);
+    }
+
+    /**
+     * Edit forms
+     */
+    public function test_only_those_who_may_change_a_shared_item_open_its_edit_form(): void
+    {
+        $item = $this->addRow(0, ['description' => self::CONFIG]);
+        $tag = $this->addRow(0, ['type' => 1]);
+
+        $this->actAsUser($this->user->id);
+        $this->get("items/{$item->id}/edit")->assertStatus(403)->assertDontSee('stored-key');
+        $this->get("tags/{$tag->id}/edit")->assertStatus(403);
+
+        $this->actAsUser(1);
+        $this->get("items/{$item->id}/edit")->assertStatus(200);
+        $this->get("tags/{$tag->id}/edit")->assertStatus(200);
+
+        $this->actAsAdminRole();
+        $this->get("items/{$item->id}/edit")->assertStatus(200);
+        $this->get("tags/{$tag->id}/edit")->assertStatus(200);
+    }
+
+    public function test_an_edit_form_of_a_missing_row_is_not_found(): void
+    {
+        $this->get('items/999999/edit')->assertStatus(404);
+        $this->get('tags/999999/edit')->assertStatus(404);
+    }
+}

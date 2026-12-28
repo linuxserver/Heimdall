@@ -13,6 +13,7 @@ use Illuminate\Database\Eloquent\Casts\Attribute;
 use Illuminate\Http\Request;
 use stdClass;
 use Symfony\Component\ClassLoader\ClassMapGenerator;
+use Symfony\Component\HttpFoundation\Response;
 
 // @codingStandardsIgnoreStart
 /**
@@ -163,6 +164,43 @@ class Item extends Model
         }
 
         return $query->whereHas('children', fn (Builder $query) => $query->forRoles($request)->pinned());
+    }
+
+    /**
+     * Whether the visitor may change this item or tag, and read its stored
+     * config. Every route that does either asks this:
+     *
+     * - nobody changes the home tag (id 0), which all dashboards are built on;
+     * - in roles mode, the admin role changes every row it can see;
+     * - otherwise users change their own rows, and user 1 also the shared
+     *   ones (user_id 0).
+     *
+     * Filing an item under a tag changes the item, not the tag.
+     */
+    public function isChangeable(): bool
+    {
+        if ($this->id === 0) {
+            return false;
+        }
+
+        if (config('app.auth_roles_enable')) {
+            return adminControlsEnabled();
+        }
+
+        $visitor = User::currentUser()?->getId();
+        $owner = (int) $this->user_id;
+
+        return $owner === $visitor || ($owner === 0 && $visitor === 1);
+    }
+
+    /**
+     * This row, or a 403 response when the visitor may not change it.
+     */
+    public function changeableOrFail(): static
+    {
+        abort_unless($this->isChangeable(), Response::HTTP_FORBIDDEN);
+
+        return $this;
     }
 
     public static function checkConfig($config)

@@ -66,21 +66,22 @@ class ItemController extends Controller
     }
 
     /**
-     * Set order on the dashboard.
+     * Set order on the dashboard. The list holds every tile on the page, so
+     * the ones the visitor may not change are skipped and the rest still move.
      *
      * @return void
      */
     public function setOrder(Request $request)
     {
-        // Drop blanks only: "0" is the home dashboard tag, which is a valid
-        // id when categories are being reordered.
+        // Drop blanks only: "0" is the home dashboard tag. It keeps its own
+        // order, but still takes up a position when it is one of the categories.
         $order = array_filter(
             (array) $request->input('order', []),
             fn ($id) => $id !== null && $id !== ''
         );
         foreach (array_values($order) as $o => $id) {
             $item = Item::find($id);
-            if ($item === null) {
+            if (! $item?->isChangeable()) {
                 continue;
             }
             $item->order = $o;
@@ -95,7 +96,7 @@ class ItemController extends Controller
      */
     public function pin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = true;
         $item->save();
         $route = route('dash', []);
@@ -110,7 +111,7 @@ class ItemController extends Controller
      */
     public function unpin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = false;
         $item->save();
         $route = route('dash', []);
@@ -125,7 +126,7 @@ class ItemController extends Controller
      */
     public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $new = !(((bool)$item->pinned === true));
         $item->pinned = $new;
         $item->save();
@@ -193,8 +194,8 @@ class ItemController extends Controller
      */
     public function edit(int $id): View
     {
-        // Get the item
-        $item = Item::find($id);
+        // The form shows the item's stored config
+        $item = Item::findOrFail($id)->changeableOrFail();
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
             $app = Application::where('class', $item->class)->first();
             if ($app) {
@@ -388,6 +389,7 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        Item::findOrFail($id)->changeableOrFail();
         self::storelogic($request, $id);
         $route = route('dash', []);
 
@@ -400,14 +402,10 @@ class ItemController extends Controller
      */
     public function destroy(Request $request, int $id): RedirectResponse
     {
-        //
-        $force = (bool)$request->input('force');
-        if ($force) {
-            Item::withTrashed()
-                ->where('id', $id)
-                ->forceDelete();
+        if ($request->input('force')) {
+            Item::withTrashed()->findOrFail($id)->changeableOrFail()->forceDelete();
         } else {
-            Item::find($id)->delete();
+            Item::findOrFail($id)->changeableOrFail()->delete();
         }
 
         $route = route('items.index', []);
@@ -421,10 +419,7 @@ class ItemController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        //
-        Item::withTrashed()
-            ->where('id', $id)
-            ->restore();
+        Item::withTrashed()->findOrFail($id)->changeableOrFail()->restore();
 
         $route = route('items.index', []);
 
