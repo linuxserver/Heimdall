@@ -68,7 +68,6 @@ class ItemColourTest extends TestCase
     public function test_any_other_colour_is_refused(mixed $colour): void
     {
         $this->post('/items', $this->item($colour))->assertSessionHasErrors('colour');
-        $this->postJson('/api/item', $this->item($colour))->assertJsonValidationErrors('colour');
         $this->post('/tags', ['title' => 'My Tag', 'colour' => $colour])->assertSessionHasErrors('colour');
         $this->assertSame(0, Item::whereIn('title', ['My App', 'My Tag'])->count());
 
@@ -78,6 +77,25 @@ class ItemColourTest extends TestCase
         $this->put('/tags/'.$tag->id, ['title' => 'My Tag', 'colour' => $colour])->assertSessionHasErrors('colour');
         $this->assertSame('#123456', $item->fresh()->colour);
         $this->assertSame('#123456', $tag->fresh()->colour);
+    }
+
+    /**
+     * The importer sends what an older version exported.
+     */
+    #[DataProvider('otherColours')]
+    public function test_an_imported_app_with_another_colour_gets_the_default(mixed $colour): void
+    {
+        $response = $this->postJson('/api/item', $this->item($colour));
+
+        if (! is_string($colour)) {
+            $response->assertJsonValidationErrors('colour');
+            $this->assertDatabaseMissing('items', ['title' => 'My App']);
+
+            return;
+        }
+
+        $response->assertOk();
+        $this->assertDatabaseHas('items', ['title' => 'My App', 'colour' => Item::DEFAULT_COLOUR]);
     }
 
     /**

@@ -33,6 +33,14 @@ class ItemRestController extends Controller
      */
     public function store(Request $request): object
     {
+        // An older backup can hold any colour. It is read like that of a stored
+        // item, so the app is not lost over it.
+        if (is_string($request->input('colour'))) {
+            $request->merge([
+                'colour' => (new Item(['colour' => $request->input('colour')]))->colour,
+            ]);
+        }
+
         // Before the tags, so that an item that is refused leaves none behind
         ItemController::validateItem($request);
 
