@@ -160,6 +160,28 @@ class ItemBackupTest extends TestCase
         $this->assertSame($stored, Item::where('title', 'Plex')->value('icon'));
     }
 
+    /**
+     * The importer creates the apps one by one, and reports the ones that are
+     * refused.
+     */
+    public function test_an_app_with_an_address_that_cannot_be_linked_is_refused_on_its_own(): void
+    {
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson([
+                ['title' => 'Before', 'url' => 'http://before'],
+                ['title' => 'Refused', 'url' => 'javascript:alert(1)'],
+                ['title' => 'After', 'url' => 'ssh://after'],
+            ]),
+        ]);
+
+        $items = $this->post(route('items.import.backup'), ['backup' => $upload])->assertOk()->json('items');
+
+        $this->postJson('api/item', $items[0])->assertOk();
+        $this->postJson('api/item', $items[1])->assertJsonValidationErrors('url');
+        $this->postJson('api/item', $items[2])->assertOk();
+        $this->assertSame(['After', 'Before'], Item::where('type', 0)->orderBy('title')->pluck('title')->all());
+    }
+
     public function test_unsafe_or_invalid_icons_are_dropped(): void
     {
         $upload = $this->zipUpload([

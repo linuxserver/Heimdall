@@ -243,7 +243,11 @@ class ItemController extends Controller
         $application = Application::single($request->input('appid'));
         $validatedData = $request->validate([
             'title' => 'required|max:255',
-            'url' => 'required',
+            'url' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
+                if (is_string($value) && isScriptUrl($value)) {
+                    $fail('This kind of URL is not allowed.');
+                }
+            }],
             // SVG icons are accepted here because they are sanitized below.
             'file' => 'image:allow_svg'
         ]);

@@ -124,6 +124,18 @@ function className($name)
 }
 
 /**
+ * Whether following a link to this address would run it as script. Any other
+ * scheme is fine, as tiles also open things like ssh:, steam: and tel: links.
+ *
+ * Browsers skip line breaks and tabs in an address, and control characters and
+ * spaces before it, so those are left out before looking at the scheme.
+ */
+function isScriptUrl(string $url): bool
+{
+    return preg_match('/^(javascript|vbscript|data):/i', preg_replace('/[\x00-\x20]+/', '', $url)) === 1;
+}
+
+/**
  * @param string $file
  * @param string $extension
  * @return bool

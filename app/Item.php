@@ -242,6 +242,9 @@ class Item extends Model
     }
 
     /**
+     * Where the tile links to. Items saved before addresses were checked can
+     * hold one that runs script, which links nowhere.
+     *
      * @return \Illuminate\Contracts\Foundation\Application|UrlGenerator|mixed|string
      */
     public function getLinkAttribute()
@@ -249,7 +252,7 @@ class Item extends Model
         if ((int) $this->type === 1) {
             return url('tag/'.$this->url);
         } else {
-            return $this->url;
+            return isScriptUrl((string) $this->url) ? '#' : $this->url;
         }
     }
 
