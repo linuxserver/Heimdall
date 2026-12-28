@@ -180,7 +180,7 @@ location / {
 ### Trusted proxies
 A reverse proxy tells Heimdall the visitor's address and whether they use HTTPS in the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port` headers. Anyone can send these headers, so Heimdall only believes them from the addresses in `TRUSTED_PROXIES`. By default that is nobody.
 
-You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. You do not need it for HTTPS links if you open Heimdall directly, or if the proxy connects to Heimdall's own HTTPS port, but without it Heimdall takes the proxy's address for the visitor's.
+You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. If the proxy connects to Heimdall's own HTTPS port instead, links work without it, but Heimdall takes the proxy's address for the visitor's.
 
 Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges. Container and host names do not work.
 

@@ -3,7 +3,6 @@
 namespace Tests\Feature;
 
 use App\Http\Middleware\TrustProxies;
-use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -11,8 +10,6 @@ use Tests\TestCase;
 
 class TrustProxiesTest extends TestCase
 {
-    use RefreshDatabase;
-
     protected function setUp(): void
     {
         parent::setUp();

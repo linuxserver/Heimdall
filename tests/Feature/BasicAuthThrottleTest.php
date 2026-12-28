@@ -27,10 +27,6 @@ class BasicAuthThrottleTest extends TestCase
     {
         parent::setUp();
 
-        // The test client counts as a proxy, so the client IP comes from
-        // X-Forwarded-For.
-        TrustProxies::at('127.0.0.1');
-
         $this->seed();
 
         $user = User::find(1);
@@ -67,6 +63,8 @@ class BasicAuthThrottleTest extends TestCase
         // Behind a trusted proxy that passes on the client's own header, the
         // client IP is whatever the client says it is, so a new value per
         // guess must not reset the limit.
+        TrustProxies::at('127.0.0.1');
+
         for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
             $this->getWithBasicAuth('guess'.$i, ['X-Forwarded-For' => '203.0.113.'.$i]);
         }

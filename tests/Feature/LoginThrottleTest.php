@@ -24,8 +24,8 @@ class LoginThrottleTest extends TestCase
     {
         parent::setUp();
 
-        // The test client counts as a proxy, so the client IP comes from
-        // X-Forwarded-For.
+        // Behind a trusted proxy that passes on the client's own header, the
+        // client IP is whatever the client says it is.
         TrustProxies::at('127.0.0.1');
 
         $this->seed();
@@ -43,8 +43,6 @@ class LoginThrottleTest extends TestCase
 
     public function test_a_new_forwarded_ip_per_guess_does_not_reset_the_limit(): void
     {
-        // Behind a trusted proxy that passes on the client's own header, the
-        // client IP is whatever the client says it is.
         for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
             $this->postLogin('guess'.$i, '203.0.113.'.$i);
         }
