@@ -33,6 +33,9 @@ class ItemRestController extends Controller
      */
     public function store(Request $request): object
     {
+        // Before the tags, so that an item that is refused leaves none behind
+        ItemController::validateItem($request);
+
         // Imports pass tags as an array of tag titles so they can round-trip
         // across instances. Resolve those titles into local tag ids (creating
         // any that don't yet exist) before handing off to the shared store

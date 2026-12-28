@@ -82,6 +82,18 @@ class ItemImportTest extends TestCase
         );
     }
 
+    public function test_a_refused_item_creates_no_tags(): void
+    {
+        $this->seed();
+
+        foreach ([['url' => 'javascript:alert(1)'], ['colour' => ['red']], ['title' => '']] as $refused) {
+            $this->postJson('api/item', $this->importPayload($refused + ['tags' => ['Media']]))
+                ->assertJsonValidationErrors(array_keys($refused));
+        }
+
+        $this->assertSame(0, Item::where('type', 1)->where('id', '>', 0)->count());
+    }
+
     public function test_import_with_root_tag_only_creates_no_tags(): void
     {
         $this->seed();

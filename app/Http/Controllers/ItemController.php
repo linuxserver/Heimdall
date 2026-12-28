@@ -231,13 +231,13 @@ class ItemController extends Controller
     }
 
     /**
-     * @param null $id
+     * The checks on what an item is saved with.
+     *
      * @throws ValidationException
      */
-    public static function storelogic(Request $request, $id = null): Item
+    public static function validateItem(Request $request): void
     {
-        $application = Application::single($request->input('appid'));
-        $validatedData = $request->validate([
+        $request->validate([
             'title' => 'required|max:255',
             'url' => ['required', 'string', function (string $attribute, mixed $value, \Closure $fail) {
                 if (is_string($value) && isScriptUrl($value)) {
@@ -245,9 +245,19 @@ class ItemController extends Controller
                 }
             }],
             'colour' => 'nullable|hex_color',
-            // SVG icons are accepted here because they are sanitized below.
+            // SVG icons are accepted here because storelogic() sanitizes them.
             'file' => 'image:allow_svg'
         ]);
+    }
+
+    /**
+     * @param null $id
+     * @throws ValidationException
+     */
+    public static function storelogic(Request $request, $id = null): Item
+    {
+        $application = Application::single($request->input('appid'));
+        self::validateItem($request);
 
         if ($request->hasFile('file')) {
             $image = $request->file('file');
