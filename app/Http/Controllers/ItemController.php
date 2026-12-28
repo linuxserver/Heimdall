@@ -23,7 +23,6 @@ use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
-use Illuminate\Support\Str;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
@@ -738,8 +737,7 @@ class ItemController extends Controller
                 $this->closeBuffers($level);
                 $isJson = json_validate($printed);
                 if (! $isJson) {
-                    $this->logStats('error', 'getStats failed for item '.$item->id.' ('.$item->class.'): '
-                        .'the app ended the script. '.Str::limit($printed, 500));
+                    $this->logLeftOut($item, 'the app ended the script');
                 }
                 SecurityHeaders::addTo($this->statsResponse($printed, $isJson ? $item : null))->send();
             }

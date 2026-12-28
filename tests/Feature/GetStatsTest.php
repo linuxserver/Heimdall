@@ -507,7 +507,7 @@ class GetStatsTest extends TestCase
         $inactive = '{"status":"inactive","html":""}';
 
         return [
-            'after printing an error' => ['ob_start(); echo "no connection"; exit;', $inactive, 'no connection'],
+            'after printing an error' => ['ob_start(); echo "private"; exit;', $inactive, 'the app ended the script'],
             'after printing its JSON' => [
                 'echo json_encode(["status" => "active", "html" => "<a>5</a>"]); exit;',
                 '{"status":"active","html":"5"}',
@@ -590,6 +590,8 @@ class GetStatsTest extends TestCase
         } else {
             $this->assertStringContainsString($logged, $process->getErrorOutput());
         }
+        // What the app printed can hold anything
+        $this->assertStringNotContainsString('private', $process->getErrorOutput());
     }
 
     #[TestWith(['no connection', ['LOG_CHANNEL' => 'single', 'LARAVEL_STORAGE_PATH' => '/dev/null']], 'log')]
