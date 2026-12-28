@@ -302,12 +302,11 @@ class ItemController extends Controller
                 throw ValidationException::withMessages(['file' => 'Icon must be an image.']);
             }
 
-            $path = 'icons/' . ($application ? $application->icon : md5($contents) . '.' . $extension);
+            // Every item of a listed app shares that app's own icon file. Any
+            // other icon is named after its contents, so it stays apart from it.
+            $isAppIcon = $application && $file === config('app.appsource') . 'icons/' . $application->icon;
+            $path = 'icons/' . ($isAppIcon ? $application->icon : md5($contents) . '.' . $extension);
 
-            // Private apps could have here duplicated icons folder
-            if (strpos($path, 'icons/icons/') !== false) {
-                $path = str_replace('icons/icons/', 'icons/', $path);
-            }
             if (!Storage::disk('public')->exists($path)) {
                 Storage::disk('public')->put($path, $contents);
             }
