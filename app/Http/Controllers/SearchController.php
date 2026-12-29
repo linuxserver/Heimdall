@@ -26,6 +26,7 @@ class SearchController extends Controller
     {
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
+        $query = is_string($query) ? $query : '';
 
         // Sanitize the query to prevent XSS
         $query = htmlspecialchars($query, ENT_QUOTES, 'UTF-8'); 

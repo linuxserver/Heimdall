@@ -173,4 +173,11 @@ class SearchAccessTest extends TestCase
 
         Http::assertNothingSent();
     }
+
+    public function test_a_list_in_place_of_a_value_counts_as_none(): void
+    {
+        $this->get('/search?provider=google&q[]=heimdall')->assertRedirect('https://www.google.com/search');
+        $this->get('/search?provider[]=google&q=heimdall')->assertNotFound();
+        $this->get('/search/autocomplete?provider[]=ddg&q=heimdall')->assertOk()->assertExactJson([]);
+    }
 }

@@ -29,7 +29,7 @@ abstract class Search
     public static function providerDetails($provider)
     {
         $providers = self::providers();
-        if (! isset($providers[$provider])) {
+        if (is_array($provider) || ! isset($providers[$provider])) {
             return false;
         }
 
