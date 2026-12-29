@@ -1,8 +1,12 @@
 <?php
 
+use App\Helpers\UrlRedactor;
+use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Support\Facades\Log;
 
 return Application::configure(basePath: dirname(__DIR__))
     ->withProviders([
@@ -55,5 +59,11 @@ return Application::configure(basePath: dirname(__DIR__))
         ]);
     })
     ->withExceptions(function (Exceptions $exceptions) {
-        //
+        // The message of a failed request has its whole URL, and with it the
+        // API key of many apps.
+        $exceptions->report(function (GuzzleException|MalformedUriException $e) {
+            Log::error('Outbound request failed: '.UrlRedactor::message($e), ['exception' => $e::class]);
+
+            return false;
+        });
     })->create();

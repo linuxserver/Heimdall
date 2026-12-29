@@ -2,6 +2,7 @@
 
 namespace App;
 
+use App\Helpers\UrlRedactor;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
@@ -63,6 +64,9 @@ abstract class SupportedApps
     }
 
     /**
+     * Send a request for the app. Null when it failed; $this->error then says
+     * why.
+     *
      * @param $url
      * @param array $attrs
      * @param array|bool|null $overridevars
@@ -76,8 +80,6 @@ abstract class SupportedApps
         $overridevars = null,
         $overridemethod = null
     ): ?ResponseInterface {
-        $res = null;
-
         $vars = ($overridevars === null || $overridevars === false) ?
          [
             'http_errors' => false,
@@ -94,20 +96,17 @@ abstract class SupportedApps
 
         $method = ($overridemethod === null || $overridemethod === false) ? $this->method : $overridemethod;
 
-
         try {
             return $client->request($method, $url, $attrs);
         } catch (ConnectException $e) {
-            Log::error('Connection refused');
-            Log::debug($e->getMessage());
-            $this->error = 'Connection refused - '.(string) $e->getMessage();
+            $this->error = 'Connection failed - '.UrlRedactor::message($e);
+            Log::error($this->error);
         } catch (ServerException $e) {
-            Log::debug($e->getMessage());
-            $this->error = (string) $e->getResponse()->getBody();
+            $this->error = 'The server answered with status '.$e->getResponse()->getStatusCode();
+            Log::debug(UrlRedactor::message($e));
         }
-        $this->error = 'General error connecting with API';
 
-        return $res;
+        return null;
     }
 
     /**

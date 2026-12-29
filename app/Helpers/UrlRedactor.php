@@ -1,0 +1,59 @@
+<?php
+
+namespace App\Helpers;
+
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
+use Throwable;
+
+/**
+ * Takes the private parts of URLs out of text that is logged or shown.
+ */
+class UrlRedactor
+{
+    /**
+     * The message of an exception, without the private parts of its URLs.
+     */
+    public static function message(Throwable $e): string
+    {
+        // Where the URL in this one ends is not clear, as it may hold spaces
+        return $e instanceof MalformedUriException ? 'The address is not a valid URL.' : self::clean($e->getMessage());
+    }
+
+    /**
+     * $text with only the scheme, host and port of each URL in it. The user
+     * info, the path and the query can all hold a password or an API key.
+     *
+     * Only the first line is kept: Guzzle puts the start of the answer in the
+     * lines after it.
+     */
+    public static function clean(string $text): string
+    {
+        $text = strtok($text, "\r\n") ?: '';
+
+        // Part of each cURL error, and not a URL that was asked for
+        $text = preg_replace('~ \(see https://curl\.\S+\)~', '', $text);
+
+        $text = preg_replace_callback(
+            '~\b([a-z][a-z0-9+.-]*://)([^\s"\'<>`]*)~i',
+            function (array $match) {
+                // An "@" further on belongs to a password with a "/" in it
+                $authority = strcspn($match[2], '/?#\\');
+                $rest = substr($match[2], $authority);
+                $host = preg_replace('~^.*@~', '', substr($match[2], 0, $authority));
+
+                return $match[1] . (self::isHost($host) && ! str_contains(strtok($rest, '?#') ?: '', '@')
+                    ? $host
+                    : '...');
+            },
+            $text
+        );
+
+        // The query of an address without a host
+        return preg_replace('~\?[^\s"\'<>`]*=[^\s"\'<>`]*~', '', $text);
+    }
+
+    private static function isHost(string $host): bool
+    {
+        return preg_match('~^(\[[0-9a-f:.%]+\]|[^:\[\]]+)(:\d*)?$~i', $host) === 1;
+    }
+}

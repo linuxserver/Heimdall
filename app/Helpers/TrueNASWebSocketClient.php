@@ -88,9 +88,10 @@ class TrueNASWebSocketClient
 
             throw new \Exception('Authentication failed: Invalid API key');
         } catch (WebSocketException $e) {
-            Log::error('TrueNAS WebSocket connection failed: ' . $e->getMessage());
+            $message = 'WebSocket connection failed: ' . UrlRedactor::message($e);
+            Log::error('TrueNAS ' . $message);
             $this->disconnect();
-            throw new \Exception('WebSocket connection failed: ' . $e->getMessage());
+            throw new \Exception($message);
         }
     }
 
@@ -131,8 +132,9 @@ class TrueNASWebSocketClient
 
             return $decoded['result'] ?? null;
         } catch (WebSocketException $e) {
-            Log::error('TrueNAS WebSocket call failed: ' . $e->getMessage());
-            throw new \Exception('WebSocket call failed: ' . $e->getMessage());
+            $message = 'WebSocket call failed: ' . UrlRedactor::message($e);
+            Log::error('TrueNAS ' . $message);
+            throw new \Exception($message);
         }
     }
 
@@ -145,7 +147,7 @@ class TrueNASWebSocketClient
             try {
                 $this->client->close();
             } catch (\Exception $e) {
-                Log::debug('Error closing WebSocket: ' . $e->getMessage());
+                Log::debug('Error closing WebSocket: ' . UrlRedactor::message($e));
             }
             $this->client = null;
             $this->authenticated = false;

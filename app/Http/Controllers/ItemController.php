@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
+use App\Helpers\UrlRedactor;
 use App\Item;
 use App\Jobs\ProcessApps;
 use App\User;
@@ -536,7 +537,10 @@ class ItemController extends Controller
         try {
             return app(SafeUrlFetcher::class)->fetch($url, $overridevars === false ? [] : $overridevars, $attrs);
         } catch (BlockedUrlException $e) {
-            Log::warning('SSRF attempt blocked.', ['url' => $url, 'reason' => $e->getMessage()]);
+            Log::warning('SSRF attempt blocked.', [
+                'url' => UrlRedactor::clean($url),
+                'reason' => $e->getMessage(),
+            ]);
             abort(Response::HTTP_FORBIDDEN, 'Access to private or reserved IPs is not allowed.');
         }
     }
@@ -641,7 +645,7 @@ class ItemController extends Controller
             // livestats() returns a JSON string; return it verbatim (no re-encoding).
             return response($application->livestats());
         } catch (\Throwable $e) {
-            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
+            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.UrlRedactor::message($e));
 
             return $graceful;
         }
