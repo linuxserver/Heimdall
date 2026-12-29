@@ -66,9 +66,11 @@ class SafeUrlFetcher
 
             $options = $clientOptions;
             if ($resolved['ip'] !== null) {
-                $options['curl'][CURLOPT_RESOLVE] = [
-                    sprintf('%s:%d:%s', $resolved['host'], $resolved['port'], $resolved['ip']),
-                ];
+                $options['curl'][CURLOPT_RESOLVE] = HostResolver::curlEntries(
+                    $resolved['host'],
+                    $resolved['port'],
+                    [$resolved['ip']]
+                );
             }
 
             try {
@@ -124,72 +126,24 @@ class SafeUrlFetcher
             return ['host' => $host, 'port' => $port, 'ip' => null];
         }
 
-        $ips = $this->resolve($host);
+        $ips = app(HostResolver::class)->resolve($host);
+
+        // A DNS64 resolver adds one to each host that has no IPv6 address. It
+        // is not the host's own, and the IPv4 address is there as well.
+        $ips = array_values(array_filter($ips, fn ($ip) => ! IpAddress::isNat64($ip))) ?: $ips;
+
         if ($ips === []) {
             throw new BlockedUrlException('Host could not be resolved: ' . $host);
         }
 
         foreach ($ips as $ip) {
-            if (!self::isPublicIp($ip)) {
+            if (!IpAddress::isPublic($ip)) {
                 Log::warning('Blocked access to private or reserved IPs.', ['ip' => $ip, 'host' => $host]);
                 throw new BlockedUrlException('Access to private or reserved IPs is not allowed.');
             }
         }
 
         return ['host' => $host, 'port' => $port, 'ip' => $ips[0]];
-    }
-
-    /**
-     * True when the address is neither private (RFC 1918, ULA) nor reserved
-     * (loopback, link-local, unspecified, ...). IPv4-mapped IPv6 addresses
-     * are checked as their embedded IPv4 address.
-     */
-    public static function isPublicIp(string $ip): bool
-    {
-        if (str_contains($ip, ':')) {
-            $packed = @inet_pton($ip);
-            if ($packed === false) {
-                return false;
-            }
-            if (substr($packed, 0, 12) === "\0\0\0\0\0\0\0\0\0\0\xff\xff") {
-                $ip = inet_ntop(substr($packed, 12));
-            }
-        }
-
-        return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false;
-    }
-
-    /**
-     * All A and AAAA addresses for a host, or the host itself when it is
-     * already an IP literal.
-     *
-     * @return string[]
-     */
-    private function resolve(string $host): array
-    {
-        if (filter_var($host, FILTER_VALIDATE_IP) !== false) {
-            return [$host];
-        }
-
-        $records = @dns_get_record($host, DNS_A + DNS_AAAA) ?: [];
-        $ips = [];
-        foreach ($records as $record) {
-            $ip = $record['ip'] ?? $record['ipv6'] ?? null;
-            if ($ip !== null) {
-                $ips[] = $ip;
-            }
-        }
-
-        if ($ips === []) {
-            // dns_get_record can come back empty on hosts resolved only via
-            // /etc/hosts; fall back to the resolver library.
-            $fallback = gethostbyname($host);
-            if ($fallback !== $host) {
-                $ips[] = $fallback;
-            }
-        }
-
-        return array_values(array_unique($ips));
     }
 
     /**

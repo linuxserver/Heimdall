@@ -212,7 +212,7 @@ By default, Heimdall blocks requests to private or reserved IP addresses to miti
    ```
 
 ### Default Behavior
-If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error.
+If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error. Addresses in `100.64.0.0/10`, which Tailscale uses, are not blocked.
 
 ### Important Notes
 - Enabling internal IP requests may expose your application to SSRF risks if your Heimdall instance is accessible from the internet. Ensure your instance is properly secured and not publicly accessible.
