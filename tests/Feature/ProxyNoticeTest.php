@@ -282,6 +282,46 @@ class ProxyNoticeTest extends TestCase
         $this->get($root.'/login')->assertRedirect()->assertHeader('Location', $address);
     }
 
+    public static function schemes(): array
+    {
+        return ['FORCE_HTTPS' => ['https'], 'plain http' => ['http']];
+    }
+
+    /**
+     * Without a Referer the way back is the last page in the session.
+     */
+    #[DataProvider('schemes')]
+    public function test_a_browser_that_sends_no_referer_keeps_the_scheme_too(string $scheme): void
+    {
+        URL::forceScheme($scheme);
+        $this->setPassword();
+        $this->get('http://localhost/login')->assertOk();
+
+        foreach (['wrong', 'secret'] as $password) {
+            $this->post('http://localhost/login', ['password' => $password])
+                ->assertHeader('Location', $scheme.'://localhost/login');
+        }
+        $this->assertAuthenticatedAs($this->admin);
+    }
+
+    public function test_switching_user_with_force_https_stays_on_https(): void
+    {
+        URL::forceScheme('https');
+        $this->setPassword();
+        $other = User::factory()->create(['password' => Hash::make('secret'), 'public_front' => 0]);
+
+        $this->get('http://localhost/userselect/'.$other->id)->assertHeader('Location', 'https://localhost');
+        $this->get('http://localhost/')->assertHeader('Location', 'https://localhost/login');
+        $this->get('http://localhost/login')->assertOk();
+        $this->post('http://localhost/login', ['password' => 'secret'])
+            ->assertHeader('Location', 'https://localhost/login');
+        $this->get('http://localhost/login')->assertHeader('Location', 'https://localhost');
+        $this->assertAuthenticatedAs($other);
+
+        $this->post('http://localhost/userselect/1')->assertHeader('Location', 'https://localhost');
+        $this->get('http://localhost/')->assertHeader('Location', 'https://localhost/login');
+    }
+
     /**
      * The browser would scroll to the password field, past the notice.
      */
