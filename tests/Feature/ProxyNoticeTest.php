@@ -1,0 +1,284 @@
+<?php
+
+namespace Tests\Feature;
+
+use App\Http\Middleware\TrustProxies;
+use App\Item;
+use App\Providers\AppServiceProvider;
+use App\Setting;
+use App\User;
+use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Auth;
+use Illuminate\Support\Facades\Hash;
+use Illuminate\Testing\TestResponse;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithRoles;
+use Tests\TestCase;
+
+/**
+ * The notice that TRUSTED_PROXIES is missing the reverse proxy, for a proxy
+ * that takes HTTPS and passes requests on over plain HTTP.
+ */
+class ProxyNoticeTest extends TestCase
+{
+    use InteractsWithRoles;
+    use RefreshDatabase;
+
+    private const NOTICE = 'id="proxy-notice"';
+
+    private const PROXY = '172.18.0.5';
+
+    private User $admin;
+
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+        $this->admin = User::find(1);
+        $this->withServerVariables(['REMOTE_ADDR' => self::PROXY]);
+    }
+
+    protected function tearDown(): void
+    {
+        putenv('FORCE_HTTPS');
+        unset($_ENV['FORCE_HTTPS'], $_SERVER['FORCE_HTTPS']);
+
+        parent::tearDown();
+    }
+
+    /**
+     * A page as the proxy asks for it. With a path only, the test client would
+     * use the scheme of the last links, which can be https.
+     */
+    private function open(string $path, array $headers = ['X-Forwarded-Proto' => 'https'], string $root = 'http://localhost'): TestResponse
+    {
+        return $this->get($root.$path, $headers);
+    }
+
+    private function assertTellsAdmin(TestResponse $response, string $address = self::PROXY): void
+    {
+        $response->assertOk()
+            ->assertSee(self::NOTICE, false)
+            ->assertSee('TRUSTED_PROXIES')
+            ->assertSee(__('app.proxy.address', ['address' => $address]))
+            ->assertSee('href="https://github.com/linuxserver/Heimdall#trusted-proxies"', false)
+            ->assertDontSee(__('app.proxy.login'));
+    }
+
+    private function assertTellsVisitor(TestResponse $response): void
+    {
+        $response->assertOk()
+            ->assertSee(self::NOTICE, false)
+            ->assertSee('TRUSTED_PROXIES')
+            ->assertSee(__('app.proxy.login'))
+            ->assertSee('href="https://github.com/linuxserver/Heimdall#trusted-proxies"', false)
+            ->assertDontSee(self::PROXY);
+    }
+
+    private function assertTellsNothing(TestResponse $response): void
+    {
+        $response->assertOk()
+            ->assertDontSee(self::NOTICE, false)
+            ->assertDontSee('TRUSTED_PROXIES')
+            ->assertDontSee(self::PROXY);
+    }
+
+    private function setPassword(array $attributes = []): void
+    {
+        $this->admin->forceFill($attributes + ['password' => Hash::make('secret')])->save();
+    }
+
+    public static function pagesOfTheAdmin(): array
+    {
+        return [['/'], ['/items'], ['/settings'], ['/users'], ['/tags/create']];
+    }
+
+    #[DataProvider('pagesOfTheAdmin')]
+    public function test_the_admin_is_told_which_address_to_trust(string $path): void
+    {
+        $this->assertTellsAdmin($this->open($path));
+
+        $this->setPassword();
+        $this->actingAs($this->admin->fresh());
+        $this->assertTellsAdmin($this->open($path));
+    }
+
+    public function test_the_notice_comes_first_and_needs_no_styles_or_scripts(): void
+    {
+        foreach (['/', '/userselect'] as $path) {
+            $html = $this->open($path)->getContent();
+
+            $this->assertMatchesRegularExpression('~<body>\s*<div id="proxy-notice"~', $html, $path);
+            $notice = strstr(strstr($html, '<div id="proxy-notice"'), '<div id="app"', true);
+            // Scripts fade messages out in here
+            $this->assertStringNotContainsString('message-container', $notice, $path);
+            $this->assertDoesNotMatchRegularExpression('~<(script|style|button)|style=|hidden~', $notice, $path);
+        }
+    }
+
+    public function test_the_address_is_the_one_that_connected_and_is_escaped(): void
+    {
+        $this->withServerVariables(['REMOTE_ADDR' => '<b>10.0.0.9']);
+
+        $response = $this->open('/', ['X-Forwarded-Proto' => 'https', 'X-Forwarded-For' => '203.0.113.7', 'X-Real-IP' => '203.0.113.7']);
+
+        $this->assertTellsAdmin($response, '<b>10.0.0.9');
+        $response->assertDontSee('<b>10.0.0.9', false)->assertDontSee('203.0.113.7');
+    }
+
+    public static function pagesToLogInOn(): array
+    {
+        return [['/login'], ['/userselect']];
+    }
+
+    #[DataProvider('pagesToLogInOn')]
+    public function test_a_visitor_who_has_to_log_in_is_told_without_the_address(string $path): void
+    {
+        $this->setPassword();
+
+        $this->assertTellsVisitor($this->open($path));
+        $this->assertTellsNothing($this->open($path, []));
+    }
+
+    #[DataProvider('pagesToLogInOn')]
+    public function test_no_address_is_shown_there_without_a_password_either(string $path): void
+    {
+        $this->assertTellsVisitor($this->open($path));
+    }
+
+    public function test_the_login_form_is_sent_to_http_until_the_proxy_is_trusted(): void
+    {
+        $this->setPassword();
+
+        $this->open('/login')->assertSee('action="http://localhost/login"', false);
+
+        TrustProxies::at(self::PROXY);
+        $this->open('/login')
+            ->assertSee('action="https://localhost/login"', false)
+            ->assertDontSee(self::NOTICE, false);
+    }
+
+    public function test_a_public_dashboard_does_not_show_it_to_visitors(): void
+    {
+        $this->setPassword(['public_front' => 1]);
+        Item::factory()->create(['title' => 'Media', 'url' => 'media', 'type' => 1, 'user_id' => 1]);
+
+        $this->assertTellsNothing($this->open('/'));
+        $this->assertTellsNothing($this->open('/tag/media'));
+
+        $this->actingAs($this->admin->fresh());
+        $this->assertTellsAdmin($this->open('/'));
+    }
+
+    public function test_another_user_does_not_see_it(): void
+    {
+        foreach ([null, Hash::make('secret')] as $password) {
+            $user = User::factory()->create(['password' => $password]);
+            $this->get('/userselect/'.$user->id)->assertRedirect();
+            if ($password) {
+                Auth::login($user);
+            }
+
+            $this->assertTellsNothing($this->open('/'));
+            $this->assertTellsNothing($this->open('/items'));
+        }
+    }
+
+    public function test_in_roles_mode_it_is_for_the_admin_role(): void
+    {
+        $this->enableRolesMode();
+
+        // The login page is there without its form
+        foreach (['/', '/login'] as $path) {
+            $this->assertTellsAdmin($this->open($path, $this->rolesHeaders('media,admin') + ['X-Forwarded-Proto' => 'https']));
+            $this->assertTellsNothing($this->open($path, $this->rolesHeaders('media') + ['X-Forwarded-Proto' => 'https']));
+            $this->assertTellsNothing($this->open($path, $this->rolesHeaders(null) + ['X-Forwarded-Proto' => 'https']));
+        }
+    }
+
+    public function test_a_trusted_proxy_ends_it(): void
+    {
+        TrustProxies::at('10.0.0.0/8');
+        $this->assertTellsAdmin($this->open('/'));
+
+        foreach (['172.18.0.0/16', '*'] as $proxies) {
+            TrustProxies::at($proxies);
+            $this->assertTellsNothing($this->open('/'));
+            $this->assertTellsNothing($this->open('/userselect'));
+        }
+    }
+
+    public function test_there_is_none_with_force_https(): void
+    {
+        putenv('FORCE_HTTPS=true');
+        $_ENV['FORCE_HTTPS'] = $_SERVER['FORCE_HTTPS'] = 'true';
+        (new AppServiceProvider($this->app))->boot();
+
+        $this->assertTellsNothing($this->open('/'));
+        $this->assertTellsNothing($this->open('/userselect'));
+    }
+
+    public function test_there_is_none_when_the_proxy_uses_https_too(): void
+    {
+        $this->assertTellsNothing($this->open('/', root: 'https://localhost'));
+        $this->assertTellsNothing($this->open('/userselect', root: 'https://localhost'));
+    }
+
+    public static function headersOfPlainHttp(): array
+    {
+        return [
+            'no proxy' => [[]],
+            'proxy without https' => [['X-Forwarded-Proto' => 'http']],
+            'visitor on http, https between proxies' => [['X-Forwarded-Proto' => 'http, https']],
+            'empty' => [['X-Forwarded-Proto' => '']],
+        ];
+    }
+
+    #[DataProvider('headersOfPlainHttp')]
+    public function test_there_is_none_for_a_visitor_on_plain_http(array $headers): void
+    {
+        $this->assertTellsNothing($this->open('/', $headers));
+        $this->assertTellsNothing($this->open('/userselect', $headers));
+    }
+
+    public function test_the_first_scheme_counts_and_the_header_is_not_shown(): void
+    {
+        $response = $this->open('/', ['X-Forwarded-Proto' => ' HTTPS , marker']);
+
+        $this->assertTellsAdmin($response);
+        $response->assertDontSee('marker');
+    }
+
+    public function test_only_the_request_with_the_header_gets_it(): void
+    {
+        $this->assertTellsAdmin($this->open('/'));
+        $this->assertTellsNothing($this->open('/', []));
+
+        $this->assertStringContainsString('private', (string) $this->open('/')->headers->get('Cache-Control'));
+        $this->assertStringNotContainsString('proxy', json_encode(session()->all()));
+    }
+
+    public function test_answers_to_scripts_do_not_have_it(): void
+    {
+        $item = Item::factory()->create(['user_id' => 1, 'pinned' => 1]);
+
+        $this->assertTellsNothing($this->open('/search/items'));
+        $this->assertTellsNothing($this->open('/health'));
+        $this->assertTellsNothing(
+            $this->post('/items/pintoggle/'.$item->id.'/true', [], ['X-Forwarded-Proto' => 'https'])
+        );
+    }
+
+    public function test_a_language_without_the_text_shows_it_in_english(): void
+    {
+        $title = __('app.proxy.title');
+        Setting::where('key', 'language')->update(['value' => 'de']);
+        $this->app->setLocale('de');
+
+        $this->open('/')
+            ->assertSee('<html lang="de">', false)
+            ->assertSee($title)
+            ->assertDontSee('app.proxy.');
+    }
+}

@@ -189,6 +189,8 @@ Set it to the address Heimdall sees the proxy connect from, as a comma-separated
 - Proxy and Heimdall on the same machine, both without Docker: `127.0.0.1`
 - Heimdall in a container, and a proxy that connects to its published port from the same machine: usually the gateway of Heimdall's Docker network, which is the first address of its range, such as `172.30.0.1`. Other visitors can arrive from that address too, so publish the port on `127.0.0.1` only.
 
+If your proxy handles HTTPS, connects over plain HTTP and is missing from `TRUSTED_PROXIES`, Heimdall shows a notice at the top of the page, which tells the admin the address the request came from.
+
 If you are not sure, open Heimdall through the proxy and look at the web server's access log (`/config/log/nginx/access.log` in the docker image). Each line starts with the address to use.
 
 An example for a proxy container in the same Docker network, with a fixed address so that it stays the same:

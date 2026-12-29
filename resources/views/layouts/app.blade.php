@@ -43,6 +43,7 @@
         @endif
     </head>
     <body>
+        @include('partials.proxy-notice')
         <div id="app"{!! $alt_bg !!}>
             {{-- The pin list toggles global item state, so it belongs with
                  #config-buttons behind the admin check rather than beside it.

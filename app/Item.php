@@ -231,9 +231,11 @@ class Item extends Model
 
     /**
      * Whether the visitor looks after the rows that are everyone's: the admin
-     * role in roles mode, user 1 otherwise.
+     * role in roles mode, user 1 otherwise. That includes a guest who sees the
+     * public dashboard of user 1, so a page open to guests has to ask
+     * User::isOpenToVisitor() as well.
      */
-    private static function visitorIsAdmin(): bool
+    public static function visitorIsAdmin(): bool
     {
         return config('app.auth_roles_enable')
             ? adminControlsEnabled()
