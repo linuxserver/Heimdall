@@ -42,7 +42,8 @@ class RegisterApp extends Command
         if ($folder == 'all') {
             $apps = scandir(app_path('SupportedApps'));
             foreach ($apps as $folder) {
-                if ($folder == '.' || $folder == '..') {
+                // Also skips the hidden folder of an app that is being installed
+                if (str_starts_with($folder, '.')) {
                     continue;
                 }
                 $this->addApp($folder);

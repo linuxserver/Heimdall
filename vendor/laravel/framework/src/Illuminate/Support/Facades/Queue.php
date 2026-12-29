@@ -13,6 +13,7 @@ use Illuminate\Support\Testing\Fakes\QueueFake;
  * @method static void failing(mixed $callback)
  * @method static void starting(mixed $callback)
  * @method static void stopping(mixed $callback)
+ * @method static void whenJobRunsLongerThan(\DateTimeInterface|\Carbon\CarbonInterval|float|int $threshold, callable $handler)
  * @method static void route(array|string $class, \UnitEnum|string|null $queue = null, \UnitEnum|string|null $connection = null)
  * @method static void forward(array|\UnitEnum|string $queue, \UnitEnum|string|null $to = null, \UnitEnum|string|null $connection = null)
  * @method static bool connected(\UnitEnum|string|null $name = null)
@@ -122,7 +123,7 @@ class Queue extends Facade
             ? tap(static::getFacadeRoot(), fn ($fake) => $fake->releaseUniqueJobLocks())->queue
             : static::getFacadeRoot();
 
-        return tap(new QueueFake(static::getFacadeApplication(), $jobsToFake, $actualQueueManager), function ($fake) {
+        return tap(new QueueFake(static::getFacadeApplication(), $jobsToFake, $actualQueueManager), function ($fake): void {
             static::swap($fake);
         });
     }
@@ -141,8 +142,6 @@ class Queue extends Facade
     /**
      * Replace the bound instance with a fake during the given callable's execution.
      *
-     * @param  callable  $callable
-     * @param  array  $jobsToFake
      * @return mixed
      */
     public static function fakeFor(callable $callable, array $jobsToFake = [])
@@ -163,8 +162,6 @@ class Queue extends Facade
     /**
      * Replace the bound instance with a fake during the given callable's execution.
      *
-     * @param  callable  $callable
-     * @param  array  $jobsToAllow
      * @return mixed
      */
     public static function fakeExceptFor(callable $callable, array $jobsToAllow = [])

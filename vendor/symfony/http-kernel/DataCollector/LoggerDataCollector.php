@@ -17,6 +17,8 @@ use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Log\DebugLoggerConfigurator;
 use Symfony\Component\HttpKernel\Log\DebugLoggerInterface;
+use Symfony\Component\VarDumper\Caster\Caster;
+use Symfony\Component\VarDumper\Caster\TraceStub;
 use Symfony\Component\VarDumper\Cloner\Data;
 
 /**
@@ -55,6 +57,15 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
             $this->data = $this->cloneVar($this->data);
         }
         $this->currentRequest = null;
+        $this->processedLogs = null;
+    }
+
+    public function reset(): void
+    {
+        parent::reset();
+
+        $this->currentRequest = null;
+        $this->processedLogs = null;
     }
 
     public function getLogs(): Data|array
@@ -171,6 +182,23 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
         return 'logger';
     }
 
+    protected function getCasters(): array
+    {
+        // File and line are enough to locate a deprecation, source excerpts would be costly to extract and to store
+        $skipDeprecationSrc = static function (\ErrorException|SilencedErrorContext $e, array $a): array {
+            if (\in_array($e->getSeverity(), [\E_DEPRECATED, \E_USER_DEPRECATED], true) && ($a[Caster::PREFIX_VIRTUAL.'trace'] ?? null) instanceof TraceStub) {
+                $a[Caster::PREFIX_VIRTUAL.'trace']->srcContext = -1;
+            }
+
+            return $a;
+        };
+
+        return parent::getCasters() + [
+            \ErrorException::class => $skipDeprecationSrc,
+            SilencedErrorContext::class => $skipDeprecationSrc,
+        ];
+    }
+
     private function getContainerDeprecationLogs(): array
     {
         if (null === $this->containerPathPrefix || !is_file($file = $this->containerPathPrefix.'Deprecations.log')) {
@@ -186,7 +214,7 @@ class LoggerDataCollector extends DataCollector implements LateDataCollectorInte
         foreach (unserialize($logContent, ['allowed_classes' => false]) as $log) {
             $log['context'] = ['exception' => new SilencedErrorContext($log['type'], $log['file'], $log['line'], $log['trace'], $log['count'])];
             $log['timestamp'] = $bootTime;
-            $log['timestamp_rfc3339'] = (new \DateTimeImmutable())->setTimestamp($bootTime)->format(\DateTimeInterface::RFC3339_EXTENDED);
+            $log['timestamp_rfc3339'] = \DateTimeImmutable::createFromTimestamp($bootTime)->format(\DateTimeInterface::RFC3339_EXTENDED);
             $log['priority'] = 100;
             $log['priorityName'] = 'DEBUG';
             $log['channel'] = null;

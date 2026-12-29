@@ -23,9 +23,7 @@ class CustomFormBuilder
 
     public function password($name, $options = [])
     {
-        return new HtmlString(
-            $this->html->input('password', $name)->attributes($options)
-        );
+        return $this->input('password', $name, null, $options);
     }
 
     public function hidden($name, $value = null, $options = [])
@@ -58,6 +56,12 @@ class CustomFormBuilder
 
     public function input($type, $name, $value = null, $options = [])
     {
+        // Otherwise a browser may fill in the visitor's own Heimdall login, which
+        // would be saved with the item and sent to its app.
+        if ($type === 'password') {
+            $options += ['autocomplete' => 'new-password'];
+        }
+
         return new HtmlString(
             $this->html->input($type, $name, $value)->attributes($options)
         );

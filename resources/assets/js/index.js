@@ -1,5 +1,5 @@
 // Plain scripts that rely on globals, imported for their side effects in the
-// order they need to run. jQuery is loaded separately from public/js.
+// order they need to run. The layouts load jQuery before this.
 import "./globals";
 import "./jquery-ui.min";
 import "./app";

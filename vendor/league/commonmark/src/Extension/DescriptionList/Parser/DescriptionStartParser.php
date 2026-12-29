@@ -28,10 +28,15 @@ final class DescriptionStartParser implements BlockStartParserInterface
             return BlockStart::none();
         }
 
+        $start = $cursor->getPosition();
+
         $cursor->advanceToNextNonSpaceOrTab();
         if ($cursor->matchInPlace('/\G:[ \t]+/') === null) {
             return BlockStart::none();
         }
+
+        // Relative to the containing block, whose own markers or indentation come before $start
+        $indentation = $cursor->getPosition() - $start;
 
         $terms = $parserState->getParagraphContent();
 
@@ -39,19 +44,28 @@ final class DescriptionStartParser implements BlockStartParserInterface
 
         if ($terms !== null && $terms !== '') {
             // New description; tight; term(s) sitting in pending block that we will replace
-            return BlockStart::of(...[new DescriptionListContinueParser()], ...self::splitTerms($terms), ...[new DescriptionContinueParser(true, $cursor->getPosition())])
+            $termParsers = self::splitTerms($terms);
+
+            // The list starts where the paragraph did, each term is on its own line, and the description is on this line
+            return BlockStart::of(...[new DescriptionListContinueParser()], ...$termParsers, ...[new DescriptionContinueParser(true, $indentation)])
                 ->at($cursor)
-                ->replaceActiveBlockParser();
+                ->replaceActiveBlockParser()
+                ->withLineOffsets(null, ...\range(\count($termParsers), 0));
         }
 
         if ($activeBlock instanceof Paragraph && $activeBlock->parent() instanceof Description) {
             // Additional description in the same list as the parent description
-            return BlockStart::of(new DescriptionContinueParser(true, $cursor->getPosition()))->at($cursor);
+            return BlockStart::of(new DescriptionContinueParser(true, $indentation))->at($cursor);
         }
 
         if ($activeBlock->lastChild() instanceof Paragraph) {
             // New description; loose; term(s) sitting in previous closed paragraph block
-            return BlockStart::of(new DescriptionContinueParser(false, $cursor->getPosition()))->at($cursor);
+            return BlockStart::of(new DescriptionContinueParser(false, $indentation))->at($cursor);
+        }
+
+        if ($parserState->getLastMatchedBlockParser()->getBlock()->lastChild() instanceof Description) {
+            // Additional description after one that ends with another kind of block, such as a list
+            return BlockStart::of(new DescriptionContinueParser(true, $indentation))->at($cursor);
         }
 
         // No preceding terms

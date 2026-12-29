@@ -22,7 +22,9 @@ class TagController extends Controller
         $trash = (bool) $request->input('trash');
 
         $data['apps'] = Item::ofType('tag')->where('id', '>', 0)->orderBy('title', 'asc')->get();
-        $data['trash'] = Item::ofType('tag')->where('id', '>', 0)->onlyTrashed()->get();
+        // The home tag cannot be put in the trash, but if it is there this is
+        // where the admin restores it
+        $data['trash'] = Item::ofType('tag')->onlyTrashed()->get();
         if ($trash) {
             return view('tags.trash', $data);
         } else {
@@ -43,12 +45,27 @@ class TagController extends Controller
     }
 
     /**
+     * The fields the tag form sends, plus the tag's address, made from its
+     * title. The form only has a role field in roles mode.
+     */
+    private function fields(Request $request): array
+    {
+        $names = ['title', 'colour', 'icon', 'pinned'];
+        if (config('app.auth_roles_enable')) {
+            $names[] = 'role';
+        }
+
+        return ['url' => str_slug($request->title, '-', 'en_US')] + $request->only($names);
+    }
+
+    /**
      * Store a newly created resource in storage.
      */
     public function store(Request $request): RedirectResponse
     {
         $validatedData = $request->validate([
-            'title' => 'required|max:255',
+            'title' => 'required|string|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 
@@ -59,18 +76,10 @@ class TagController extends Controller
             ]);
         }
 
-        $slug = str_slug($request->title, '-', 'en_US');
-
-        $current_user = User::currentUser();
-
-        // set item type to tag
-        $request->merge([
-            'type' => '1',
-            'url' => $slug,
-            'user_id' => $current_user->getId(),
+        Item::create($this->fields($request) + [
+            'type' => 1,
+            'user_id' => User::currentUser()->getId(),
         ]);
-        //die(print_r($request->all()));
-        Item::create($request->all());
 
         $route = route('dash', []);
 
@@ -85,10 +94,12 @@ class TagController extends Controller
      */
     public function show($slug, Request $request): View
     {
-        $item = Item::whereUrl($slug)->firstOrFail();
-        $data['apps'] = $item->children()->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
+        $item = Item::tagPage($slug, $request)->firstOrFail();
+        $data['apps'] = $item->children()->forRoles($request)->openTo($request)
+            ->pinned()->orderBy('order', 'asc')->get();
         $data['tag'] = $item->id;
-        $data['all_apps'] = $item->children;
+        // Only read when the pin list is output, which visitors do not get
+        $data['all_apps'] = $item->children()->cursor();
 
         $data['taglist'] = Item::ofType('tag')->where('id', '>', 0)->withTilesFor($request)
             ->orderBy('title', 'asc')->get();
@@ -101,8 +112,7 @@ class TagController extends Controller
      */
     public function edit(int $id): View
     {
-        // Get the item
-        $item = Item::find($id);
+        $item = Item::ofType('tag')->findOrFail($id)->changeableOrFail();
 
         // show the edit form and pass the nerd
         return view('tags.edit')
@@ -114,8 +124,11 @@ class TagController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        $tag = Item::ofType('tag')->findOrFail($id)->changeableOrFail();
+
         $validatedData = $request->validate([
-            'title' => 'required|max:255',
+            'title' => 'required|string|max:255',
+            'colour' => 'nullable|hex_color',
             'file' => 'image'
         ]);
 
@@ -126,14 +139,13 @@ class TagController extends Controller
             ]);
         }
 
-        $slug = str_slug($request->title, '-', 'en_US');
-        // set item type to tag
-        $request->merge([
-            'url' => $slug,
-        ]);
-
-        // Exclude user_id so an update can never reassign ownership
-        Item::find($id)->update($request->except(['user_id']));
+        $fields = $this->fields($request);
+        // The home tag's title is a translation key until it is changed, and
+        // the form shows it translated
+        if ($request->title === $tag->title) {
+            unset($fields['title']);
+        }
+        $tag->update($fields);
 
         $route = route('dash', []);
 
@@ -146,14 +158,10 @@ class TagController extends Controller
      */
     public function destroy(Request $request, int $id): RedirectResponse
     {
-        //
-        $force = (bool) $request->input('force');
-        if ($force) {
-            Item::withTrashed()
-                ->where('id', $id)
-                ->forceDelete();
+        if ($request->input('force')) {
+            Item::ofType('tag')->withTrashed()->findOrFail($id)->deletableOrFail()->forceDelete();
         } else {
-            Item::find($id)->delete();
+            Item::ofType('tag')->findOrFail($id)->deletableOrFail()->delete();
         }
 
         $route = route('tags.index', []);
@@ -167,10 +175,7 @@ class TagController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        //
-        Item::withTrashed()
-                ->where('id', $id)
-                ->restore();
+        Item::ofType('tag')->withTrashed()->findOrFail($id)->changeableOrFail()->restore();
         $route = route('tags.index', []);
 
         return redirect($route)
@@ -178,7 +183,8 @@ class TagController extends Controller
     }
 
     /**
-     * Add item to tag
+     * Add item to tag. The visitor has to be allowed to change the item, but
+     * not the tag: everyone's items go under the home tag and shared tags.
      *
      * @param $tag
      * @param $item
@@ -186,12 +192,12 @@ class TagController extends Controller
      */
     public function add($tag, $item): int
     {
-        $tag = Item::find($tag);
+        $tag = Item::ofType('tag')->find($tag);
         $item = Item::find($item);
         if ($tag && $item) {
             // only add items, not cats
             if ((int) $item->type === 0) {
-                $tag->children()->attach($item);
+                $tag->children()->syncWithoutDetaching($item->changeableOrFail());
 
                 return 1;
             }

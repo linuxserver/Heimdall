@@ -33,9 +33,7 @@ final class ApplyDefaultAttributesProcessor implements ConfigurationAwareInterfa
 
     public function onDocumentParsed(DocumentParsedEvent $event): void
     {
-        if ($this->resolved === null) {
-            $this->resolved = $this->resolveConfiguredAttributes();
-        }
+        $this->resolved ??= $this->resolveConfiguredAttributes();
 
         $map = $this->resolved;
 

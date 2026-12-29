@@ -20,6 +20,12 @@ use Symfony\Component\Mime\Exception\LogicException;
 use Symfony\Component\Mime\Exception\RfcComplianceException;
 
 /**
+ * An addr-spec as defined by RFC 5322 (3.4.1), updated by RFC 6532 for the non-ASCII characters.
+ *
+ * The transport restrictions of RFC 5321 are deliberately not enforced here: the local part is
+ * not limited to 64 octets (4.5.3.1) and it is not restricted to a Dot-string or a Quoted-string
+ * (4.1.2). Deciding what an SMTP session accepts is up to the envelope and the transport.
+ *
  * @author Fabien Potencier <fabien@symfony.com>
  */
 final class Address
@@ -32,6 +38,23 @@ final class Address
      * This does not try to cover all edge cases for address.
      */
     private const FROM_STRING_PATTERN = '~(?<displayName>[^<]*)<(?<addrSpec>.*)>[^>]*~';
+
+    /**
+     * Dot-atoms of letters, digits, "_", "+" and "-", with domain labels of up to 30 characters and
+     * domains of up to 63 characters: all supported versions of egulias/email-validator accept them.
+     */
+    private const SIMPLE_ADDR_SPEC_PATTERN = '/^(?=[^@]{1,64}@[^@]{1,63}$)[a-zA-Z0-9_+-]++(?:\.[a-zA-Z0-9_+-]++)*+@(?:[a-zA-Z0-9](?:[a-zA-Z0-9-]{0,28}[a-zA-Z0-9])?\.)++[a-zA-Z](?:[a-zA-Z0-9-]{0,28}[a-zA-Z0-9])?$/D';
+
+    /**
+     * Specials (RFC 5322, 3.2.3) other than "." and the "@" separator can only appear in quoted strings,
+     * comments and a domain-literal.
+     */
+    private const ADDR_SPEC_STRUCTURE_PATTERN = '/^
+        (?(DEFINE)(?<comment>\((?:[^()\\\\]++|\\\\.)*+\)))
+        (?:"(?:[^"\\\\]++|\\\\.)*+"|(?&comment)|[^"()<>\[\]@,;:\\\\]++)++
+        @
+        (?:(?:(?&comment)|[^"()<>\[\]@,;:\\\\]++)++|(?:(?&comment)|[ ])*+\[[^\[\]\\\\]*+\](?:(?&comment)|[ ])*+)
+    $/xD';
 
     private static EmailValidator $validator;
     private static IdnAddressEncoder $encoder;
@@ -55,7 +78,7 @@ final class Address
         }
 
         if (!self::isValidAddrSpec($this->address)) {
-            throw new RfcComplianceException(\sprintf('Email "%s" does not comply with addr-spec of RFC 2822.', $address));
+            throw new RfcComplianceException(\sprintf('Email "%s" does not comply with addr-spec of RFC 5322.', $address));
         }
     }
 
@@ -100,8 +123,18 @@ final class Address
             return new self($address);
         }
 
+        // a quoted display name, as written by toString(), is unquoted and its \" and \\ escapes are removed
+        if (preg_match('~^\s*+"(?<displayName>(?:[^"\\\\]++|\\\\.)*+)"\s*+<(?<addrSpec>.*)>~', $address, $matches)) {
+            return new self($matches['addrSpec'], preg_replace('/\\\\(["\\\\])/', '$1', $matches['displayName']));
+        }
+
         if (!preg_match(self::FROM_STRING_PATTERN, $address, $matches)) {
             throw new InvalidArgumentException(\sprintf('Could not parse "%s" to a "%s" instance.', $address, self::class));
+        }
+
+        // an addr-spec can hold "<" and ">" in a quoted string, a comment or a domain-literal, but never ends with ">"
+        if ('>' !== substr(rtrim($address), -1) && substr_count($address, '@') !== substr_count($matches['addrSpec'], '@')) {
+            return new self($address);
         }
 
         return new self($matches['addrSpec'], trim($matches['displayName'], ' \'"'));
@@ -144,6 +177,15 @@ final class Address
 
     private static function isValidAddrSpec(string $address): bool
     {
+        // the validator parses addresses one character at a time, which makes it the main cost of building simple emails
+        if (preg_match(self::SIMPLE_ADDR_SPEC_PATTERN, $address)) {
+            return true;
+        }
+
+        if (!preg_match(self::ADDR_SPEC_STRUCTURE_PATTERN, $address)) {
+            return false;
+        }
+
         // the message id validation is needed as this class also holds the ids of the Message-ID,
         // In-Reply-To and References headers, but it accepts an unquoted "@" in the local part
         if (!self::$validator->isValid($address, class_exists(MessageIDValidation::class) ? new MessageIDValidation() : new RFCValidation())) {

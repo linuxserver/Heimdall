@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Mailer\Transport\Smtp;
 
+use Symfony\Component\Mailer\Exception\InvalidArgumentException;
 use Symfony\Component\Mailer\Exception\UnsupportedSchemeException;
 use Symfony\Component\Mailer\Transport\AbstractTransportFactory;
 use Symfony\Component\Mailer\Transport\Dsn;
@@ -28,7 +29,7 @@ final class EsmtpTransportFactory extends AbstractTransportFactory
             throw new UnsupportedSchemeException($dsn, 'smtp', $this->getSupportedSchemes());
         }
 
-        $autoTls = '' === $dsn->getOption('auto_tls') || filter_var($dsn->getOption('auto_tls', true), \FILTER_VALIDATE_BOOL);
+        $autoTls = '' === $dsn->getOption('auto_tls') || $dsn->getBooleanOption('auto_tls', true);
         $tls = 'smtps' === $dsn->getScheme() ? true : ($autoTls ? null : false);
         $port = $dsn->getPort(0);
         $host = $dsn->getHost();
@@ -42,9 +43,16 @@ final class EsmtpTransportFactory extends AbstractTransportFactory
         if ('' !== $sourceIp = $dsn->getOption('source_ip', '')) {
             $stream->setSourceIp($sourceIp);
         }
+
+        if (null !== ($timeout = $dsn->getOption('timeout'))) {
+            if (!is_numeric($timeout) || (float) $timeout <= 0) {
+                throw new InvalidArgumentException(\sprintf('The "timeout" option is not valid: it must be a positive number of seconds, "%s" given.', $timeout));
+            }
+            $stream->setTimeout((float) $timeout);
+        }
         $streamOptions = $stream->getStreamOptions();
 
-        if ('' !== $dsn->getOption('verify_peer') && !filter_var($dsn->getOption('verify_peer', true), \FILTER_VALIDATE_BOOL)) {
+        if ('' !== $dsn->getOption('verify_peer') && !$dsn->getBooleanOption('verify_peer', true)) {
             $streamOptions['ssl']['verify_peer'] = false;
             $streamOptions['ssl']['verify_peer_name'] = false;
         }

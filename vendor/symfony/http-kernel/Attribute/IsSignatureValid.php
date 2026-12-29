@@ -11,6 +11,8 @@
 
 namespace Symfony\Component\HttpKernel\Attribute;
 
+use Symfony\Component\HttpFoundation\Exception\SignedUriException;
+
 /**
  * Validates the request signature for specific HTTP methods.
  *
@@ -19,12 +21,13 @@ namespace Symfony\Component\HttpKernel\Attribute;
  * of the specified methods (or if no methods are specified), the signature
  * is checked.
  *
- * If the signature is invalid, a {@see \Symfony\Component\HttpFoundation\Exception\SignedUriException}
+ * If the signature is invalid, a {@see SignedUriException}
  * is thrown during validation.
  *
  * @author Santiago San Martin <sanmartindev@gmail.com>
  */
 #[\Attribute(\Attribute::IS_REPEATABLE | \Attribute::TARGET_CLASS | \Attribute::TARGET_METHOD | \Attribute::TARGET_FUNCTION)]
+#[RecoverableAttribute(SignedUriException::class)]
 final class IsSignatureValid
 {
     /** @var string[] */
@@ -36,7 +39,9 @@ final class IsSignatureValid
     public function __construct(
         array|string $methods = [],
     ) {
-        if (\in_array('GET', $methods = array_map('strtoupper', (array) $methods), true)) {
+        $methods = array_reduce(array_map('strtoupper', (array) $methods), static fn (array $methods, string $method) => array_merge($methods, preg_split('/\s*,\s*/', $method)), []);
+
+        if (\in_array('GET', $methods, true)) {
             $methods[] = 'HEAD';
         }
         $this->methods = $methods;

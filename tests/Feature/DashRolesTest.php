@@ -33,11 +33,6 @@ class DashRolesTest extends TestCase
         return $this->get('/', $this->rolesHeaders($callerRoles));
     }
 
-    private function treatTagsAs(string $mode): void
-    {
-        Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
-    }
-
     /**
      * The leak: items the visitor has no role for
      */
@@ -381,8 +376,106 @@ class DashRolesTest extends TestCase
         $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertSee($crumb, false);
         $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertSee($crumb, false);
         $this->get('tag/infrastructure', $this->rolesHeaders('staff'))
-            ->assertStatus(200)
+            ->assertStatus(404)
             ->assertDontSee('Infrastructure');
+    }
+
+    public function test_a_tag_page_without_items_for_the_visitor_answers_like_an_unknown_one(): void
+    {
+        $this->seed();
+        config(['app.debug' => false]);
+
+        $tag = $this->addTag('Infrastructure');
+        $this->addItemForRole('Monitoring', 'operations', $tag->id);
+        $this->addItemForRole('Unpinned', 'staff', $tag->id, ['pinned' => 0]);
+
+        $this->enableRolesMode();
+
+        $hidden = $this->get('tag/infrastructure', $this->rolesHeaders('staff'))->assertStatus(404);
+        $unknown = $this->get('tag/no-such-tag', $this->rolesHeaders('staff'))->assertStatus(404);
+        $this->assertSame($unknown->getContent(), $hidden->getContent());
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('operations'))->assertStatus(200);
+    }
+
+    public function test_the_admin_role_opens_a_tag_page_without_items(): void
+    {
+        $this->seed();
+        $this->addTag('Infrastructure');
+
+        $this->enableRolesMode();
+
+        $this->get('tag/infrastructure', $this->rolesHeaders('admin'))->assertStatus(200);
+    }
+
+    /**
+     * The page of a tag without items for the visitor answers 404, so nothing
+     * may link to it. The tag's own role does not count, as on the dash.
+     */
+    public function test_a_tag_filed_under_a_tag_is_only_shown_when_its_page_opens(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('categories');
+
+        $parent = $this->addTag('Infrastructure');
+        $this->addItemForRole('Internal Wiki', 'staff', $parent->id);
+        $nested = $this->addTag('Databases', ['role' => 'staff']);
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $parent->id]);
+        $this->addItemForRole('Postgres', 'operations', $nested->id);
+        $tile = 'data-name="Databases"';
+
+        $this->enableRolesMode();
+
+        foreach (['/', 'tag/infrastructure'] as $page) {
+            $this->get($page, $this->rolesHeaders('staff'))
+                ->assertStatus(200)
+                ->assertSee('data-name="Internal Wiki"', false)
+                ->assertDontSee($tile, false);
+            foreach (['staff,operations', 'staff,admin'] as $roles) {
+                $this->get($page, $this->rolesHeaders($roles))->assertStatus(200)->assertSee($tile, false);
+                $this->get('tag/databases', $this->rolesHeaders($roles))->assertStatus(200);
+            }
+        }
+    }
+
+    /**
+     * A tag that does not open is not named by what the visitor does see: a
+     * tag filed under it, an unpinned item in it, or the default tag setting.
+     */
+    public function test_a_tag_that_does_not_open_is_not_named_elsewhere(): void
+    {
+        $this->seed();
+        $this->treatTagsAs('folders');
+
+        $hidden = $this->addTag('Infrastructure');
+        $nested = $this->addTag('Databases');
+        ItemTag::factory()->create(['item_id' => $nested->id, 'tag_id' => $hidden->id]);
+        $this->addItemForRole('Postgres', 'staff', $nested->id);
+        $this->addItemForRole('Unpinned', 'staff', $hidden->id, ['pinned' => 0]);
+        Setting::where('key', 'default_tag')->update(['value' => 'infrastructure']);
+
+        $this->enableRolesMode();
+        $staff = $this->rolesHeaders('staff');
+        $admin = $this->rolesHeaders('staff,admin');
+
+        $this->get('/', $staff)->assertSee('data-name="Databases"', false)->assertDontSee('infrastructure');
+        $this->get('/', $admin)->assertSee('tag-infrastructure', false);
+
+        $tags = fn (array $headers) => collect($this->getJson('search/items', $headers)->json('items'))
+            ->pluck('tags', 'title')->all();
+        $this->assertSame(['Postgres' => ['Databases'], 'Unpinned' => []], $tags($staff));
+        $this->assertSame(['Postgres' => ['Databases'], 'Unpinned' => ['Infrastructure']], $tags($admin));
+
+        $this->treatTagsAs('tags');
+        $this->get('/', $staff)->assertSee('data-default-tag=""', false)->assertDontSee('infrastructure');
+    }
+
+    public function test_an_item_has_no_tag_page(): void
+    {
+        $this->seed();
+        Item::factory()->create(['url' => 'plex']);
+
+        $this->get('tag/plex')->assertStatus(404);
     }
 
     public function test_with_roles_disabled_the_tag_page_lists_every_tag(): void

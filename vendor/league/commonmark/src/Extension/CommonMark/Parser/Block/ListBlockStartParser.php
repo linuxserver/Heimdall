@@ -17,6 +17,7 @@ use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListData;
 use League\CommonMark\Parser\Block\BlockStart;
 use League\CommonMark\Parser\Block\BlockStartParserInterface;
+use League\CommonMark\Parser\Block\ParagraphParser;
 use League\CommonMark\Parser\Cursor;
 use League\CommonMark\Parser\MarkdownParserStateInterface;
 use League\CommonMark\Util\RegexHelper;
@@ -29,11 +30,11 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
     private ?ConfigurationInterface $config = null;
 
     /**
-     * @psalm-var non-empty-string|null
+     * @var array<string, true>|null
      *
      * @psalm-readonly-allow-private-mutation
      */
-    private ?string $listMarkerRegex = null;
+    private ?array $bulletMarkers = null;
 
     public function setConfiguration(ConfigurationInterface $configuration): void
     {
@@ -46,7 +47,8 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
             return BlockStart::none();
         }
 
-        $listData = $this->parseList($cursor, $parserState->getParagraphContent() !== null);
+        // Even a paragraph left empty by reference definitions limits which lists may interrupt it
+        $listData = $this->parseList($cursor, $parserState->getLastMatchedBlockParser() instanceof ParagraphParser);
         if ($listData === null) {
             return BlockStart::none();
         }
@@ -71,18 +73,22 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
     {
         $indent = $cursor->getIndent();
 
-        $tmpCursor = clone $cursor;
-        $tmpCursor->advanceToNextNonSpaceOrTab();
-        $rest = $tmpCursor->getRemainder();
+        // Match in place to avoid copying the rest of the line at each nesting level.
+        // Each skipped space or tab occupies one byte, regardless of its column width.
+        $line     = $cursor->getLine();
+        $position = $cursor->getNextNonSpacePosition();
+        $offset   = $cursor->getBytePosition() + $position - $cursor->getPosition();
 
-        if (\preg_match($this->listMarkerRegex ?? $this->generateListMarkerRegex(), $rest) === 1) {
+        $marker = $cursor->getNextNonSpaceCharacter();
+        if ($marker !== null && isset(($this->bulletMarkers ?? $this->loadBulletMarkers())[$marker])) {
             $data               = new ListData();
             $data->markerOffset = $indent;
             $data->type         = ListBlock::TYPE_BULLET;
             $data->delimiter    = null;
-            $data->bulletChar   = $rest[0];
+            $data->bulletChar   = $marker;
             $markerLength       = 1;
-        } elseif (($matches = RegexHelper::matchFirst('/^(\d{1,9})([.)])/', $rest)) && (! $inParagraph || $matches[1] === '1')) {
+            $markerBytes        = \strlen($marker);
+        } elseif (\preg_match('/\G(\d{1,9})([.)])/', $line, $matches, 0, $offset) === 1 && (! $inParagraph || (int) $matches[1] === 1)) {
             $data               = new ListData();
             $data->markerOffset = $indent;
             $data->type         = ListBlock::TYPE_ORDERED;
@@ -90,19 +96,22 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
             $data->delimiter    = $matches[2] === '.' ? ListBlock::DELIM_PERIOD : ListBlock::DELIM_PAREN;
             $data->bulletChar   = null;
             $markerLength       = \strlen($matches[0]);
+            $markerBytes        = $markerLength;
         } else {
             return null;
         }
 
         // Make sure we have spaces after
-        $nextChar = $tmpCursor->peek($markerLength);
+        $nextChar = $cursor->getCharacter($position + $markerLength);
         if (! ($nextChar === null || $nextChar === "\t" || $nextChar === ' ')) {
             return null;
         }
 
-        // If it interrupts paragraph, make sure first line isn't blank
-        if ($inParagraph && ! RegexHelper::matchAt(RegexHelper::REGEX_NON_SPACE, $rest, $markerLength)) {
-            return null;
+        // An empty list item cannot interrupt a paragraph.
+        if ($inParagraph) {
+            if (! \preg_match(RegexHelper::REGEX_NON_SPACE, $line, $matches, 0, $offset + $markerBytes)) {
+                return null;
+            }
         }
 
         $cursor->advanceToNextNonSpaceOrTab(); // to start of marker
@@ -123,7 +132,7 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
             }
         }
 
-        $blankItem         = $cursor->peek() === null;
+        $blankItem         = $cursor->isAtEnd();
         $spacesAfterMarker = $cursor->getColumn() - $spacesStartCol;
 
         if ($spacesAfterMarker >= 5 || $spacesAfterMarker < 1 || $blankItem) {
@@ -137,18 +146,27 @@ final class ListBlockStartParser implements BlockStartParserInterface, Configura
     }
 
     /**
-     * @psalm-return non-empty-string
+     * @return array<string, true>
      */
-    private function generateListMarkerRegex(): string
+    private function loadBulletMarkers(): array
     {
         // No configuration given - use the defaults
         if ($this->config === null) {
-            return $this->listMarkerRegex = '/^[*+-]/';
+            return $this->bulletMarkers = ['*' => true, '+' => true, '-' => true];
         }
 
         $markers = $this->config->get('commonmark/unordered_list_markers');
         \assert(\is_array($markers));
 
-        return $this->listMarkerRegex = '/^[' . \preg_quote(\implode('', $markers), '/') . ']/';
+        // Each configured string contributes every (UTF-8) character it contains
+        $this->bulletMarkers = [];
+        foreach ($markers as $marker) {
+            $chars = \preg_split('//u', (string) $marker, -1, \PREG_SPLIT_NO_EMPTY);
+            foreach ($chars === false ? \str_split((string) $marker) : $chars as $char) {
+                $this->bulletMarkers[(string) $char] = true;
+            }
+        }
+
+        return $this->bulletMarkers;
     }
 }

@@ -34,6 +34,6 @@ final class DescriptionListRenderer implements NodeRendererInterface
 
         $separator = $childRenderer->getBlockSeparator();
 
-        return new HtmlElement('dl', [], $separator . $childRenderer->renderNodes($node->children()) . $separator);
+        return new HtmlElement('dl', $node->data->get('attributes'), $separator . $childRenderer->renderNodes($node->children()) . $separator);
     }
 }

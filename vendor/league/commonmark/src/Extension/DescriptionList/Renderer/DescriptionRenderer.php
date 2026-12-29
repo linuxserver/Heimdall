@@ -32,6 +32,6 @@ final class DescriptionRenderer implements NodeRendererInterface
     {
         Description::assertInstanceOf($node);
 
-        return new HtmlElement('dd', [], $childRenderer->renderNodes($node->children()));
+        return new HtmlElement('dd', $node->data->get('attributes'), $childRenderer->renderNodes($node->children()));
     }
 }

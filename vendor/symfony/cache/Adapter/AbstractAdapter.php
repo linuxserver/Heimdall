@@ -15,6 +15,7 @@ use Psr\Log\LoggerAwareInterface;
 use Psr\Log\LoggerInterface;
 use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Exception\InvalidArgumentException;
+use Symfony\Component\Cache\Marshaller\MarshallerInterface;
 use Symfony\Component\Cache\ResettableInterface;
 use Symfony\Component\Cache\Traits\AbstractAdapterTrait;
 use Symfony\Component\Cache\Traits\ContractsTrait;
@@ -35,6 +36,7 @@ abstract class AbstractAdapter implements AdapterInterface, CacheInterface, Name
     protected const NS_SEPARATOR = ':';
 
     private static bool $apcuSupported;
+    private static array $writableDirectories = [];
 
     protected function __construct(string $namespace = '', int $defaultLifetime = 0)
     {
@@ -97,7 +99,8 @@ abstract class AbstractAdapter implements AdapterInterface, CacheInterface, Name
     /**
      * Returns the best possible adapter that your runtime supports.
      *
-     * Using ApcuAdapter makes system caches compatible with read-only filesystems.
+     * PhpFilesAdapter is used alone when OPcache is enabled and the directory is writable.
+     * Otherwise, ApcuAdapter is put in front of it when available, which makes system caches compatible with read-only filesystems.
      */
     public static function createSystemCache(string $namespace, int $defaultLifetime, string $version, string $directory, ?LoggerInterface $logger = null): AdapterInterface
     {
@@ -114,6 +117,10 @@ abstract class AbstractAdapter implements AdapterInterface, CacheInterface, Name
             return $opcache;
         }
 
+        if (PhpFilesAdapter::isSupported() && (self::$writableDirectories[$directory] ??= is_writable($directory))) {
+            return $opcache;
+        }
+
         $apcu = new ApcuAdapter($namespace, intdiv($defaultLifetime, 5), $version);
         if (null !== $logger) {
             $apcu->setLogger($logger);
@@ -122,7 +129,7 @@ abstract class AbstractAdapter implements AdapterInterface, CacheInterface, Name
         return new ChainAdapter([$apcu, $opcache]);
     }
 
-    public static function createConnection(#[\SensitiveParameter] string $dsn, array $options = []): mixed
+    public static function createConnection(#[\SensitiveParameter] string $dsn, #[\SensitiveParameter] array $options = []): mixed
     {
         if (str_starts_with($dsn, 'redis:') || str_starts_with($dsn, 'rediss:') || str_starts_with($dsn, 'valkey:') || str_starts_with($dsn, 'valkeys:')) {
             return RedisAdapter::createConnection($dsn, $options);
@@ -136,12 +143,37 @@ abstract class AbstractAdapter implements AdapterInterface, CacheInterface, Name
         if (preg_match('/^(mysql|oci|pgsql|sqlsrv|sqlite):/', $dsn)) {
             return PdoAdapter::createConnection($dsn, $options);
         }
+        if (str_starts_with($dsn, 'mongodb:') || str_starts_with($dsn, 'mongodb+srv:')) {
+            return MongoDbAdapter::createConnection($dsn, $options);
+        }
 
-        throw new InvalidArgumentException('Unsupported DSN: it does not start with "redis[s]:", "valkey[s]:", "memcached:", "couchbase:", "mysql:", "oci:", "pgsql:", "sqlsrv:" nor "sqlite:".');
+        throw new InvalidArgumentException('Unsupported DSN: it does not start with "redis[s]:", "valkey[s]:", "memcached:", "couchbase:", "mysql:", "oci:", "pgsql:", "sqlsrv:", "sqlite:" nor "mongodb[+srv]:".');
+    }
+
+    /**
+     * Creates the adapter matching a connection returned by createConnection().
+     */
+    public static function createAdapter(mixed $connection, string $namespace = '', int $defaultLifetime = 0, ?MarshallerInterface $marshaller = null): AdapterInterface
+    {
+        return match (true) {
+            $connection instanceof \Memcached => new MemcachedAdapter($connection, $namespace, $defaultLifetime, $marshaller),
+            // PdoAdapter::createConnection() returns the DSN itself when connecting lazily
+            $connection instanceof \PDO, \is_string($connection) && preg_match('/^(mysql|oci|pgsql|sqlsrv|sqlite):/', $connection) => new PdoAdapter($connection, $namespace, $defaultLifetime, [], $marshaller),
+            $connection instanceof \Redis, $connection instanceof \RedisArray, $connection instanceof \RedisCluster,
+            $connection instanceof \Predis\ClientInterface,
+            $connection instanceof \Relay\Relay, $connection instanceof \Relay\Cluster => new RedisAdapter($connection, $namespace, $defaultLifetime, $marshaller),
+            $connection instanceof \Couchbase\Collection => new CouchbaseCollectionAdapter($connection, $namespace, $defaultLifetime, $marshaller),
+            $connection instanceof \MongoDB\Collection => new MongoDbAdapter($connection, $namespace, $defaultLifetime, [], $marshaller),
+            default => throw new InvalidArgumentException(\sprintf('Unsupported connection: "%s".', get_debug_type($connection))),
+        };
     }
 
     public function commit(): bool
     {
+        if (!$this->deferred) {
+            return true;
+        }
+
         $ok = true;
         $byLifetime = (self::$mergeByLifetime)($this->deferred, $this->namespace, $expiredIds, $this->getId(...), $this->defaultLifetime);
         $retry = $this->deferred = [];

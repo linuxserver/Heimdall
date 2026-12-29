@@ -13,11 +13,14 @@ declare(strict_types=1);
 
 namespace League\CommonMark\Extension\TaskList;
 
+use League\CommonMark\Extension\Attributes\Node\Attributes;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
+use League\CommonMark\Extension\Footnote\Node\Footnote;
 use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
 use League\CommonMark\Parser\InlineParserContext;
+use League\CommonMark\Util\RegexHelper;
 
 final class TaskListItemMarkerParser implements InlineParserInterface
 {
@@ -30,8 +33,18 @@ final class TaskListItemMarkerParser implements InlineParserInterface
     {
         $container = $inlineContext->getContainer();
 
-        // Checkbox must come at the beginning of the first paragraph of the list item
-        if ($container->hasChildren() || ! ($container instanceof Paragraph && $container->parent() && $container->parent() instanceof ListItem)) {
+        // The first block of the list item must be a paragraph starting with the marker
+        if (! $container instanceof Paragraph || ! $container->parent() instanceof ListItem || $container->hasChildren()) {
+            return false;
+        }
+
+        // Attributes and footnote definitions are moved out of the item after parsing.
+        $previous = $container->previous();
+        while ($previous instanceof Attributes || $previous instanceof Footnote) {
+            $previous = $previous->previous();
+        }
+
+        if ($previous !== null) {
             return false;
         }
 
@@ -40,7 +53,9 @@ final class TaskListItemMarkerParser implements InlineParserInterface
 
         $cursor->advanceBy(3);
 
-        if ($cursor->getNextNonSpaceCharacter() === null) {
+        // The marker must be followed by whitespace before any other content
+        $nextCharacter = $cursor->getCurrentCharacter();
+        if ($nextCharacter === null || ! RegexHelper::isWhitespace($nextCharacter) || $cursor->getNextNonSpaceCharacter() === null) {
             $cursor->restoreState($oldState);
 
             return false;

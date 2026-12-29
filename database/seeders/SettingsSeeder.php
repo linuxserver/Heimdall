@@ -301,7 +301,8 @@ class SettingsSeeder extends Seeder
             $setting->save();
         }
 
-        if (! $home_tag = \App\Item::find(0)) {
+        // In the trash it is still there, and its id cannot be used again
+        if (! $home_tag = \App\Item::withTrashed()->find(0)) {
             $home_tag = new \App\Item;
             $home_tag->id = 0;
             $home_tag->title = 'app.dashboard';

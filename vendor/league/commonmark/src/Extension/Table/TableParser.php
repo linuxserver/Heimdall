@@ -15,6 +15,7 @@ declare(strict_types=1);
 
 namespace League\CommonMark\Extension\Table;
 
+use League\CommonMark\Node\Node;
 use League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use League\CommonMark\Parser\Block\BlockContinue;
 use League\CommonMark\Parser\Block\BlockContinueParserInterface;
@@ -59,7 +60,15 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
     /** @psalm-readonly-allow-private-mutation */
     private bool $nextIsSeparatorLine = true;
 
-    private int $remainingAutocompletedCells;
+    /** @psalm-readonly */
+    private int $maxAutocompletedCells;
+
+    /**
+     * Whether the current line may be added to the table as a lazy continuation line
+     *
+     * @psalm-readonly-allow-private-mutation
+     */
+    private bool $canHaveLazyContinuationLines = false;
 
     /**
      * @param array<int, string|null> $columns
@@ -71,16 +80,16 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
      */
     public function __construct(array $columns, array $headerCells, int $remainingAutocompletedCells = self::DEFAULT_MAX_AUTOCOMPLETED_CELLS)
     {
-        $this->block                       = new Table();
-        $this->bodyLines                   = new ArrayCollection();
-        $this->columns                     = $columns;
-        $this->headerCells                 = $headerCells;
-        $this->remainingAutocompletedCells = $remainingAutocompletedCells;
+        $this->block                 = new Table();
+        $this->bodyLines             = new ArrayCollection();
+        $this->columns               = $columns;
+        $this->headerCells           = $headerCells;
+        $this->maxAutocompletedCells = $remainingAutocompletedCells;
     }
 
     public function canHaveLazyContinuationLines(): bool
     {
-        return true;
+        return $this->canHaveLazyContinuationLines;
     }
 
     public function getBlock(): Table
@@ -90,15 +99,20 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
 
     public function tryContinue(Cursor $cursor, BlockContinueParserInterface $activeBlockParser): ?BlockContinue
     {
-        if (\strpos($cursor->getLine(), '|') === false) {
-            return BlockContinue::none();
-        }
+        // Every row is added as a lazy continuation line, like a paragraph line. This lets any line that starts
+        // another block (a block quote, list, heading, fence, ...) end the table, even if it contains a pipe.
+        // This is only reached when all enclosing containers matched; lines whose containers didn't match must
+        // not be added lazily.
+        // A line with only a pipe (and spaces or tabs) has no cells, so it is not a row; it ends the table, as in GFM.
+        $this->canHaveLazyContinuationLines = \trim($cursor->getRemainder(), " \t") !== '|';
 
-        return BlockContinue::at($cursor);
+        return BlockContinue::none();
     }
 
     public function addLine(string $line): void
     {
+        $this->canHaveLazyContinuationLines = false;
+
         if ($this->nextIsSeparatorLine) {
             $this->nextIsSeparatorLine = false;
         } else {
@@ -122,6 +136,10 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
             $headerRow->appendChild($tableCell);
         }
 
+        // The limit applies to the whole document; otherwise many small tables could each use all of it
+        $root               = $this->getRootNode();
+        $autocompletedCells = (int) $root->data->get('table_extension/autocompleted_cells', 0);
+
         $body = null;
         foreach ($this->bodyLines as $rowLine) {
             $cells = self::split($rowLine);
@@ -130,9 +148,9 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
             // Body can not have more columns than head
             for ($i = 0; $i < $headerColumns; $i++) {
                 // It can have less columns though, in which case we'll autocomplete the empty ones (up to some limit)
-                if (! isset($cells[$i]) && $this->remainingAutocompletedCells-- <= 0) {
-                    // Too many cells were auto-completed, so we'll just stop here
-                    return;
+                if (! isset($cells[$i]) && ++$autocompletedCells > $this->maxAutocompletedCells) {
+                    // Too many cells were auto-completed, so leave this row short rather than dropping its content
+                    break;
                 }
 
                 $cell      = $cells[$i] ?? '';
@@ -148,6 +166,18 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
 
             $body->appendChild($row);
         }
+
+        $root->data->set('table_extension/autocompleted_cells', \min($autocompletedCells, $this->maxAutocompletedCells));
+    }
+
+    private function getRootNode(): Node
+    {
+        $node = $this->block;
+        while (($parent = $node->parent()) !== null) {
+            $node = $parent;
+        }
+
+        return $node;
     }
 
     private function parseCell(string $cell, int $column, InlineParserEngineInterface $inlineParser): TableCell
@@ -168,45 +198,26 @@ final class TableParser extends AbstractBlockContinueParser implements BlockCont
      */
     public static function split(string $line): array
     {
-        // Scan raw bytes: the only significant characters are ASCII, and copying the other bytes through one at a
-        // time reassembles multibyte sequences unchanged. This is several times faster than stepping a Cursor.
-        $line   = \trim($line);
-        $length = \strlen($line);
-
-        $i = 0;
-        if ($length > 0 && $line[0] === '|') {
-            $i = 1;
-        }
-
+        $line  = \trim($line);
+        $start = ($line[0] ?? '') === '|' ? 1 : 0;
         $cells = [];
-        $sb    = '';
+        $cell  = '';
 
-        for (; $i < $length; $i++) {
-            switch ($c = $line[$i]) {
-                case '\\':
-                    if ($i + 1 < $length && $line[$i + 1] === '|') {
-                        // Pipe is special for table parsing. An escaped pipe doesn't result in a new cell, but is
-                        // passed down to inline parsing as an unescaped pipe. Note that that applies even for the `\|`
-                        // in an input like `\\|` - in other words, table parsing doesn't support escaping backslashes.
-                        $sb .= '|';
-                        $i++;
-                    } else {
-                        // Preserve backslash before other characters or at end of line.
-                        $sb .= '\\';
-                    }
-
-                    break;
-                case '|':
-                    $cells[] = $sb;
-                    $sb      = '';
-                    break;
-                default:
-                    $sb .= $c;
+        while (($pipe = \strpos($line, '|', $start)) !== false) {
+            // Even after multiple backslashes, only the one immediately before the pipe is consumed.
+            if ($pipe > $start && $line[$pipe - 1] === '\\') {
+                $cell .= \substr($line, $start, $pipe - $start - 1);
+                $cell .= '|';
+            } else {
+                $cells[] = $cell . \substr($line, $start, $pipe - $start);
+                $cell    = '';
             }
+
+            $start = $pipe + 1;
         }
 
-        if ($sb !== '') {
-            $cells[] = $sb;
+        if ($cell !== '' || $start < \strlen($line)) {
+            $cells[] = $cell . \substr($line, $start);
         }
 
         return $cells;

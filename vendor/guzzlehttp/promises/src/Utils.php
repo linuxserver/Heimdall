@@ -50,7 +50,9 @@ final class Utils
                     $promise->resolve($task());
                 }
             } catch (\Throwable $e) {
-                $promise->reject($e);
+                if (State::isPending($promise)) {
+                    $promise->reject($e);
+                }
             }
         });
 
@@ -193,7 +195,7 @@ final class Utils
      *
      * When count amount of promises have been fulfilled, the returned promise
      * is fulfilled with an array that contains the fulfillment values of the
-     * winners in order of resolution.
+     * winners, in the order they appear in the input.
      *
      * This promise is rejected with a {@see AggregateException} if the number
      * of fulfilled promises is less than the desired $count.
@@ -208,8 +210,12 @@ final class Utils
         $results = [];
         $rejections = [];
 
+        if ($count === 0) {
+            $promises = [];
+        }
+
         return Each::of(
-            $promises,
+            $count > 1 ? self::keyByPosition($promises) : $promises,
             function ($value, $idx, PromiseInterface $p) use (&$results, $count): void {
                 if (State::isSettled($p)) {
                     return;
@@ -307,5 +313,54 @@ final class Utils
             self::class,
             $method
         );
+    }
+
+    private static function keyByPosition(iterable $promises): \Iterator
+    {
+        // An IteratorIterator or generator can miss items added to the input.
+        return new class(Create::iterFor($promises)) implements \Iterator {
+            /** @var \Iterator */
+            private $inner;
+
+            private $key = 0;
+
+            private $position = 0;
+
+            public function __construct(\Iterator $inner)
+            {
+                $this->inner = $inner;
+            }
+
+            public function current(): PromiseInterface
+            {
+                // Reading the item can run code that advances the iterator.
+                $position = $this->position;
+                $promise = Create::promiseFor($this->inner->current());
+                $this->key = $position;
+
+                return $promise;
+            }
+
+            public function key(): int
+            {
+                return $this->key;
+            }
+
+            public function next(): void
+            {
+                ++$this->position;
+                $this->inner->next();
+            }
+
+            public function rewind(): void
+            {
+                $this->inner->rewind();
+            }
+
+            public function valid(): bool
+            {
+                return (bool) $this->inner->valid();
+            }
+        };
     }
 }

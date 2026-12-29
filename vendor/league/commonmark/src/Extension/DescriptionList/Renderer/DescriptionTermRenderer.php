@@ -32,6 +32,6 @@ final class DescriptionTermRenderer implements NodeRendererInterface
     {
         DescriptionTerm::assertInstanceOf($node);
 
-        return new HtmlElement('dt', [], $childRenderer->renderNodes($node->children()));
+        return new HtmlElement('dt', $node->data->get('attributes'), $childRenderer->renderNodes($node->children()));
     }
 }

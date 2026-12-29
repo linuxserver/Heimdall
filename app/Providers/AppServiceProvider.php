@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Application;
+use App\Helpers\AppSource;
 use App\Jobs\ProcessApps;
 use App\Jobs\UpdateApps;
 use App\Setting;
@@ -14,6 +15,7 @@ use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Psr\Container\ContainerExceptionInterface;
@@ -48,8 +50,12 @@ class AppServiceProvider extends ServiceProvider
             ProcessApps::dispatch();
         }
 
-        $lang = Setting::fetch('language');
-        \App::setLocale($lang);
+        // Keep the default for a stored value that cannot be a language, as
+        // setLocale() throws on some of those and nothing would load.
+        $lang = (string) Setting::fetch('language');
+        if (preg_match('/^[\w-]+$/D', $lang)) {
+            \App::setLocale($lang);
+        }
 
         // AuthenticateSession ends a session whose stored password hash is no
         // longer the user's. The guard stores none for a user without a
@@ -73,7 +79,9 @@ class AppServiceProvider extends ServiceProvider
                 $trianglify = 'true';
                 $trianglify_seed = Setting::fetch('trianglify_seed');
             } elseif ($bg_image = Setting::fetch('background_image')) {
-                $alt_bg = ' style="background-image: url(storage/'.$bg_image.')"';
+                // Percent-encoded, the path is a plain address in CSS and HTML alike
+                $path = implode('/', array_map('rawurlencode', explode('/', $bg_image)));
+                $alt_bg = ' style="background-image: url(storage/'.$path.')"';
             }
 
             $allusers = User::all();
@@ -89,7 +97,16 @@ class AppServiceProvider extends ServiceProvider
             // a probe on the published port, a proxy that is not set up
             // yet. adminControlsEnabled() treats that as holding no roles,
             // which fails closed.
-            $view->with('enable_auth_admin_controls', adminControlsEnabled());
+            //
+            // Someone who sees a public dashboard without having logged in
+            // gets no admin controls either, as they all lead to the login
+            // page. That page keeps them: its home button leads back.
+            $auth_page = Route::is('login');
+            $view->with('auth_page', $auth_page);
+            $view->with(
+                'enable_auth_admin_controls',
+                adminControlsEnabled() && ($auth_page || $current_user?->isOpenToVisitor())
+            );
         });
 
         $this->app['view']->addNamespace('SupportedApps', app_path('SupportedApps'));
@@ -140,6 +157,8 @@ class AppServiceProvider extends ServiceProvider
         $this->app->singleton('settings', function () {
             return new Setting();
         });
+
+        $this->app->scoped(AppSource::class);
     }
 
     /**

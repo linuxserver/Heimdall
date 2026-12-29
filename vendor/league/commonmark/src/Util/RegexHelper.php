@@ -32,34 +32,48 @@ use League\CommonMark\Extension\CommonMark\Node\Block\HtmlBlock;
 final class RegexHelper
 {
     // Partial regular expressions (wrap with `/` on each side and add the case-insensitive `i` flag before use)
-    public const PARTIAL_ENTITY                = '&(?>#x[a-f0-9]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,31});';
-    public const PARTIAL_ESCAPABLE             = '[!"#$%&\'()*+,.\/:;<=>?@[\\\\\]^_`{|}~-]';
-    public const PARTIAL_ESCAPED_CHAR          = '\\\\' . self::PARTIAL_ESCAPABLE;
-    public const PARTIAL_IN_DOUBLE_QUOTES      = '"(' . self::PARTIAL_ESCAPED_CHAR . '|[^"\x00])*"';
-    public const PARTIAL_IN_SINGLE_QUOTES      = '\'(' . self::PARTIAL_ESCAPED_CHAR . '|[^\'\x00])*\'';
-    public const PARTIAL_IN_PARENS             = '\\((' . self::PARTIAL_ESCAPED_CHAR . '|[^)\x00])*\\)';
-    public const PARTIAL_REG_CHAR              = '[^\\\\()\x00-\x20]';
-    public const PARTIAL_IN_PARENS_NOSP        = '\((' . self::PARTIAL_REG_CHAR . '|' . self::PARTIAL_ESCAPED_CHAR . '|\\\\)*\)';
-    public const PARTIAL_TAGNAME               = '[A-Za-z][A-Za-z0-9-]*';
-    public const PARTIAL_BLOCKTAGNAME          = '(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)';
-    public const PARTIAL_ATTRIBUTENAME         = '[A-Za-z_:][A-Za-z0-9:._-]*';
-    public const PARTIAL_UNQUOTEDVALUE         = '[^"\'=<>`\x00-\x20]+';
-    public const PARTIAL_SINGLEQUOTEDVALUE     = '\'[^\']*\'';
-    public const PARTIAL_DOUBLEQUOTEDVALUE     = '"[^"]*"';
-    public const PARTIAL_ATTRIBUTEVALUE        = '(?:' . self::PARTIAL_UNQUOTEDVALUE . '|' . self::PARTIAL_SINGLEQUOTEDVALUE . '|' . self::PARTIAL_DOUBLEQUOTEDVALUE . ')';
-    public const PARTIAL_ATTRIBUTEVALUESPEC    = '(?:' . '\s*=' . '\s*' . self::PARTIAL_ATTRIBUTEVALUE . ')';
-    public const PARTIAL_ATTRIBUTE             = '(?:' . '\s+' . self::PARTIAL_ATTRIBUTENAME . self::PARTIAL_ATTRIBUTEVALUESPEC . '?)';
-    public const PARTIAL_OPENTAG               = '<' . self::PARTIAL_TAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
-    public const PARTIAL_CLOSETAG              = '<\/' . self::PARTIAL_TAGNAME . '\s*+[>]';
-    public const PARTIAL_OPENBLOCKTAG          = '<' . self::PARTIAL_BLOCKTAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
-    public const PARTIAL_CLOSEBLOCKTAG         = '<\/' . self::PARTIAL_BLOCKTAGNAME . '\s*+[>]';
-    public const PARTIAL_HTMLCOMMENT           = '(?:<!-->|<!--->|<!--[\s\S]*?-->)';
+    public const PARTIAL_ENTITY       = '&(?>#x[a-f0-9]{1,6}|#[0-9]{1,7}|[a-z][a-z0-9]{1,31});';
+    public const PARTIAL_ESCAPABLE    = '[!"#$%&\'()*+,.\/:;<=>?@[\\\\\]^_`{|}~-]';
+    public const PARTIAL_ESCAPED_CHAR = '\\\\' . self::PARTIAL_ESCAPABLE;
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_IN_DOUBLE_QUOTES = '"(' . self::PARTIAL_ESCAPED_CHAR . '|[^"\x00])*"';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_IN_SINGLE_QUOTES = '\'(' . self::PARTIAL_ESCAPED_CHAR . '|[^\'\x00])*\'';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_IN_PARENS = '\\((' . self::PARTIAL_ESCAPED_CHAR . '|[^)\x00])*\\)';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_REG_CHAR = '[^\\\\()\x00-\x20]';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_IN_PARENS_NOSP = '\((' . self::PARTIAL_REG_CHAR . '|' . self::PARTIAL_ESCAPED_CHAR . '|\\\\)*\)';
+    public const PARTIAL_TAGNAME        = '[A-Za-z][A-Za-z0-9-]*+';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_BLOCKTAGNAME       = '(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h1|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)';
+    public const PARTIAL_ATTRIBUTENAME      = '[A-Za-z_:][A-Za-z0-9:._-]*';
+    public const PARTIAL_UNQUOTEDVALUE      = '[^"\'=<>`\x00-\x20]+';
+    public const PARTIAL_SINGLEQUOTEDVALUE  = '\'[^\']*\'';
+    public const PARTIAL_DOUBLEQUOTEDVALUE  = '"[^"]*"';
+    public const PARTIAL_ATTRIBUTEVALUE     = '(?:' . self::PARTIAL_UNQUOTEDVALUE . '|' . self::PARTIAL_SINGLEQUOTEDVALUE . '|' . self::PARTIAL_DOUBLEQUOTEDVALUE . ')';
+    public const PARTIAL_ATTRIBUTEVALUESPEC = '(?:' . '\s*=' . '\s*' . self::PARTIAL_ATTRIBUTEVALUE . ')';
+    public const PARTIAL_ATTRIBUTE          = '(?:' . '\s+' . self::PARTIAL_ATTRIBUTENAME . self::PARTIAL_ATTRIBUTEVALUESPEC . '?)';
+    public const PARTIAL_OPENTAG            = '<' . self::PARTIAL_TAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
+    public const PARTIAL_CLOSETAG           = '<\/' . self::PARTIAL_TAGNAME . '\s*+[>]';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_OPENBLOCKTAG = '<' . self::PARTIAL_BLOCKTAGNAME . self::PARTIAL_ATTRIBUTE . '*+' . '\s*+\/?+>';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_CLOSEBLOCKTAG = '<\/' . self::PARTIAL_BLOCKTAGNAME . '\s*+[>]';
+    /** @deprecated since 2.10.9; no longer used, and matching it unanchored is quadratic without PCRE JIT. It will be removed in 3.0 */
+    public const PARTIAL_HTMLCOMMENT = '(?:<!-->|<!--->|<!--[\s\S]*?-->)';
+    /** @deprecated since 2.10.9; no longer used, and matching it unanchored is quadratic without PCRE JIT. It will be removed in 3.0 */
     public const PARTIAL_PROCESSINGINSTRUCTION = '[<][?][\s\S]*?[?][>]';
-    public const PARTIAL_DECLARATION           = '<![A-Za-z]+' . '[^>]*>';
-    public const PARTIAL_CDATA                 = '<!\[CDATA\[[\s\S]*?]\]>';
-    public const PARTIAL_HTMLTAG               = '(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . '|' . self::PARTIAL_HTMLCOMMENT . '|' .
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_DECLARATION = '<![A-Za-z][^>]*+>';
+    /** @deprecated since 2.10.9; no longer used, and matching it unanchored is quadratic without PCRE JIT. It will be removed in 3.0 */
+    public const PARTIAL_CDATA = '<!\[CDATA\[[\s\S]*?]\]>';
+    /** @deprecated since 2.10.9; no longer used, and matching it unanchored is quadratic without PCRE JIT. It will be removed in 3.0 */
+    public const PARTIAL_HTMLTAG = '(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . '|' . self::PARTIAL_HTMLCOMMENT . '|' .
         self::PARTIAL_PROCESSINGINSTRUCTION . '|' . self::PARTIAL_DECLARATION . '|' . self::PARTIAL_CDATA . ')';
-    public const PARTIAL_HTMLBLOCKOPEN         = '<(?:' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s\/>]|$)' . '|' .
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const PARTIAL_HTMLBLOCKOPEN = '<(?:' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s\/>]|$)' . '|' .
         '\/' . self::PARTIAL_BLOCKTAGNAME . '(?:[\s>]|$)' . '|' . '[?!])';
     /**
      * Unanchored so each call site can supply its own anchor: "^" against a detached string,
@@ -77,15 +91,20 @@ final class RegexHelper
     public const REGEX_NON_SPACE          = '/[^ \t\f\v\r\n]/';
 
     public const REGEX_WHITESPACE_CHAR         = '/^[ \t\n\x0b\x0c\x0d]/';
-    public const REGEX_UNICODE_WHITESPACE_CHAR = '/^\pZ|\s/u';
-    public const REGEX_THEMATIC_BREAK          = '/^(?:(?:\*[ \t]*){3,}|(?:_[ \t]*){3,}|(?:-[ \t]*){3,})$/';
+    public const REGEX_UNICODE_WHITESPACE_CHAR = '/^[\p{Zs}\t\n\f\r]/u';
+    /** @deprecated since 2.10.9; no longer used. It will be removed in 3.0 */
+    public const REGEX_THEMATIC_BREAK = '/^(?:(?:\*[ \t]*+){3,}+|(?:_[ \t]*+){3,}+|(?:-[ \t]*+){3,}+)$/';
     /**
      * Unanchored so each call site can supply its own anchor: "^" against a detached string,
      * or "\G" at a cursor position (see Cursor::matchInPlace()).
      */
-    public const PARTIAL_LINK_DESTINATION_BRACES = '(?:<(?:[^<>\\n\\\\\\x00]|\\\\.)*>)';
-    /** @deprecated since 2.10; use {@link RegexHelper::PARTIAL_LINK_DESTINATION_BRACES} with an explicit anchor instead */
-    public const REGEX_LINK_DESTINATION_BRACES = '/^' . self::PARTIAL_LINK_DESTINATION_BRACES . '/';
+    public const PARTIAL_LINK_DESTINATION_BRACES = '(?:<(?:[^<>\\n\\\\\\x00]++|\\\\.)*+>)';
+    /**
+     * Frozen at its original value (not possessive, unlike the partial it was built from)
+     *
+     * @deprecated since 2.10; use {@link RegexHelper::PARTIAL_LINK_DESTINATION_BRACES} with an explicit anchor instead
+     */
+    public const REGEX_LINK_DESTINATION_BRACES = '/^(?:<(?:[^<>\\n\\\\\\x00]|\\\\.)*>)/';
 
     /**
      * @psalm-pure
@@ -161,18 +180,21 @@ final class RegexHelper
     }
 
     /**
-     * Replace backslash escapes with literal characters
+     * Replace backslash escapes and entities with literal characters
      *
      * @psalm-pure
      */
     public static function unescape(string $string): string
     {
-        $allEscapedChar = '/\\\\(' . self::PARTIAL_ESCAPABLE . ')/';
+        // Both must be replaced in a single pass, otherwise the "&" of an escaped entity such as "\&copy;" would start a new entity
+        $result = \preg_replace_callback(
+            '/\\\\(' . self::PARTIAL_ESCAPABLE . ')|' . self::PARTIAL_ENTITY . '/i',
+            static fn (array $matches): string => $matches[1] ?? Html5EntityDecoder::decode($matches[0]),
+            $string
+        );
+        \assert(\is_string($result));
 
-        $escaped = \preg_replace($allEscapedChar, '$1', $string);
-        \assert(\is_string($escaped));
-
-        return \preg_replace_callback('/' . self::PARTIAL_ENTITY . '/i', static fn ($e) => Html5EntityDecoder::decode($e[0]), $escaped);
+        return $result;
     }
 
     /**
@@ -204,7 +226,7 @@ final class RegexHelper
             case HtmlBlock::TYPE_5_CDATA:
                 return '/^<!\[CDATA\[/i';
             case HtmlBlock::TYPE_6_BLOCK_ELEMENT:
-                return '%^</?+(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|section|source|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s++|[/]?+[>]|$)%i';
+                return '%^</?+(?:address|article|aside|base|basefont|blockquote|body|caption|center|col|colgroup|dd|details|dialog|dir|div|dl|dt|fieldset|figcaption|figure|footer|form|frame|frameset|h[123456]|head|header|hr|html|iframe|legend|li|link|main|menu|menuitem|nav|noframes|ol|optgroup|option|p|param|search|section|summary|table|tbody|td|tfoot|th|thead|title|tr|track|ul)(?:\s++|[/]?+[>]|$)%i';
             case HtmlBlock::TYPE_7_MISC_ELEMENT:
                 return '/^(?:' . self::PARTIAL_OPENTAG . '|' . self::PARTIAL_CLOSETAG . ')\\s*$/i';
             default:
@@ -255,6 +277,6 @@ final class RegexHelper
         // the user as `javascript:` and must be treated as such here too
         $url = \ltrim(\str_replace(["\t", "\n", "\r"], '', $url), "\x00..\x20");
 
-        return \preg_match(self::REGEX_UNSAFE_PROTOCOL, $url) !== 0 && \preg_match(self::REGEX_SAFE_DATA_PROTOCOL, $url) === 0;
+        return \preg_match(self::REGEX_UNSAFE_PROTOCOL, $url) !== 0 && \preg_match(self::REGEX_SAFE_DATA_PROTOCOL, $url) !== 1;
     }
 }

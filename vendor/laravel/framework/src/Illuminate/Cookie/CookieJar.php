@@ -8,6 +8,9 @@ use Illuminate\Support\InteractsWithTime;
 use Illuminate\Support\Traits\Macroable;
 use Symfony\Component\HttpFoundation\Cookie;
 
+use function is_bool;
+use function is_null;
+
 class CookieJar implements JarContract
 {
     use InteractsWithTime, Macroable;
@@ -149,12 +152,10 @@ class CookieJar implements JarContract
         if (isset($parameters[0]) && $parameters[0] instanceof Cookie) {
             $cookie = $parameters[0];
         } else {
-            $cookie = $this->make(...array_values($parameters));
+            $cookie = $this->make(...$parameters);
         }
 
-        if (! isset($this->queued[$cookie->getName()])) {
-            $this->queued[$cookie->getName()] = [];
-        }
+        $this->queued[$cookie->getName()] ??= [];
 
         $this->queued[$cookie->getName()][$cookie->getPath()] = $cookie;
     }

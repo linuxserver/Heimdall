@@ -11,6 +11,6 @@ namespace WebSocket\Exception;
  * WebSocket\Exception\RunnerException class.
  * Fatal exception during server start
  */
-class RunnerException extends Exception
+class RunnerException extends Exception implements HandlerLevelInterface
 {
 }

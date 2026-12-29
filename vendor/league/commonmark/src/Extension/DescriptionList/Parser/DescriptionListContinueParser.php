@@ -50,4 +50,12 @@ final class DescriptionListContinueParser extends AbstractBlockContinueParser
     {
         return $childBlock instanceof DescriptionTerm || $childBlock instanceof Description;
     }
+
+    public function closeBlock(): void
+    {
+        $lastChild = $this->block->lastChild();
+        if ($lastChild instanceof AbstractBlock) {
+            $this->block->setEndLine($lastChild->getEndLine());
+        }
+    }
 }

@@ -14,11 +14,13 @@ namespace Symfony\Component\Cache\Adapter;
 use Psr\Cache\CacheItemInterface;
 use Symfony\Component\Cache\CacheItem;
 use Symfony\Component\Cache\Exception\BadMethodCallException;
+use Symfony\Component\Cache\Internal\TraceableAdapterCallback;
 use Symfony\Component\Cache\PruneableInterface;
 use Symfony\Component\Cache\ResettableInterface;
 use Symfony\Contracts\Cache\CacheInterface;
 use Symfony\Contracts\Cache\NamespacedPoolInterface;
 use Symfony\Contracts\Service\ResetInterface;
+use Symfony\Contracts\Service\ShutdownInterface;
 
 /**
  * An adapter that collects data about all cache calls.
@@ -48,25 +50,21 @@ class TraceableAdapter implements AdapterInterface, CacheInterface, NamespacedPo
         if (!$this->pool instanceof CacheInterface) {
             throw new BadMethodCallException(\sprintf('Cannot call "%s::get()": this class doesn\'t implement "%s".', get_debug_type($this->pool), CacheInterface::class));
         }
+
+        $callback = new TraceableAdapterCallback($callback, $this);
+
         if ($this->disabled?->__invoke()) {
-            return $this->pool->get($key, $callback, $beta, $metadata);
+            return $this->pool->get($key, $callback(...), $beta, $metadata);
         }
-
-        $isHit = true;
-        $callback = static function (CacheItem $item, bool &$save) use ($callback, &$isHit) {
-            $isHit = $item->isHit();
-
-            return $callback($item, $save);
-        };
 
         $event = $this->start(__FUNCTION__);
         try {
-            $value = $this->pool->get($key, $callback, $beta, $metadata);
+            $value = $this->pool->get($key, $callback(...), $beta, $metadata);
             $event->result[$key] = get_debug_type($value);
         } finally {
             $event->end = microtime(true);
         }
-        if ($isHit) {
+        if ($callback->isHit) {
             ++$event->hits;
         } else {
             ++$event->misses;
@@ -233,9 +231,14 @@ class TraceableAdapter implements AdapterInterface, CacheInterface, NamespacedPo
         }
     }
 
-    public function reset(): void
+    /**
+     * @param bool $shutdown Whether the pool is being shut down
+     */
+    public function reset(/* bool $shutdown = false */): void
     {
-        if ($this->pool instanceof ResetInterface) {
+        if ($this->pool instanceof ShutdownInterface) {
+            $this->pool->reset(...\func_get_args());
+        } elseif ($this->pool instanceof ResetInterface) {
             $this->pool->reset();
         }
 

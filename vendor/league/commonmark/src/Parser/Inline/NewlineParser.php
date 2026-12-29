@@ -29,7 +29,7 @@ final class NewlineParser implements InlineParserInterface
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $inlineContext->getCursor()->advanceBy(1);
+        $cursor = $inlineContext->getCursor();
 
         // Check previous inline for trailing spaces
         $spaces     = 0;
@@ -37,10 +37,27 @@ final class NewlineParser implements InlineParserInterface
         if ($lastInline instanceof Text) {
             $trimmed = \rtrim($lastInline->getLiteral(), ' ');
             $spaces  = \strlen($lastInline->getLiteral()) - \strlen($trimmed);
+
+            // The text can end with a space from an entity such as `&#32;` followed by the typed ones,
+            // but only the typed spaces count towards a hard break and get removed
+            if ($spaces > 0 && $cursor->peek(-$spaces) !== ' ') {
+                $typed = 0;
+                while ($cursor->peek(-1 - $typed) === ' ') {
+                    $typed++;
+                }
+
+                if ($typed > 0) {
+                    $trimmed .= \str_repeat(' ', $spaces - $typed);
+                    $spaces   = $typed;
+                }
+            }
+
             if ($spaces) {
                 $lastInline->setLiteral($trimmed);
             }
         }
+
+        $cursor->advanceBy(1);
 
         if ($spaces >= 2) {
             $inlineContext->getContainer()->appendChild(new Newline(Newline::HARDBREAK));

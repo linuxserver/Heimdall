@@ -11,7 +11,14 @@ use Illuminate\Redis\Connections\PredisClusterConnection;
 use Illuminate\Redis\Connections\PredisConnection;
 use Illuminate\Support\LazyCollection;
 use Illuminate\Support\Str;
+use Predis\Response\ErrorInterface;
 use RuntimeException;
+
+use function count;
+use function defined;
+use function func_get_args;
+use function is_array;
+use function is_null;
 
 class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
 {
@@ -49,26 +56,21 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
     protected $lockConnection;
 
     /**
-     * The classes that should be allowed during unserialization.
-     *
-     * @var array|bool|null
-     */
-    protected $serializableClasses;
-
-    /**
      * Create a new Redis store.
      *
-     * @param  \Illuminate\Contracts\Redis\Factory  $redis
      * @param  string  $prefix
      * @param  string  $connection
-     * @param  array|bool|null  $serializableClasses
+     * @param  array|bool|null  $serializableClasses  The classes that should be allowed during unserialization.
      */
-    public function __construct(Redis $redis, $prefix = '', $connection = 'default', $serializableClasses = null)
-    {
+    public function __construct(
+        Redis $redis,
+        $prefix = '',
+        $connection = 'default',
+        protected $serializableClasses = null,
+    ) {
         $this->redis = $redis;
         $this->setPrefix($prefix);
         $this->setConnection($connection);
-        $this->serializableClasses = $serializableClasses;
     }
 
     /**
@@ -91,7 +93,6 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
      *
      * Items not found in the cache will have a null value.
      *
-     * @param  array  $keys
      * @return array
      */
     public function many(array $keys)
@@ -109,12 +110,58 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
             return $this->manyAlias($keys);
         }
 
-        $values = $connection->mget(array_map(function ($key) {
+        $values = $connection->mget(array_map(function ($key): string {
             return $this->prefix.$key;
         }, $keys));
 
         foreach ($values as $index => $value) {
             $results[$keys[$index]] = ! is_null($value) ? $this->connectionAwareUnserialize($value, $connection) : null;
+        }
+
+        return $results;
+    }
+
+    /**
+     * Retrieve multiple items using a pipeline of individual reads.
+     *
+     * @return array
+     *
+     * @internal
+     */
+    public function manyViaPipeline(array $keys)
+    {
+        if (count($keys) < 2) {
+            return $keys === [] ? [] : $this->manyAlias($keys);
+        }
+
+        $connection = $this->connection();
+
+        if ($connection->isCluster() ||
+            ! ($connection instanceof PhpRedisConnection || $connection instanceof PredisConnection)) {
+            return $this->manyAlias($keys);
+        }
+
+        // A single endpoint can enforce cluster slots even when the client is not cluster-aware...
+        $prefixedKeys = array_map(fn ($key): string => $this->prefix.$key, $keys);
+
+        $values = $connection instanceof PhpRedisConnection
+            ? $connection->getManyViaPipeline($prefixedKeys)
+            : $connection->pipeline(function ($pipeline) use ($prefixedKeys): void {
+                foreach ($prefixedKeys as $key) {
+                    $pipeline->get($key);
+                }
+            });
+
+        if ($values === false) {
+            return $this->manyAlias($keys);
+        }
+
+        $results = [];
+
+        foreach ($values as $index => $value) {
+            $results[$keys[$index]] = is_null($value) || $value === false
+                ? null
+                : $this->connectionAwareUnserialize($value, $connection);
         }
 
         return $results;
@@ -140,7 +187,6 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
     /**
      * Store multiple items in the cache for a given number of seconds.
      *
-     * @param  array  $values
      * @param  int  $seconds
      * @return bool
      */
@@ -160,6 +206,10 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
             $serializedValues[$this->prefix.$key] = $this->connectionAwareSerialize($value, $connection);
         }
 
+        if ($connection instanceof PhpRedisConnection || $connection instanceof PredisConnection) {
+            return $this->putManyViaPipeline($connection, $serializedValues, $seconds);
+        }
+
         $connection->multi();
 
         $manyResult = null;
@@ -175,6 +225,67 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
         $connection->exec();
 
         return $manyResult ?: false;
+    }
+
+    /**
+     * Send the MULTI, SETEX and EXEC commands of a write transaction in a single pipeline.
+     *
+     * @param  \Illuminate\Redis\Connections\PhpRedisConnection|\Illuminate\Redis\Connections\PredisConnection  $connection
+     * @param  int  $seconds
+     * @return bool
+     */
+    protected function putManyViaPipeline($connection, array $serializedValues, $seconds)
+    {
+        $results = $connection->idempotentPipeline(function ($pipeline) use ($serializedValues, $seconds): void {
+            foreach ($serializedValues as $key => $value) {
+                $pipeline->setex($key, (int) max(1, $seconds), $value);
+            }
+        }, atomic: true);
+
+        if (! is_array($results) || $results === []) {
+            return false;
+        }
+
+        foreach ($results as $result) {
+            // Predis returns errors inside a transaction instead of throwing them...
+            if (! $result || $result instanceof ErrorInterface) {
+                return false;
+            }
+        }
+
+        return true;
+    }
+
+    /**
+     * Store multiple items in the cache indefinitely using a pipeline of individual writes.
+     *
+     * @return array<array-key, bool>
+     *
+     * @internal
+     */
+    public function foreverMany(array $values)
+    {
+        $connection = $this->connection();
+
+        if (count($values) < 2 || $connection->isCluster() ||
+            ! ($connection instanceof PhpRedisConnection || $connection instanceof PredisConnection)) {
+            $results = [];
+
+            foreach ($values as $key => $value) {
+                $results[$key] = $this->forever($key, $value);
+            }
+
+            return $results;
+        }
+
+        // A single endpoint can enforce cluster slots even when the client is not cluster-aware...
+        $results = $connection->idempotentPipeline(function ($pipeline) use ($values, $connection): void {
+            foreach ($values as $key => $value) {
+                $pipeline->set($this->prefix.$key, $this->connectionAwareSerialize($value, $connection));
+            }
+        });
+
+        return array_combine(array_keys($values), array_map(fn ($result): bool => (bool) $result, $results));
     }
 
     /**
@@ -289,6 +400,34 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
     }
 
     /**
+     * Remove multiple items from the cache using a pipeline of individual deletes.
+     *
+     * @return list<bool>
+     *
+     * @internal
+     */
+    public function forgetManyKeys(array $keys)
+    {
+        $keys = array_values($keys);
+
+        $connection = $this->connection();
+
+        if (count($keys) < 2 || $connection->isCluster() ||
+            ! ($connection instanceof PhpRedisConnection || $connection instanceof PredisConnection)) {
+            return array_map($this->forget(...), $keys);
+        }
+
+        // A single endpoint can enforce cluster slots even when the client is not cluster-aware...
+        $results = $connection->idempotentPipeline(function ($pipeline) use ($keys): void {
+            foreach ($keys as $key) {
+                $pipeline->del($this->prefix.$key);
+            }
+        });
+
+        return array_map(fn ($result): bool => (bool) $result, $results);
+    }
+
+    /**
      * Remove all items from the cache.
      *
      * @return bool
@@ -302,8 +441,6 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
 
     /**
      * Remove all locks from the store.
-     *
-     * @return bool
      *
      * @throws \RuntimeException
      */
@@ -395,7 +532,7 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
 
                 $tagsChunk = array_unique($tagsChunk);
 
-                if (empty($tagsChunk)) {
+                if ($tagsChunk === []) {
                     continue;
                 }
 
@@ -518,7 +655,6 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
      * Determine if the given value should be stored as plain value.
      *
      * @param  mixed  $value
-     * @return bool
      */
     protected function shouldBeStoredWithoutSerialization($value): bool
     {
@@ -578,8 +714,6 @@ class RedisStore extends TaggableStore implements CanFlushLocks, LockProvider
 
     /**
      * Determine if the lock store is separate from the cache store.
-     *
-     * @return bool
      */
     public function hasSeparateLockStore(): bool
     {

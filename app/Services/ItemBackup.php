@@ -3,7 +3,6 @@
 namespace App\Services;
 
 use App\Item;
-use enshrined\svgSanitize\Sanitizer;
 use Illuminate\Http\UploadedFile;
 use Illuminate\Support\Collection;
 use Illuminate\Support\Facades\Storage;
@@ -38,7 +37,8 @@ class ItemBackup
     public const MAX_TOTAL_ICON_BYTES = 100 * 1024 * 1024;
 
     /**
-     * The exported item rows.
+     * The exported item rows. The stored config, which can hold passwords and
+     * API keys, is only there for items the visitor may change.
      */
     public static function rows(): Collection
     {
@@ -60,7 +60,7 @@ class ItemBackup
             'title' => $item->title,
             'colour' => $item->colour,
             'url' => $item->url,
-            'description' => $item->description,
+            'description' => $item->isChangeable() ? $item->description : null,
             'appid' => $item->appid,
             'appdescription' => $item->appdescription,
             'pinned' => $item->pinned,
@@ -228,8 +228,8 @@ class ItemBackup
 
         $extension = strtolower(pathinfo($name, PATHINFO_EXTENSION));
         if ($extension === 'svg') {
-            $contents = (new Sanitizer)->sanitize($contents);
-            if ($contents === false || stripos($contents, '<script') !== false) {
+            $contents = sanitizeSvg($contents);
+            if ($contents === null) {
                 return null;
             }
         }

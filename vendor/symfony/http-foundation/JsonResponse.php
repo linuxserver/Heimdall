@@ -18,7 +18,7 @@ namespace Symfony\Component\HttpFoundation;
  * object. It is however recommended that you do return an object as it
  * protects yourself against XSSI and JSON-JavaScript Hijacking.
  *
- * @see https://github.com/OWASP/CheatSheetSeries/blob/master/cheatsheets/AJAX_Security_Cheat_Sheet.md#always-return-json-with-an-object-on-the-outside
+ * @see https://cheatsheetseries.owasp.org/cheatsheets/Web_Frontend_Security_Cheat_Sheet.html#always-return-json-with-an-object-on-the-outside
  *
  * @author Igor Wiedler <igor@wiedler.ch>
  */
@@ -28,8 +28,7 @@ class JsonResponse extends Response
     protected ?string $callback = null;
 
     // Encode <, >, ', &, and " characters in the JSON, making it also safe to be embedded into HTML.
-    // 15 === JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT
-    public const DEFAULT_ENCODING_OPTIONS = 15;
+    public const DEFAULT_ENCODING_OPTIONS = JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT;
 
     protected int $encodingOptions = self::DEFAULT_ENCODING_OPTIONS;
 
@@ -154,9 +153,19 @@ class JsonResponse extends Response
      * Sets options used while encoding data to JSON.
      *
      * @return $this
+     *
+     * @throws \InvalidArgumentException If re-encoding would convert an integer to a float
      */
     public function setEncodingOptions(int $encodingOptions): static
     {
+        // A JSON integer outside the PHP range would be silently converted to a float.
+        if (preg_match_all(8 === \PHP_INT_SIZE ? '/\d{19,}/' : '/\d{10,}/', $this->data, $matches)
+            && array_filter($matches[0], static fn (string $digits) => \is_float(+$digits))
+            && json_decode($this->data, true) !== json_decode($this->data, true, 512, \JSON_BIGINT_AS_STRING)
+        ) {
+            throw new \InvalidArgumentException('Cannot re-encode JSON containing integers outside the PHP integer range.');
+        }
+
         $this->encodingOptions = $encodingOptions;
 
         return $this->setData(json_decode($this->data));

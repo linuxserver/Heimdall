@@ -14,6 +14,7 @@ namespace Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
+use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 
 /**
@@ -62,14 +63,23 @@ final class RequestAttributeValueResolver implements ValueResolverInterface
             'float' => static fn (float $v): float => $v,
             default => null,
         }) {
-            // Coerce the value as PHP would when passing it to the typed controller
-            // argument, so a zero-padded "06" still resolves to 6 while a value that
-            // would raise a TypeError (overflow, "abc") becomes a 404.
+            // Coerce the value as PHP would when passing it to the typed controller argument:
+            // a zero-padded "06" still resolves to 6, while a value that would raise a TypeError (overflow, "abc") or lose its fractional part becomes a 404.
+            if ('int' === $type && is_numeric($value) && 0.0 !== fmod($value, 1)) {
+                throw new NotFoundHttpException(\sprintf('The value for the "%s" route parameter is invalid.', $name));
+            }
+
             try {
                 $value = $cast($value);
             } catch (\TypeError) {
                 throw new NotFoundHttpException(\sprintf('The value for the "%s" route parameter is invalid.', $name));
             }
+        } elseif (null !== $value && !\is_object($value) && (class_exists($type) || interface_exists($type))) {
+            // A non-object can never satisfy a class-typed parameter; abstain so that the failure
+            // is reported as an unresolvable argument instead of a TypeError in the controller.
+            // Mismatching objects are passed through: a listener on kernel.controller_arguments
+            // may still replace them, as ErrorListener does for FlattenException.
+            throw new NearMissValueResolverException(\sprintf('The "%s" request attribute holds a "%s", which cannot be passed to a parameter typed "%s".', $name, get_debug_type($value), $type));
         }
 
         return [$value];

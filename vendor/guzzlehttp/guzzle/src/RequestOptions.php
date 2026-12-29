@@ -5,7 +5,7 @@ namespace GuzzleHttp;
 /**
  * This class contains a list of built-in Guzzle request options.
  *
- * @see https://github.com/guzzle/guzzle/blob/7.16/docs/request-options.md
+ * @see https://github.com/guzzle/guzzle/blob/7.19/docs/request-options.md
  */
 final class RequestOptions
 {
@@ -94,7 +94,12 @@ final class RequestOptions
      * ``STREAM_CRYPTO_METHOD_TLS*_CLIENT`` constants. PHP 7.4 or higher is
      * required in order to use TLS 1.3, and cURL 7.34.0 or higher is required
      * in order to specify a crypto method, with cURL 7.52.0 or higher being
-     * required to use TLS 1.3.
+     * required to use TLS 1.3. On the stream handler, PHP 7.3 or higher is
+     * required to set a minimum above TLS 1.0 for HTTPS requests sent through
+     * a proxy, and a PHP build with TLS 1.3 support is required to use
+     * TLS 1.3. TLS version options passed to the stream handler through
+     * stream_context can narrow the allowed versions but cannot lower this
+     * minimum.
      */
     public const CRYPTO_METHOD = 'crypto_method';
 
@@ -266,10 +271,9 @@ final class RequestOptions
      * option's "digest" and "ntlm" modes, which set it), CURLOPT_PROXYAUTH,
      * CURLOPT_FOLLOWLOCATION, CURLOPT_HTTPHEADER, CURLOPT_ALTSVC,
      * CURLOPT_ALTSVC_CTRL, or CURLOPT_PROXYTYPE cURL options. It is also
-     * rejected when the request carries an Expect: 100-continue header (its
-     * 417 retries select connections outside the safeguards; remove an
-     * explicitly supplied header, or set the "expect" request option to
-     * false to prevent it being added automatically).
+     * rejected when the request carries an Expect: 100-continue header
+     * (remove an explicitly supplied header, or set the "expect" request
+     * option to false to prevent it being added automatically).
      *
      * On a client whose multi handler permits multiplexing, the ordinary
      * non-streaming default stack - both cURL handlers available and no
@@ -313,8 +317,10 @@ final class RequestOptions
      * received, with an associative array of the parsed HTTP trailers followed
      * by the response. Trailer field names are lowercased and grouped
      * case-insensitively; values keep their wire order. Malformed trailer
-     * field lines are discarded before parsing. Trailer fields are reported
-     * separately from response headers and are never merged into the response.
+     * field lines are discarded before parsing, except that a line beginning
+     * with "HTTP/" in any letter case fails the transfer. Trailer fields are
+     * reported separately from response headers and are never merged into the
+     * response.
      */
     public const ON_TRAILERS = 'on_trailers';
 

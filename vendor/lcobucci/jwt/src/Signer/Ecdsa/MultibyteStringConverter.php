@@ -33,13 +33,13 @@ use const STR_PAD_LEFT;
  */
 final class MultibyteStringConverter implements SignatureConverter
 {
-    private const ASN1_SEQUENCE          = '30';
-    private const ASN1_INTEGER           = '02';
-    private const ASN1_MAX_SINGLE_BYTE   = 128;
-    private const ASN1_LENGTH_2BYTES     = '81';
-    private const ASN1_BIG_INTEGER_LIMIT = '7f';
-    private const ASN1_NEGATIVE_INTEGER  = '00';
-    private const BYTE_SIZE              = 2;
+    private const string ASN1_SEQUENCE          = '30';
+    private const string ASN1_INTEGER           = '02';
+    private const int ASN1_MAX_SINGLE_BYTE      = 128;
+    private const string ASN1_LENGTH_2BYTES     = '81';
+    private const string ASN1_BIG_INTEGER_LIMIT = '7f';
+    private const string ASN1_NEGATIVE_INTEGER  = '00';
+    private const int BYTE_SIZE                 = 2;
 
     public function toAsn1(string $points, int $length): string
     {
@@ -60,9 +60,9 @@ final class MultibyteStringConverter implements SignatureConverter
 
         $asn1 = hex2bin(
             self::ASN1_SEQUENCE
-            . $lengthPrefix . dechex($totalLength)
-            . self::ASN1_INTEGER . dechex($lengthR) . $pointR
-            . self::ASN1_INTEGER . dechex($lengthS) . $pointS,
+            . $lengthPrefix . self::encodeLength($totalLength)
+            . self::ASN1_INTEGER . self::encodeLength($lengthR) . $pointR
+            . self::ASN1_INTEGER . self::encodeLength($lengthS) . $pointS,
         );
         assert(is_string($asn1));
         assert($asn1 !== '');
@@ -73,6 +73,18 @@ final class MultibyteStringConverter implements SignatureConverter
     private static function octetLength(string $data): int
     {
         return (int) (strlen($data) / self::BYTE_SIZE);
+    }
+
+    /**
+     * Encodes a length as hex, ensuring it always uses full octets.
+     *
+     * {@see dechex()} drops the leading zero of a single-digit value (e.g. `1`
+     * instead of `01`), which produces an odd-length hex string that
+     * {@see hex2bin()} rejects. Padding to {@see self::BYTE_SIZE} keeps it even.
+     */
+    private static function encodeLength(int $length): string
+    {
+        return str_pad(dechex($length), self::BYTE_SIZE, '0', STR_PAD_LEFT);
     }
 
     private static function preparePositiveInteger(string $data): string

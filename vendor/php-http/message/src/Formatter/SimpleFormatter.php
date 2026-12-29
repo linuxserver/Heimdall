@@ -19,7 +19,8 @@ class SimpleFormatter implements Formatter
         return sprintf(
             '%s %s %s',
             $request->getMethod(),
-            $request->getUri()->__toString(),
+            // the user info can contain a password
+            $request->getUri()->withUserInfo('')->__toString(),
             $request->getProtocolVersion()
         );
     }

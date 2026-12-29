@@ -11,19 +11,23 @@
 
 namespace Symfony\Component\Mailer\Transport;
 
+use Psr\Clock\ClockInterface;
 use Psr\EventDispatcher\EventDispatcherInterface;
 use Psr\Log\LoggerInterface;
 use Psr\Log\NullLogger;
 use Symfony\Bridge\Twig\Mime\TemplatedEmail;
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\Mailer\Envelope;
 use Symfony\Component\Mailer\Event\FailedMessageEvent;
 use Symfony\Component\Mailer\Event\MessageEvent;
 use Symfony\Component\Mailer\Event\SentMessageEvent;
 use Symfony\Component\Mailer\Exception\LogicException;
+use Symfony\Component\Mailer\RemoteTemplateEmail;
 use Symfony\Component\Mailer\SentMessage;
 use Symfony\Component\Mime\Address;
 use Symfony\Component\Mime\BodyRendererInterface;
 use Symfony\Component\Mime\RawMessage;
+use Symfony\Component\RateLimiter\RateLimiterFactoryInterface;
 
 /**
  * @author Fabien Potencier <fabien@symfony.com>
@@ -33,6 +37,7 @@ abstract class AbstractTransport implements TransportInterface
     private LoggerInterface $logger;
     private float $rate = 0;
     private float $lastSent = 0;
+    private ?RateLimiterFactoryInterface $rateLimiterFactory = null;
 
     public function __construct(
         private ?EventDispatcherInterface $dispatcher = null,
@@ -62,10 +67,15 @@ abstract class AbstractTransport implements TransportInterface
     {
         $message = clone $message;
         $envelope = null !== $envelope ? clone $envelope : Envelope::create($message);
+        $rateLimiter = $this->rateLimiterFactory?->create();
 
         try {
             if (!$this->dispatcher) {
+                $this->ensureRemoteTemplateSupport($message);
                 $sentMessage = new SentMessage($message, $envelope);
+
+                $rateLimiter?->consume(1)->ensureAccepted();
+
                 $this->doSend($sentMessage);
 
                 return $sentMessage;
@@ -84,9 +94,13 @@ abstract class AbstractTransport implements TransportInterface
                 throw new LogicException(\sprintf('You must configure a "%s" when a "%s" instance has a text or HTML template set.', BodyRendererInterface::class, get_debug_type($message)));
             }
 
+            $this->ensureRemoteTemplateSupport($message);
+
             $sentMessage = new SentMessage($message, $envelope);
 
             try {
+                $rateLimiter?->consume(1)->ensureAccepted();
+
                 $this->doSend($sentMessage);
             } catch (\Throwable $error) {
                 $this->dispatcher->dispatch(new FailedMessageEvent($message, $error));
@@ -101,6 +115,20 @@ abstract class AbstractTransport implements TransportInterface
         } finally {
             $this->checkThrottling();
         }
+    }
+
+    /**
+     * Sets the rate limiter used to throttle the messages sent by this transport.
+     *
+     * When the limit is exceeded, send() throws a RateLimitExceededException.
+     *
+     * @return $this
+     */
+    public function setRateLimiterFactory(RateLimiterFactoryInterface $rateLimiterFactory): static
+    {
+        $this->rateLimiterFactory = $rateLimiterFactory;
+
+        return $this;
     }
 
     abstract protected function doSend(SentMessage $message): void;
@@ -120,17 +148,40 @@ abstract class AbstractTransport implements TransportInterface
         return $this->logger;
     }
 
+    private function ensureRemoteTemplateSupport(RawMessage $message): void
+    {
+        if ($message instanceof RemoteTemplateEmail && null !== $message->getRemoteTemplate() && !$this instanceof RemoteTemplateTransportInterface) {
+            throw new LogicException(\sprintf('The "%s" transport does not support sending emails rendered from a remote template.', get_debug_type($this)));
+        }
+    }
+
     private function checkThrottling(): void
     {
         if (0 == $this->rate) {
             return;
         }
 
-        $sleep = (1 / $this->rate) - (microtime(true) - $this->lastSent);
+        $clock = class_exists(Clock::class) ? Clock::get() : null;
+        $sleep = (1 / $this->rate) - (self::now($clock) - $this->lastSent);
         if (0 < $sleep) {
             $this->logger->debug(\sprintf('Email transport "%s" sleeps for %.2f seconds', __CLASS__, $sleep));
-            usleep((int) ($sleep * 1000000));
+            if ($clock) {
+                $clock->sleep($sleep);
+            } else {
+                usleep((int) ($sleep * 1000000));
+            }
         }
-        $this->lastSent = microtime(true);
+        $this->lastSent = self::now($clock);
+    }
+
+    private static function now(?ClockInterface $clock): float
+    {
+        if (null === $clock) {
+            return microtime(true);
+        }
+
+        $now = $clock->now();
+
+        return \PHP_INT_SIZE >= 8 ? $now->getTimestamp() + $now->getMicrosecond() / 1e6 : (float) $now->format('U.u');
     }
 }
