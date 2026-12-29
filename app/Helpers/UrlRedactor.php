@@ -35,11 +35,18 @@ class UrlRedactor
 
     /**
      * $url with only its scheme, host and port. Unlike clean() this is for text
-     * that is nothing but a URL, so a space does not end it.
+     * that is nothing but a URL, so a space or a quote does not end it. One
+     * without a scheme needs a port, as it may be no more than a path.
      */
     public static function url(string $url): string
     {
-        return self::clean(preg_replace('~\s+~', '%20', trim($url)));
+        $url = preg_replace('~[\s"<>`]+~', '%20', trim($url));
+
+        if (preg_match('~^[a-z][a-z0-9+.-]*://~i', $url) === 1) {
+            return self::clean($url);
+        }
+
+        return preg_match('~^[a-z0-9._-]+:\d+(?=[/?#]|$)~iD', $url, $match) === 1 ? $match[0] : '...';
     }
 
     /**

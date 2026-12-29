@@ -68,10 +68,29 @@ class UrlRedactorTest extends TestCase
         }
     }
 
-    public function test_a_space_does_not_end_text_that_is_one_url(): void
+    public function test_nothing_ends_text_that_is_one_url(): void
     {
+        foreach (['"', '<', '>', '`'] as $character) {
+            $this->assertSame('http://nas:80', UrlRedactor::url("http://nas:80/x?key=my{$character}s3cret"));
+            $this->assertSame('http://nas', UrlRedactor::url("http://me:my{$character}s3cret@nas/"));
+        }
+
         $this->assertSame('http://nas:80', UrlRedactor::url(' http://nas:80/my s3cret/x?key=my s3cret'));
         $this->assertSame('http://nas', UrlRedactor::url('http://me:my s3cret@nas/'));
+    }
+
+    public function test_a_url_without_a_scheme_keeps_its_host_and_port(): void
+    {
+        $this->assertSame('192.168.1.10:80', UrlRedactor::url('192.168.1.10:80'));
+        $this->assertSame('nas:80', UrlRedactor::url('nas:80/s3cret?key=s3cret'));
+        $this->assertSame('...', UrlRedactor::url('s3cret:123@nas:80/'));
+    }
+
+    public function test_a_path_without_a_host_is_left_out(): void
+    {
+        foreach (['api/s3cret/x', '/s3cret?key=s3cret', 'nas/s3cret', ''] as $url) {
+            $this->assertSame('...', UrlRedactor::url($url));
+        }
     }
 
     public function test_a_header_that_cannot_be_sent_is_left_out(): void
