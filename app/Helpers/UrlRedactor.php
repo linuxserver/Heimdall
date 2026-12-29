@@ -19,6 +19,9 @@ class UrlRedactor
         return match (true) {
             // Where the URL in this one ends is not clear, as it may hold spaces
             $e instanceof MalformedUriException => 'The address is not a valid URL.',
+            // Without "http://" the start of the user info is taken for the scheme
+            str_starts_with($e->getMessage(), "The scheme '")
+                => 'The address has to start with http:// or https://.',
             // Has the whole value, such as an API key that ends in a line break
             str_ends_with($e->getMessage(), '" is not valid header value.')
                 => 'A header has a character that cannot be sent.',

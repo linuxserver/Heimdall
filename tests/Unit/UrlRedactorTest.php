@@ -3,6 +3,7 @@
 namespace Tests\Unit;
 
 use App\Helpers\UrlRedactor;
+use GuzzleHttp\Client;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use GuzzleHttp\Psr7\Request;
@@ -117,6 +118,17 @@ class UrlRedactorTest extends TestCase
                 $this->assertStringContainsString('s3cret', $e->getMessage());
                 $this->assertSame('A header has a character that cannot be sent.', UrlRedactor::message($e));
             }
+        }
+    }
+
+    public function test_an_address_without_a_scheme_does_not_name_its_user(): void
+    {
+        try {
+            (new Client())->get('me:s3cret@nas:80/');
+            $this->fail('An address without a scheme was requested.');
+        } catch (RequestException $e) {
+            $this->assertStringContainsString("'me'", $e->getMessage());
+            $this->assertSame('The address has to start with http:// or https://.', UrlRedactor::message($e));
         }
     }
 
