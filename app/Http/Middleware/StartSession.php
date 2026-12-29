@@ -16,7 +16,8 @@ use Symfony\Component\HttpFoundation\Response;
  * A request can outlast its session: one for live stats may run for seconds
  * while another tab logs out. Laravel would then save the session as this
  * request found it, with the login in it, and give the browser its old cookie
- * back.
+ * back. A request sent before the logout but handled after it would start a
+ * session of its own, logged in by the remember cookie it still has.
  *
  * The cookie driver keeps sessions in the browser only, where the server cannot
  * see that one has ended.
@@ -29,7 +30,7 @@ class StartSession extends Middleware
     private bool $stored = false;
 
     /**
-     * Whether another request ended the session while this one ran.
+     * Whether another request ended the session, before or while this one ran.
      */
     private bool $ended = false;
 
@@ -50,8 +51,9 @@ class StartSession extends Middleware
 
             // Under a new id it is this request that ended the old session. One
             // that has only just expired is still there, and goes on.
-            $this->ended = $this->stored && $session->getId() === $id
-                && ! $session->getHandler()->validateId($id);
+            $this->ended = $this->stored
+                ? $session->getId() === $id && ! $session->getHandler()->validateId($id)
+                : $this->isLateScript($request, $session);
 
             return $response;
         });
@@ -68,6 +70,17 @@ class StartSession extends Middleware
         $this->stored = (string) $session->getHandler()->read($session->getId()) !== '';
 
         return parent::startSession($request, $session);
+    }
+
+    /**
+     * Whether a script names a session that is gone. The cookie expires along
+     * with the session, so another request has most likely ended it, and the
+     * browser has the cookie of a new one by now. The script gets its answer
+     * without a session. A page that is opened does start a new one.
+     */
+    private function isLateScript(Request $request, Session $session): bool
+    {
+        return $request->expectsJson() && $session->isValidId($request->cookies->get($session->getName()));
     }
 
     protected function addCookieToResponse(Response $response, Session $session): void
