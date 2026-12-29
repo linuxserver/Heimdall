@@ -56,7 +56,10 @@ class SearchController extends Controller
      */
     public function items(Request $request): JsonResponse
     {
-        $items = Item::where('type', 0)->forRoles($request)->with('parents')->orderBy('order', 'asc')->get();
+        // An unpinned item can be under a tag that does not open for the visitor
+        $items = Item::where('type', 0)->forRoles($request)
+            ->with('parents', fn ($query) => $query->openTo($request))
+            ->orderBy('order', 'asc')->get();
 
         $items = $items->map(function (Item $app) {
             return [

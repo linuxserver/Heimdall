@@ -172,10 +172,9 @@ class RolesAdminRoutesTest extends TestCase
      *
      * The status is what the action itself answers. A few cannot succeed
      * on input a test can give: the api/item actions other than index,
-     * create and store are empty stubs (500), test_config needs an
-     * installed app class (500), websitelookup refuses a URL it cannot
-     * parse (400) rather than reach the network, and import/backup
-     * without a zip fails validation (302 back).
+     * create and store are empty stubs (500), websitelookup refuses a URL
+     * it cannot parse (400) rather than reach the network, and
+     * import/backup without a zip fails validation (302 back).
      */
     public static function adminRoutes(): array
     {
@@ -194,7 +193,7 @@ class RolesAdminRoutesTest extends TestCase
             'items websitelookup' => ['GET', 'items/websitelookup/{url}', [], 400],
             'order' => ['POST', 'order', ['order' => []], 200],
             'appload' => ['POST', 'appload', ['app' => 'null'], 200],
-            'test_config' => ['POST', 'test_config', ['data' => ['type' => 'null']], 500],
+            'test_config' => ['POST', 'test_config', ['data' => ['type' => 'null']], 200],
             'check_app_list' => ['POST', 'check_app_list', [], 302],
             'tags index' => ['GET', 'tags', [], 200],
             'tags create' => ['GET', 'tags/create', [], 200],
@@ -578,6 +577,8 @@ class RolesAdminRoutesTest extends TestCase
     #[DataProvider('publicRoutes')]
     public function test_a_non_admin_role_keeps_the_public_routes(string $method, string $uri, int $status): void
     {
+        // A tag page is only there for a visitor with items in the tag.
+        $this->addItemForRole('Plex', 'media', $this->tag->id);
         $this->actingWithRoles('media');
 
         $this->send($method, $uri)->assertStatus($status);

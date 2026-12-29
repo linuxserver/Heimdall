@@ -43,7 +43,8 @@ class ItemController extends Controller
         // list is output, which visitors do not get.
         if ($treat_tags_as == 'categories') {
             $data['categories'] = Item::whereHas('children')->withTilesFor($request)
-                ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
+                ->with('children', fn ($query) => $query->forRoles($request)->openTo($request)
+                    ->pinned()->orderBy('order', 'asc'))
                 ->pinned()->orderBy('order', 'asc')->get();
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
@@ -72,7 +73,9 @@ class ItemController extends Controller
     }
 
     /**
-     * Set order on the dashboard.
+     * Set order on the dashboard. The list holds every tile on the page. The
+     * ones the visitor may not move keep their order, and the tiles after one
+     * of those count on from it, so they still come after it on the page.
      *
      * @return void
      */
@@ -84,13 +87,16 @@ class ItemController extends Controller
             (array) $request->input('order', []),
             fn ($id) => $id !== null && $id !== ''
         );
-        foreach (array_values($order) as $o => $id) {
+        $o = 0;
+        foreach ($order as $id) {
             $item = Item::find($id);
-            if ($item === null) {
-                continue;
+            if ($item && ! $item->isChangeable()) {
+                $o = max($o, (int)$item->order);
+            } elseif ($item) {
+                $item->order = $o;
+                $item->save();
             }
-            $item->order = $o;
-            $item->save();
+            $o++;
         }
     }
 
@@ -101,7 +107,7 @@ class ItemController extends Controller
      */
     public function pin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = true;
         $item->save();
         $route = route('dash', []);
@@ -116,7 +122,7 @@ class ItemController extends Controller
      */
     public function unpin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = false;
         $item->save();
         $route = route('dash', []);
@@ -131,14 +137,12 @@ class ItemController extends Controller
      */
     public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $new = !(((bool)$item->pinned === true));
         $item->pinned = $new;
         $item->save();
 
         if ($ajax) {
-            $item = Item::whereId($tag)->first();
-
             $data['apps'] = new Collection;
 
             if ((int)$tag === 0) {
@@ -148,8 +152,10 @@ class ItemController extends Controller
             }
 
             // The tags under the home tag are the ones decided on above. Any
-            // other tag's page shows the tags filed under it, so keep those.
-            $apps = $item->children()->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
+            // other tag's page shows the tags filed under it, so keep those. A
+            // tag that is gone or in the trash has no tiles, as on the dash.
+            $apps = Item::whereHas('parents', fn ($query) => $query->where('id', (int)$tag))
+                ->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
                 ->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
@@ -181,17 +187,40 @@ class ItemController extends Controller
     }
 
     /**
+     * The tags the item form offers, as id => title. The home tag comes first,
+     * and is there even when it is in the trash.
+     */
+    private static function tagOptions(): \Illuminate\Support\Collection
+    {
+        $home = Item::withTrashed()->find(0);
+
+        return Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id')
+            ->prepend($home->title ?? __('app.dashboard'), 0);
+    }
+
+    /**
      * Show the form for creating a new resource.
      */
     public function create(): View
     {
         //
         $data['item'] = new \App\Item();
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = '0';
 
         return view('items.create', $data);
+    }
+
+    /**
+     * The item the item form edits. Tags have a form of their own, which saves
+     * other fields, so they are not found here.
+     */
+    private function editable(int $id): Item
+    {
+        $item = Item::findOrFail($id)->changeableOrFail();
+        abort_if((int)$item->type === 1, Response::HTTP_NOT_FOUND);
+
+        return $item;
     }
 
     /**
@@ -199,8 +228,8 @@ class ItemController extends Controller
      */
     public function edit(int $id): View
     {
-        // Get the item
-        $item = Item::find($id);
+        // The form shows the item's stored config
+        $item = $this->editable($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
             // By the class each app has now: a stored one, of the item or of
             // the app, can have a leading backslash, and an app may have none.
@@ -212,8 +241,7 @@ class ItemController extends Controller
         }
         $item->hidePassword();
         $data['item'] = $item;
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = $data['item']->tags();
         //$data['current_tags'] = $data['item']->parent;
         //die(print_r($data['current_tags']));
@@ -255,6 +283,7 @@ class ItemController extends Controller
                     $fail('This kind of URL is not allowed.');
                 }
             }],
+            'config.override_url' => 'nullable|string',
             'colour' => 'nullable|hex_color',
             // SVG icons are accepted here because storelogic() sanitizes them.
             'file' => 'image:allow_svg'
@@ -366,16 +395,37 @@ class ItemController extends Controller
             ]);
         }
 
+        // The type is not the request's to choose: a new row is an item, and
+        // an update keeps the type it has
         if ($id === null) {
-            $item = Item::create($request->all());
+            $item = Item::create($request->except(['type']));
         } else {
             $item = Item::find($id);
             // Exclude user_id so an update can never reassign ownership
-            $item->update($request->except(['user_id']));
+            $item->update($request->except(['user_id', 'type']));
         }
 
-        $item->parents()->sync($request->tags);
+        self::fileUnder($item, $request->tags);
+
         return $item;
+    }
+
+    /**
+     * File the item under the tags with these ids, and no others.
+     */
+    public static function fileUnder(Item $item, mixed $ids): void
+    {
+        // Only tags the visitor can see, whichever ids were sent. Those in the
+        // trash count: the form always offers the home tag, even from there.
+        // Anything but a whole number is left out, as the query reads it as 0.
+        $tags = Item::ofType('tag')->withTrashed()->findMany(array_filter(
+            (array)$ids,
+            fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false
+        ));
+        // The form does not show which of its tags are in the trash, so the
+        // item stays under those and is there again when they are restored.
+        $trashed = $item->parents()->ofType('tag')->onlyTrashed()->get();
+        $item->parents()->sync($tags->merge($trashed));
     }
 
     /**
@@ -404,6 +454,8 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
+        $this->editable($id);
+
         $passwordDropped = false;
         self::storelogic($request, $id, $passwordDropped);
 
@@ -424,14 +476,10 @@ class ItemController extends Controller
      */
     public function destroy(Request $request, int $id): RedirectResponse
     {
-        //
-        $force = (bool)$request->input('force');
-        if ($force) {
-            Item::withTrashed()
-                ->where('id', $id)
-                ->forceDelete();
+        if ($request->input('force')) {
+            Item::withTrashed()->findOrFail($id)->deletableOrFail()->forceDelete();
         } else {
-            Item::find($id)->delete();
+            Item::findOrFail($id)->deletableOrFail()->delete();
         }
 
         $route = route('items.index', []);
@@ -445,10 +493,7 @@ class ItemController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        //
-        Item::withTrashed()
-            ->where('id', $id)
-            ->restore();
+        Item::withTrashed()->findOrFail($id)->changeableOrFail()->restore();
 
         $route = route('items.index', []);
 
@@ -459,8 +504,6 @@ class ItemController extends Controller
     /**
      * Return details for supported apps. With the id of the item being edited
      * they include its config, but never its password.
-     *
-     * @throws GuzzleException
      */
     public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
@@ -495,6 +538,8 @@ class ItemController extends Controller
             if ($item?->class && ! $item->isForApp($app)) {
                 $item = null;
             }
+            // Nor are they filled in for someone who may not change the item.
+            $item = $item?->isChangeable() ? $item : null;
 
             $output['custom'] = className($appdetails->name) . '.config';
             $output['appvalue'] = null;
@@ -526,17 +571,28 @@ class ItemController extends Controller
      */
     public function testConfig(Request $request): ?Response
     {
+        $request->validate([
+            'data.url' => 'nullable|string',
+            'data.override_url' => 'nullable|string',
+        ]);
+
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
-        $single = Application::single($data['type']);
+        $single = Application::single($data['type'] ?? null);
+        if (! $single || ! class_exists($single->class)) {
+            return response(__('app.alert.error.app_not_installed'));
+        }
         $app = $single->class;
 
         // If password is not resubmitted fill it from the database when in edit
-        // mode, but only to test the app and server it was entered for. The app
-        // is given all of $data, so both the url and an override have to match.
+        // mode, but only for someone who may change the item, and only to test
+        // the app and server it was entered for. The app is given all of $data,
+        // so both the url and an override have to match.
         $url = $data['url'] ?? null;
         $item = Item::find($data['id'] ?? null);
-        if ($item && ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)) {
+        if ($item?->isChangeable() &&
+            ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)
+        ) {
             return response(__('app.alert.error.password_again'));
         }
 
