@@ -25,6 +25,10 @@ use Psr\Http\Message\UriInterface;
  * looked up here, which could give another answer than cURL gets; instead the
  * address is checked once cURL is connected, before it sends the request. Only
  * when that one is refused is the host looked up, to use its other addresses.
+ *
+ * An old cURL cannot be asked for the address, and neither can PHP's own HTTP
+ * client. With those the host is looked up first, and the request goes to an
+ * address that was checked.
  */
 class AppRequestGuard
 {
@@ -132,17 +136,45 @@ class AppRequestGuard
         return (bool) config('app.block_internal_app_requests');
     }
 
+    /**
+     * Whether Guzzle sends requests with cURL. It uses PHP's own HTTP client
+     * when these functions are missing or turned off in php.ini.
+     */
+    protected function sendsWithCurl(): bool
+    {
+        return function_exists('curl_exec') || function_exists('curl_multi_exec');
+    }
+
+    /**
+     * Whether cURL can tell which address it is connected to before it sends
+     * the request. That takes version 7.80, also when PHP was built.
+     */
+    protected function checksOnceConnected(): bool
+    {
+        return defined('CURLOPT_PREREQFUNCTION') && version_compare(curl_version()['version'], '7.80', '>=');
+    }
+
     private function middleware(callable $handler): Closure
     {
         return function (RequestInterface $request, array $options) use ($handler): PromiseInterface {
-            // Guzzle sends these with PHP's own HTTP client
-            if (! empty($options['stream']) || ! extension_loaded('curl')) {
-                return Create::promiseFor($handler(...$this->connectToChecked($request, $options)));
+            $uri = $request->getUri();
+            $host = trim($uri->getHost(), '[]');
+            $curl = empty($options['stream']) && $this->sendsWithCurl();
+            $usesProxy = self::usesProxy($uri, $options, $curl);
+
+            $ips = $this->checkHost($host, lookUp: ! $usesProxy && ! ($curl && $this->checksOnceConnected()));
+            if ($usesProxy && $ips === []) {
+                // The proxy does the lookup, and may know hosts that are not
+                // known here. The others can be checked.
+                $this->checkAddresses($this->resolver->resolve($host));
             }
 
-            return $this->send($handler, $request, $options, $this->checkHost(
-                $request->getUri()->getHost(),
-                lookUp: ! defined('CURLOPT_PREREQFUNCTION')
+            if ($curl) {
+                return $this->send($handler, $request, $options, $ips, $usesProxy);
+            }
+
+            return Create::promiseFor($handler(
+                ...($usesProxy ? [$request, $options] : self::connectTo($ips[0], $request, $options))
             ));
         };
     }
@@ -153,8 +185,13 @@ class AppRequestGuard
      * @param string[] $ips the checked addresses to connect to, or none to
      *     leave the lookup to cURL
      */
-    private function send(callable $handler, RequestInterface $request, array $options, array $ips): PromiseInterface
-    {
+    private function send(
+        callable $handler,
+        RequestInterface $request,
+        array $options,
+        array $ips,
+        bool $usesProxy = false
+    ): PromiseInterface {
         $uri = $request->getUri();
         $host = trim($uri->getHost(), '[]');
         $curl = $options['curl'] ?? [];
@@ -168,15 +205,8 @@ class AppRequestGuard
             ];
         }
 
-        $usesProxy = self::usesProxy($uri, $options);
-        if ($usesProxy) {
-            // The proxy does the lookup, and may know hosts that are not known
-            // here. The others can be checked.
-            $this->checkAddresses($this->resolver->resolve($host));
-        }
-
         $refusal = null;
-        if (defined('CURLOPT_PREREQFUNCTION')) {
+        if ($this->checksOnceConnected()) {
             $next = $curl[CURLOPT_PREREQFUNCTION] ?? null;
             // cURL calls this between connecting and sending the request
             $check = function (CurlHandle $handle, string $ip, ...$rest) use ($usesProxy, $next, &$refusal): int {
@@ -215,14 +245,18 @@ class AppRequestGuard
     }
 
     /**
-     * Whether Guzzle's cURL handler will send this request to a proxy. Only
-     * cURL 8.7 and up can tell by itself.
+     * Whether Guzzle will send this request to a proxy. Only cURL 8.7 and up
+     * can tell by itself.
+     *
+     * @param bool $curl whether it is sent with cURL. PHP's own HTTP client
+     *     only uses a proxy from the options, to which Guzzle adds some of the
+     *     ones in the environment.
      */
-    private static function usesProxy(UriInterface $uri, array $options): bool
+    private static function usesProxy(UriInterface $uri, array $options, bool $curl): bool
     {
         $proxy = $options['proxy'] ?? [];
         if (! is_array($proxy)) {
-            return $proxy !== '';
+            return (string) $proxy !== '';
         }
 
         $scheme = $uri->getScheme();
@@ -230,7 +264,8 @@ class AppRequestGuard
             return $proxy[$scheme] !== '' && ! Utils::isUriInNoProxy($uri, $proxy['no'] ?? []);
         }
 
-        return ProxyEnvironment::getProxyForScheme($scheme) !== null
+        return $curl
+            && ProxyEnvironment::getProxyForScheme($scheme) !== null
             && ! Utils::isUriInNoProxy($uri, ProxyEnvironment::splitNoProxy(ProxyEnvironment::getNoProxy() ?? ''));
     }
 
@@ -241,11 +276,10 @@ class AppRequestGuard
      *
      * @return array{RequestInterface, array}
      */
-    private function connectToChecked(RequestInterface $request, array $options): array
+    private static function connectTo(string $ip, RequestInterface $request, array $options): array
     {
         $uri = $request->getUri();
         $host = trim($uri->getHost(), '[]');
-        $ip = $this->checkHost($host, lookUp: true)[0];
 
         if ($ip !== $host) {
             $request = $request->withUri($uri->withHost(HostResolver::bracket($ip)), true);

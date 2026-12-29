@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Helpers\AppRequestGuard;
 use App\Helpers\HostResolver;
 use App\Setting;
 use App\SupportedApps;
@@ -19,6 +20,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
+use Symfony\Component\Process\Process;
 use Tests\Feature\Concerns\RunsServers;
 use Tests\TestCase;
 
@@ -228,6 +230,141 @@ class AppRequestsTest extends TestCase
         $this->assertSame(['169.254.169.254', '169.254.169.254'], $used);
     }
 
+    // ---- Without the check once connected ----------------------------------
+
+    /**
+     * Pretend that PHP has no cURL, or one that cannot be asked for the address
+     * it is connected to.
+     */
+    private function clientWithoutTheCheck(bool $curl): void
+    {
+        $this->app->instance(AppRequestGuard::class, new class (app(HostResolver::class), $curl) extends AppRequestGuard {
+            public function __construct(HostResolver $resolver, private bool $curl)
+            {
+                parent::__construct($resolver);
+            }
+
+            protected function sendsWithCurl(): bool
+            {
+                return $this->curl;
+            }
+
+            protected function checksOnceConnected(): bool
+            {
+                return false;
+            }
+        });
+    }
+
+    public function test_an_old_curl_connects_to_an_address_that_was_checked(): void
+    {
+        $this->hosts([
+            'nas.test' => ['169.254.10.20', '192.168.1.10', 'fd00::5'],
+            'metadata.test' => ['169.254.169.254'],
+        ]);
+        $this->clientWithoutTheCheck(curl: true);
+        $mock = new MockHandler([new Response(200), new Response(200)]);
+        $attrs = ['handler' => HandlerStack::create($mock)];
+
+        $this->assertNotNull($this->heimdallApp->execute('http://nas.test/', $attrs));
+        $this->assertSame(
+            ['nas.test:80:192.168.1.10,[fd00::5]'],
+            $mock->getLastOptions()['curl'][CURLOPT_RESOLVE]
+        );
+        $this->assertArrayNotHasKey(CURLOPT_PREREQFUNCTION, $mock->getLastOptions()['curl']);
+
+        $this->assertNull($this->heimdallApp->execute('http://metadata.test/', $attrs));
+        $this->assertCount(1, $mock, 'no request should have been sent');
+    }
+
+    public function test_without_curl_requests_go_to_an_address_that_was_checked(): void
+    {
+        $this->hosts(['nas.test' => ['169.254.10.20', '192.168.1.10'], 'metadata.test' => ['169.254.169.254']]);
+        $this->clientWithoutTheCheck(curl: false);
+        $mock = new MockHandler([new Response(200), new Response(200)]);
+        $attrs = ['handler' => HandlerStack::create($mock)];
+
+        $this->assertNotNull($this->heimdallApp->execute('http://nas.test/', $attrs));
+        $this->assertSame('http://192.168.1.10/', (string) $mock->getLastRequest()->getUri());
+
+        $this->assertNull($this->heimdallApp->execute('http://metadata.test/', $attrs));
+        $this->assertCount(1, $mock, 'no request should have been sent');
+    }
+
+    public function test_curl_that_is_turned_off_in_php_ini_counts_as_missing(): void
+    {
+        $code = <<<'PHP'
+            require 'vendor/autoload.php';
+            Illuminate\Container\Container::getInstance()->instance('config', new Illuminate\Config\Repository());
+            $resolver = new class extends App\Helpers\HostResolver {
+                public function resolve(string $host): array
+                {
+                    return ['192.168.1.10'];
+                }
+            };
+            (new App\Helpers\AppRequestGuard($resolver))->protect(function ($request) {
+                echo $request->getUri();
+                return new GuzzleHttp\Promise\FulfilledPromise(null);
+            })(new GuzzleHttp\Psr7\Request('GET', 'http://nas.test/x'), []);
+            PHP;
+        $output = fn (string $disabled) => (new Process(
+            [PHP_BINARY, '-d', "disable_functions={$disabled}", '-r', $code],
+            base_path()
+        ))->mustRun()->getOutput();
+
+        $this->assertSame('http://192.168.1.10/x', $output('curl_exec,curl_multi_exec'));
+        // One of the two is enough for Guzzle
+        $this->assertSame('http://nas.test/x', $output('curl_exec'));
+    }
+
+    public static function clientsWithoutTheCheck(): array
+    {
+        return ['old curl' => [true, []], 'no curl' => [false, []], 'streamed' => [true, ['stream' => true]]];
+    }
+
+    #[DataProvider('clientsWithoutTheCheck')]
+    public function test_a_proxy_still_does_the_lookup_without_the_check(bool $curl, array $attrs): void
+    {
+        $this->hosts(['only-the-proxy-knows.test' => [], 'metadata.test' => ['169.254.169.254']]);
+        $this->clientWithoutTheCheck($curl);
+        $mock = new MockHandler([new Response(200), new Response(200)]);
+        $attrs += ['handler' => HandlerStack::create($mock), 'proxy' => 'http://192.168.1.2:3128'];
+
+        $this->assertNotNull($this->heimdallApp->execute('http://only-the-proxy-knows.test/', $attrs));
+        $this->assertSame('http://only-the-proxy-knows.test/', (string) $mock->getLastRequest()->getUri());
+
+        $this->assertNull($this->heimdallApp->execute('http://metadata.test/', $attrs));
+        $this->assertCount(1, $mock, 'no request should have been sent');
+    }
+
+    #[DataProvider('clientsWithoutTheCheck')]
+    public function test_a_proxy_gets_the_name_of_a_host_that_is_known_here(bool $curl, array $attrs): void
+    {
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['public.test' => ['93.184.216.34'], 'only-the-proxy-knows.test' => []]);
+        $this->clientWithoutTheCheck($curl);
+        $mock = new MockHandler([new Response(200), new Response(200)]);
+        $attrs += ['handler' => HandlerStack::create($mock), 'proxy' => 'http://192.168.1.2:3128'];
+
+        $this->assertNotNull($this->heimdallApp->execute('http://public.test/', $attrs));
+        $this->assertSame('http://public.test/', (string) $mock->getLastRequest()->getUri());
+
+        // Whether this one is private cannot be told
+        $this->assertNull($this->heimdallApp->execute('http://only-the-proxy-knows.test/', $attrs));
+    }
+
+    public function test_a_proxy_that_phps_own_client_does_not_use_changes_nothing(): void
+    {
+        // Only cURL reads this one
+        putenv('http_proxy=http://192.168.1.2:3128');
+        $this->hosts(['nas.test' => ['192.168.1.10']]);
+        $mock = new MockHandler([new Response(200)]);
+
+        $this->heimdallApp->execute('http://nas.test/', ['stream' => true, 'handler' => HandlerStack::create($mock)]);
+
+        $this->assertSame('http://192.168.1.10/', (string) $mock->getLastRequest()->getUri());
+    }
+
     // ---- BLOCK_INTERNAL_APP_REQUESTS --------------------------------------
 
     public function test_private_addresses_are_only_refused_when_asked_for(): void
@@ -266,6 +403,19 @@ class AppRequestsTest extends TestCase
 
         $this->assertNull($this->heimdallApp->execute('https://public.test/', $attrs));
         $this->assertCount(1, $mock, 'the redirect should not have been followed');
+    }
+
+    public function test_the_setting_allows_public_hosts_on_a_network_with_dns64(): void
+    {
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts([
+            'public.test' => ['93.184.216.34', '64:ff9b::5db8:d822'],
+            'private.test' => ['64:ff9b::a00:5'],
+        ]);
+        $attrs = ['handler' => HandlerStack::create(new MockHandler([new Response(200)]))];
+
+        $this->assertNotNull($this->heimdallApp->execute('https://public.test/', $attrs), (string) $this->heimdallApp->error());
+        $this->assertNull($this->heimdallApp->execute('https://private.test/', $attrs));
     }
 
     // ---- What apps rely on ------------------------------------------------

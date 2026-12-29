@@ -222,7 +222,7 @@ If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimd
 
 ## Block Internal App Requests
 
-`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of the large cloud providers, such as `fd00:ec2::254` and `100.100.100.200`, are always refused, also when a redirect leads there.
+`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of the large cloud providers, such as `fd00:ec2::254` and `100.100.100.200`, are always refused, also when a redirect leads there. With rootless Podman, `host.containers.internal` can be a link-local address (`169.254.1.2`): use the LAN address of the host for apps that run on it.
 
 If all your Enhanced apps are on public addresses, you can refuse the private ones for apps as well:
 
@@ -234,7 +234,7 @@ Apps on your network then no longer show live stats, and testing their configura
 
 **Apps with their own HTTP code are not covered**, neither by this setting nor by the check for link-local addresses. At the time of writing these are Netdata, Monit, Tdarr, Diaspora and OpenClaw.
 
-When Heimdall uses a proxy (`HTTPS_PROXY` and the like), the proxy decides which address a name has. Heimdall can then only check the addresses it finds for that name itself.
+When Heimdall uses a proxy (`HTTPS_PROXY` and the like), the proxy decides which address a name has. Heimdall can then only check the addresses it finds for that name itself. With `BLOCK_INTERNAL_APP_REQUESTS=true` it refuses a name it finds no address for.
 
 ## Running offline
 The apps list is hosted on github, you have a couple of options if you want to run without a connection to the outside world:
