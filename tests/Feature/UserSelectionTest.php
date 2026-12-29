@@ -364,11 +364,13 @@ class UserSelectionTest extends TestCase
 
     public function test_roles_mode_shows_a_remembered_login_its_own_dashboard(): void
     {
-        $browser = $this->onlyRememberCookie($this->logInWithForm($this->member));
+        $remembered = $this->onlyRememberCookie($this->logInWithForm($this->member));
         $this->enableRolesMode();
 
-        $this->browse($browser, 'GET', '/')->assertRedirect(route('dash'));
-
+        $browser = $remembered;
         $this->assertOnDashboardOf($this->member, $this->member, $browser);
+        // The page asked for, unless it is for the first user only
+        $browser = $remembered;
+        $this->browse($browser, 'GET', '/users')->assertRedirect(route('dash'));
     }
 }

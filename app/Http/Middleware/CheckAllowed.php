@@ -44,11 +44,13 @@ class CheckAllowed
         Auth::authenticate();
 
         // Logged in as another user than the session says, as when a remember
-        // cookie outlives the session. Roles mode has no user list to ask with.
-        if (config('app.auth_roles_enable')) {
+        // cookie outlives the session. A search goes on as the user logged in,
+        // as the list would lose the query of a browser's search box. So does
+        // everything in roles mode, which has no user list to ask with.
+        if (config('app.auth_roles_enable') || $request->routeIs('search', 'search.autocomplete')) {
             Auth::user()->makeCurrent();
 
-            return redirect()->route('dash');
+            return $this->handle($request, $next);
         }
 
         return redirect()->route('user.select');

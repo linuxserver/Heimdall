@@ -7,6 +7,8 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithBrowsers;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -15,6 +17,8 @@ use Tests\TestCase;
  */
 class SearchAccessTest extends TestCase
 {
+    use InteractsWithBrowsers;
+    use InteractsWithRoles;
     use RefreshDatabase;
 
     private const SEARCH = '/search?provider=google&q=heimdall';
@@ -80,6 +84,48 @@ class SearchAccessTest extends TestCase
         $this->get(self::SEARCH)->assertRedirect(route('login'));
         $this->suggestions('heimdall')->assertUnauthorized();
         Http::assertNothingSent();
+    }
+
+    public function test_a_search_goes_on_after_logging_in(): void
+    {
+        $user = $this->protectUser(false);
+        $browser = [];
+
+        // As from a browser that has Heimdall as its search engine
+        $this->browse($browser, 'GET', self::SEARCH)->assertRedirect(route('login'));
+        $this->browse($browser, 'POST', '/login', ['password' => 'secret']);
+        $this->assertAuthenticatedAs($user);
+
+        $this->browse($browser, 'GET', '/login')->assertRedirect(self::SEARCH);
+        $this->browse($browser, 'GET', self::SEARCH)->assertRedirect('https://www.google.com/search?q=heimdall');
+    }
+
+    public static function modes(): array
+    {
+        return ['user list' => [false], 'roles mode' => [true]];
+    }
+
+    /**
+     * The session is over, and the default user is another one with a password.
+     */
+    #[DataProvider('modes')]
+    public function test_a_remembered_login_may_search_at_once(bool $roles): void
+    {
+        $this->protectUser(false);
+        $member = User::factory()->create(['password' => bcrypt('secret'), 'public_front' => 0]);
+        $remembered = $this->onlyRememberCookie($this->logInWithForm($member, 'secret'));
+        if ($roles) {
+            $this->enableRolesMode();
+        }
+
+        $browser = $remembered;
+        $this->browse($browser, 'GET', self::SEARCH)->assertRedirect('https://www.google.com/search?q=heimdall');
+        // With the search providers of their own, not those of the default user
+        $this->assertSame($member->id, User::currentUser()->id);
+
+        $browser = $remembered;
+        $this->browse($browser, 'GET', self::SUGGESTIONS.'heimdall', [], ['HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest'])
+            ->assertOk()->assertExactJson(['heimdall docker']);
     }
 
     public function test_typing_without_a_break_for_a_minute_stays_within_the_limit(): void
