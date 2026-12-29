@@ -19,41 +19,42 @@ namespace League\CommonMark\Extension\CommonMark\Parser\Inline;
 use League\CommonMark\Extension\CommonMark\Node\Inline\Code;
 use League\CommonMark\Node\Inline\Text;
 use League\CommonMark\Parser\Cursor;
+use League\CommonMark\Parser\Inline\CodeSpanScanner;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
 use League\CommonMark\Parser\InlineParserContext;
 
 final class BacktickParser implements InlineParserInterface
 {
-    /**
-     * Max bound for backtick code span delimiters.
-     *
-     * @see https://github.com/commonmark/cmark/commit/8ed5c9d
-     */
-    private const MAX_BACKTICKS = 1000;
+    /** @psalm-readonly */
+    private CodeSpanScanner $scanner;
 
-    /** @var \WeakReference<Cursor>|null */
-    private ?\WeakReference $lastCursor = null;
-    private bool $lastCursorScanned     = false;
-
-    /** @var array<int, int> backtick count => position of known ender */
-    private array $seenBackticks = [];
+    public function __construct()
+    {
+        $this->scanner = new CodeSpanScanner();
+    }
 
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex('`+');
+        // Stop at the start of each run, and also just after a first backtick which might be escaped
+        return InlineParserMatch::regex('(?<!`)`|(?<=\\\\`)`');
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $ticks  = $inlineContext->getFullMatch();
         $cursor = $inlineContext->getCursor();
-        $cursor->advanceBy($inlineContext->getFullMatchLength());
+        if (! self::canOpenAt($cursor)) {
+            return false;
+        }
+
+        $ticks = $cursor->matchInPlace('/\\G`+/');
+        if ($ticks === null) {
+            return false;
+        }
 
         $currentPosition = $cursor->getPosition();
-        $previousState   = $cursor->saveState();
 
-        if ($this->findMatchingTicks(\strlen($ticks), $cursor)) {
+        if ($this->scanner->advancePastCloser(\strlen($ticks), $cursor)) {
             $code = $cursor->getSubstring($currentPosition, $cursor->getPosition() - $currentPosition - \strlen($ticks));
 
             $c = \str_replace("\n", ' ', $code);
@@ -73,60 +74,27 @@ final class BacktickParser implements InlineParserInterface
         }
 
         // If we got here, we didn't match a closing backtick sequence
-        $cursor->restoreState($previousState);
         $inlineContext->getContainer()->appendChild(new Text($ticks));
 
         return true;
     }
 
     /**
-     * Locates the matching closer for a backtick code span.
-     *
-     * Leverages some caching to avoid traversing the same cursor multiple times when
-     * we've already seen all the potential backtick closers.
-     *
-     * @see https://github.com/commonmark/cmark/commit/8ed5c9d
-     *
-     * @param int    $openTickLength Number of backticks in the opening sequence
-     * @param Cursor $cursor         Cursor to scan
-     *
-     * @return bool True if a matching closer was found, false otherwise
+     * Partway through a run, a code span can only open if the backtick before it was escaped
      */
-    private function findMatchingTicks(int $openTickLength, Cursor $cursor): bool
+    private static function canOpenAt(Cursor $cursor): bool
     {
-        // Reset the seenBackticks cache if this is a new cursor
-        if ($this->lastCursor === null || $this->lastCursor->get() !== $cursor) {
-            $this->seenBackticks     = [];
-            $this->lastCursor        = \WeakReference::create($cursor);
-            $this->lastCursorScanned = false;
+        $line     = $cursor->getLine();
+        $previous = $cursor->getBytePosition() - 1;
+        if ($previous < 0 || $line[$previous] !== '`') {
+            return true;
         }
 
-        if ($openTickLength > self::MAX_BACKTICKS) {
-            return false;
+        $firstBackslash = $previous;
+        while ($firstBackslash > 0 && $line[$firstBackslash - 1] === '\\') {
+            $firstBackslash--;
         }
 
-        // Return if we already know there's no closer
-        if ($this->lastCursorScanned && isset($this->seenBackticks[$openTickLength]) && $this->seenBackticks[$openTickLength] <= $cursor->getPosition()) {
-            return false;
-        }
-
-        while ($ticks = $cursor->matchInPlace('/`{1,' . self::MAX_BACKTICKS . '}/')) {
-            $numTicks = \strlen($ticks);
-
-            // Did we find the closer?
-            if ($numTicks === $openTickLength) {
-                return true;
-            }
-
-            // Store position of closer
-            if ($numTicks <= self::MAX_BACKTICKS) {
-                $this->seenBackticks[$numTicks] = $cursor->getPosition() - $numTicks;
-            }
-        }
-
-        // Got through whole input without finding closer
-        $this->lastCursorScanned = true;
-
-        return false;
+        return ($previous - $firstBackslash) % 2 === 1;
     }
 }

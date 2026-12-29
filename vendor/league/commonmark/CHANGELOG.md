@@ -6,6 +6,244 @@ Updates should follow the [Keep a CHANGELOG](https://keepachangelog.com/) princi
 
 ## [Unreleased][unreleased]
 
+## [2.12.0] - 2026-12-28
+
+### Added
+- Added `TransparentDelimiterProcessorInterface`, a marker interface for delimiter processors whose delimiters shouldn't stop the ones next to them from opening or closing (#1256)
+- Added the `embed/max_embeds` configuration option, which limits how many URLs the `EmbedExtension` embeds in each document (GHSA-5gh6-chcf-gvwv)
+- Added an `$onError` callback to `OscaroteroEmbedAdapter`, which is called when URLs can't be fetched, and a `$retrySeconds` argument
+
+### Changed
+- With the strikethrough extension, delimiters next to tildes can now also open or close as if the tildes weren't there, even if the tildes aren't strikethrough. This applies to asterisks, as on GitHub, and also to `==` from the highlight extension and custom delimiters. For example, `3*~5* hotels` now contains emphasis, while some input like `*a**~b` no longer does (#1256)
+- The Autolink extension now ends a URL before an unmatched `]` in its query if there is an open `[` earlier in the text, even when the brackets don't form a link: `[see http://x.com/?q=1]` links `http://x.com/?q=1` instead of `http://x.com/?q=1]`. Pairs such as `?filter[name]=x` stay in the URL (#1261)
+- With the SmartPunct extension, a single quote right after `]` or `)` no longer opens a quotation, as in cmark: `(a)'b'` now gives `(a)’b’` instead of `(a)‘b’`, also when custom single quote characters are configured. To still get a quotation, add a space before the quote or write the curly quotes yourself (#1265)
+- Regexes in `external_link/internal_hosts` now ignore letter case, as if they had the `i` flag; add `(?-i)` at the start of a pattern to keep it case-sensitive (#1250)
+- When a full reference's label isn't defined, the text before it no longer becomes a link on its own if that label has a backslash at the end of a line, or is over 1,000 bytes but within the 999-character limit, as in `[foo][bar\⏎baz]` (#1254)
+- The `EmbedExtension` now embeds only the first 20 URLs of a document by default and uses the `fallback` for the rest; set `embed/max_embeds` to a higher number, or to `null` for no limit (GHSA-5gh6-chcf-gvwv)
+
+### Fixed
+- Fixed delimiters around strikethrough text, such as the asterisks in `foo**~~bar~~**baz`, not working when they touch a word; now they work as on GitHub (#1256)
+- Fixed `XmlRenderer` throwing an error when a custom node without its own XML renderer has an uninitialized typed property; the property is now left out (#1259)
+- Fixed the Autolink extension consuming the closing bracket of links and images when a URL in the text has a query, as in `[see http://x.com/?a=1](https://y.com)` (#1261)
+- Fixed SmartPunct turning an apostrophe right after `]` or `)` into an opening quote when another single quote follows, such as in `[Foo](/url)'s friends' house` (#1265)
+- Fixed links to an `external_link/internal_hosts` host being treated as external when the host is written in a different letter case, such as `https://Example.com` for `example.com` (#1250)
+- Fixed full reference links and images not being recognized when the label has a backslash at the end of a line, or is over 1,000 bytes but within the 999-character limit (#1254)
+- Fixed `LinkParserHelper::parseLinkLabel()` leaving the cursor advanced after rejecting a label over 999 characters (#1254)
+- Fixed attributes directly below a fenced code block being lost, or being added to the block quote or loose list item around it, instead of being added to the code block (#1255)
+- Fixed attributes on several lines below a block being lost at the end of the document, or being added to the block quote or loose list item around it when they are its last lines (#1255)
+- Fixed the Attributes and Default Attributes extensions dropping the class name `0` (#1257)
+- Fixed `OscaroteroEmbedAdapter` throwing an exception when a URL can't be fetched, instead of using the configured `fallback`; if one of several URLs fails, they are fetched again one by one, starting no new one after 5 seconds from the start of the first attempt, and the rest also use the `fallback`
+- Fixed some code spans not being recognized after an unclosed run of backticks, such as the second one in ```` ```a `b``c` ``d`` ````, so their contents were parsed as Markdown
+- Fixed runs of more than 1,000 backticks being able to close a shorter code span
+- Fixed the rest of an escaped backtick's run not opening a code span after five or more backslashes
+- Fixed footnote references and inline footnotes ending at a `]` inside a code span, autolink or HTML tag (or, in an inline footnote, a link's destination), such as ``^[note `a] b` c]``; these now take precedence, as they do for links
+- Fixed inline footnotes not being recognized after a `^[` that is escaped or inside a code span
+
+## [2.11.5] - 2026-12-25
+
+### Changed
+- Text in a footnote whose first indented line has eight or more spaces is now a code block, as on GitHub; indent it by four spaces to keep it a paragraph (#1253)
+
+### Fixed
+- Fixed `<search>` not being recognized as the start of an HTML block in all the places CommonMark 0.31 allows it, and `<source>` still interrupting a paragraph; the tag list change announced in 2.5.3 had missed the regex used for parsing (#1252)
+- Fixed footnotes losing characters from the start of a line when their first indented line is indented by more than four spaces (#1253)
+
+## [2.11.4] - 2026-12-24
+
+### Changed
+- Footnote definitions whose labels differ only in letter case, such as `[^A]:` and `[^a]:`, now count as the same label, as on GitHub: only the first is used, and the others are left out of the output (#1248)
+
+### Fixed
+- Fixed footnote references not matching a definition in a different letter case, such as `[^Note]` and `[^note]:`, which left the reference as text and dropped the footnote; now they match, as on GitHub (#1248)
+
+## [2.11.3] - 2026-12-24
+
+### Changed
+- Text that starts with `[^label]:` and has no space after the colon is now a footnote definition, as on GitHub, which changes the output of some documents (#1247):
+  - `[text][^1]` with `[^1]:https://example.com` is now a footnote reference instead of a link, and likewise for images
+  - Text such as `[^abc]:def` at the start of a paragraph or list item is left out of the output if nothing references it; write `\[^abc]:def` to keep the text
+  - Lines that follow the definition can now be part of the footnote, by the same rules as after a definition with a space; for example, a link reference definition directly below it no longer defines a link
+
+### Fixed
+- Fixed inline links and images not being recognized when a tab separates the parts inside the parentheses, such as between the destination and the title (#1246)
+- Fixed footnote definitions without a space after the colon, such as `[^1]:text`, not being recognized; a single word or URL, as in `[^1]:https://example.com`, was missing from the output entirely (#1247)
+
+## [2.11.2] - 2026-12-23
+
+### Fixed
+- Fixed one-column tables not being recognized when the delimiter row has an alignment colon but no pipe, such as `:-` or `:-:`; now they match GitHub (#1233)
+- Fixed inline footnotes ending at the first `]`, so in a note with brackets, such as `^[See Smith [2019], p. 3]`, the rest of the note was left in the text (#1237)
+- Fixed the autolink extension leaving the `mailto:` or `xmpp:` scheme (and any `xmpp:` resource) outside the link; these are now GFM extended protocol autolinks (#1234)
+- Fixed the later paragraphs, lists and other blocks of a description being moved out of it, or rendered as a code block, when the description list is inside a block quote, a list item or another description (#1235)
+- Fixed front matter being rendered as Markdown when its closing `---` is the last thing in the document, with no newline after it (#1236)
+- Fixed `Node::appendChild()`, `prependChild()` and `replaceChildren()` corrupting the tree when given the node that is already at that end, such as appending the last child again; using a node as its own sibling or replacement now leaves the tree as it was (#1238)
+- Fixed `Node::getDepth()` returning an outdated depth for the descendants of a node that was moved or detached, and for a cloned node; the depth is now counted on each call instead of being stored (#1238)
+- Fixed vertical tabs, U+0085, U+180E, U+2028 and U+2029 counting as whitespace next to emphasis delimiters, so `_a_` right after one of them became emphasis; only the characters the CommonMark spec defines as Unicode whitespace count now (#1238)
+- Fixed form feeds at the end of a paragraph or heading not being trimmed like other whitespace (#1238)
+- Fixed the start and end lines of blocks that take over the lines of a paragraph: a table after paragraph text and each term directly above a description, and the description itself, now start on their own line, the paragraph or term before them no longer ends before it starts, and merged or loose description lists cover all of their lines (#1238)
+- Fixed a blank line after a nested description list not making the list, list item or description around it loose; `Description` and `DescriptionList` blocks no longer include trailing blank lines in their line ranges (#1238)
+- Fixed a description that follows one ending with something other than a paragraph, such as a list, block quote, heading or code block, being added to that block's text or left out of the description list (#1239)
+- Fixed form feeds at the start of a paragraph or heading being removed on PHP 8.6, where `ltrim()` strips them by default (#1240)
+- Fixed paragraphs of a block quote inside a tight description being rendered without their `<p>` tags (#1243)
+- Fixed attributes and `default_attributes` of description lists, terms and descriptions not being rendered, and attributes at the end of a tight description being lost (#1244)
+- Fixed front matter containing characters whose UTF-8 encoding includes the byte `0x85`, such as `х`, `Å` or `⅓`, giving wrong line numbers for the Markdown after it, or ending early when `---` directly follows a character ending in that byte (#1241)
+
+## [2.11.1] - 2026-12-21
+
+### Changed
+- Table rows that are missing cells are now kept, without the missing cells, once `table/max_autocompleted_cells` is reached; previously that row and the rest of the table were dropped (GHSA-3jp3-hwvj-8g9p)
+
+### Fixed
+- Fixed `table/max_autocompleted_cells` applying to each table instead of the whole document, so a small document with many tables could use a very large amount of memory, which could be abused to cause a denial of service (GHSA-3jp3-hwvj-8g9p)
+- Fixed `table_of_contents/max_placeholder_entries` ignoring how long the entries are, so repeating a long heading at many placeholders could produce very large output, which could be abused to cause a denial of service; a table of contents averaging more than 500 bytes per entry now counts as one entry for every 500 bytes (GHSA-3jp3-hwvj-8g9p)
+
+## [2.11.0] - 2026-12-21
+
+### Added
+- Added `BlockContinueParserWithFastPathInterface`, which lets a block parser add plain lines to its block without `MarkdownParser` creating a cursor for each one (#1216)
+
+### Changed
+- Improved the speed of parsing fenced and indented code blocks that aren't inside another block, by adding their plain lines without creating a cursor (#1216)
+
+## [2.10.16] - 2026-12-21
+
+### Changed
+- GFM URL autolinks now follow the GFM spec's domain rules more closely, so some URLs that were linked before are now left as text (#1192):
+  - A host with an underscore in either of its last two labels is no longer linked, unless it has more than 10 dots; for example `http://my_host/` or `www.a_b.example`. Underscores at the end of a host are still treated as trailing punctuation when only whitespace or punctuation follows, so emphasized URLs like `_www.example.com_` are still linked, but `www.a.b_#x` and `http://a.b_?x` are now left as text, as on GitHub
+  - Like on GitHub, the underscore check for a URL with userinfo applies to the text from `://` up to the `@`, not to the host after it (which must still be fully matched by the URL pattern), so `http://us_er@example.com/` and `ftp://my_user:pw@ftp.example.com/` are no longer linked as URLs (the email address inside may be linked instead), while `http://user@my_host.com/` still is
+  - A host starting with punctuation, such as `http://_a.b` or `http://-a.b`, is no longer linked
+  - Only a lowercase `www.` starts an autolink, as in GFM, so `WWW.example.com` is no longer rendered as a relative link with no `http://` added; schemes such as `HTTP://` are still matched case-insensitively
+  - A trailing `'` or `;` is now left out of the link, like other trailing punctuation
+- Improved the speed of converting GFM tables, and of inline parsing for text that no inline parser can match (#1217)
+
+### Fixed
+- Fixed a line after a table that holds only an HTML tag, such as `<br>`, `<img src="logo.png">` or `</span>`, being added to the table as a row; now it ends the table and starts an HTML block, as in GFM (#1232)
+- Fixed a repeated footnote reference taking the label of a different footnote with an explicit `label__N` name, which numbered notes wrongly and could render a footnote outside the list (#1229)
+- Fixed the Autolink extension linking email-like strings that don't end with a letter, such as `react@18.3` or a bare `user@host.lab2`, and mishandling dots in or after an address, such as `foo@example.com...`, or treating a rejected domain as the start of the next address, such as in `user@localhost+tag@example.com`; all now match GitHub (#1227, #1228)
+- Fixed GFM URL autolinks with more `)` than `(` losing characters other than `)` from their end, which could split a multi-byte character and produce invalid UTF-8; for example, `https://x.y/)a)` now links `https://x.y/)a` instead of `https://x.y/)`. Unmatched `)`, trailing punctuation and entity references are now trimmed one at a time, in any order; for example, `https://x.y/a.).)` and `https://x.y/a&amp;&lt;` now link `https://x.y/a` (#1192)
+- Fixed GFM URL autolinks linking only part of their host, which made the link point to a different host; for example, `http://a.b-c/d` linked `http://a.b`, `http://münchen/` linked `http://m`, and `http://a.b_c/p` linked `http://a.b`. Hyphens are now allowed inside every host label and non-ASCII letters in single-label hosts, and a host with 10 or fewer dots that the URL pattern only partly matches (as in `http://a.b-/c`) is left as text (#1192)
+- Fixed GFM URL autolinks such as `www.___` or `http://___` linking just `www` or `http://` after their trailing punctuation was removed; they are now left as text (#1192)
+
+## [2.10.15] - 2026-12-17
+
+### Fixed
+- Fixed the backlink of a footnote that ends with a block other than a paragraph, such as a list or a code block, being rendered inside that block (for example directly inside `<ul>` or `<table>`) or not at all; it now goes after the block, as in GitHub's `cmark-gfm` (#1225)
+- Fixed a value in the `autolink/allowed_protocols` option that contains a regex character, such as `git+ssh` or `iris.beep`, never matching, so URLs with that scheme were not linked (#1226)
+
+## [2.10.14] - 2026-12-17
+
+### Fixed
+- Fixed SmartPunct quote pairs dropping the emphasis delimiters between them, so `'I *can't* believe it,' he said.` lost its emphasis; like in commonmark.js, a pair of quotes no longer stops the delimiters inside it from pairing with ones outside (#1221)
+- Fixed a space from an entity such as `&#32;` counting towards a hard line break when typed spaces follow it at the end of a line, so `a&#32; ` followed by a newline became a hard break and lost the entity's space; now only the typed spaces count, like in commonmark.js and cmark (#1222)
+
+## [2.10.13] - 2026-12-15
+
+### Changed
+- Improved the speed of parsing deeply nested lists that are followed by long lines, by matching list markers and thematic breaks without copying the rest of the line (#1209, #1210)
+- Improved the speed of parsing paragraphs by not creating a cursor for lines that cannot start a link reference definition (#1212)
+
+### Fixed
+- Fixed escaped entities, such as `\&copy;`, being decoded in link destinations, link titles and info strings of fenced code blocks; now they are kept as text, like everywhere else (#1201)
+- Fixed the title of a link reference definition ending too early, with the rest of it rendered as text, when a line of the title ends with an escaped quote or an entity such as `&quot;` (#1202)
+- Fixed a multibyte character in the `commonmark/unordered_list_markers` option, such as `•`, also starting list items for other characters that share its first byte, such as `–` and `€`; the list's `bulletChar` now holds the full character instead of a single byte (#1214, #1215)
+- Fixed task list markers, such as `[x]`, being recognized at the start of a paragraph that is not the first block of a list item; now only the first block can start with a task list marker, as in GFM (#1203)
+
+## [2.10.12] - 2026-12-10
+
+### Fixed
+- Fixed a description list description whose blocks are separated by a blank line, such as two paragraphs, being rendered as tight; its paragraphs are now wrapped in `<p>` tags instead of being merged together, as in Markdown Extra (#1191)
+- Fixed a PHP 8.5 deprecation warning about `ReflectionProperty::setAccessible()` in `FallbackNodeXmlRenderer` (#1198)
+- Fixed a line with only a pipe, such as `|`, being added to a table as an empty row; now it ends the table, as in GFM (#1197)
+- Fixed a delimiter row indented by four or more columns starting a table instead of continuing the paragraph, as in GFM (#1187)
+
+## [2.10.11] - 2026-12-01
+
+### Changed
+- Improved the speed and memory usage of advancing the cursor through lines that contain tabs (#1183)
+- Documented that `Cursor::advanceBy()` does not support negative counts; this was never supported, and the documentation now says so explicitly. Use `saveState()` and `restoreState()` to move the cursor back instead (#1189, #1190)
+
+## [2.10.10] - 2026-11-26
+
+### Changed
+- Improved SmartPunct performance by no longer merging the text between each pair of quotes, which quotes never move (#1181)
+
+### Fixed
+- Fixed a table row that starts another block, such as `> quote | text`, `- item | text` or `# heading | text`, being added to the table instead of ending it; now any block that can start there ends the table, as in GFM (#1180)
+- Fixed SmartPunct turning an unpaired `"` that can only close into an opening quote; for example, `a 12" ruler` now renders `12”` instead of `12“` (#1182)
+- Fixed SmartPunct quotes at the start of link text, or right after an emphasis delimiter, being paired incorrectly; for example, `['a'](u)` now renders `‘a’` instead of `’a’` (#1181)
+- Fixed footnotes that are only referenced from unused or duplicate footnote definitions being listed, including inline footnotes with a backlink to a reference that was never rendered (#1181)
+- Fixed an unused footnote sometimes being rendered outside the footnote list (#1181)
+- Fixed an inline footnote whose generated label matched the label of another footnote, such as `^[x y]` and `[^x-y]` or `[^X-Y]`, losing its text and linking to the other footnote; inline footnotes now get a label no other footnote or reference uses, so an explicit `[^label]` no longer links to an inline footnote (#1181)
+- Fixed a footnote definition whose label contains non-ASCII characters, such as `[^Über]: word`, losing the first characters of its text (#1181)
+- Fixed a footnote defined inside another footnote getting a backlink to its parent's reference instead of its own, and the parent getting none (#1181)
+
+## [2.10.9] - 2026-11-25
+
+### Changed
+- `AttributesExtension` now converts attribute names to lowercase, so names differing only in case are merged like repeated names instead of being output side by side; for example, `{Title=a title=b}` now produces `title="b"` instead of `Title="a" title="b"` (#1176)
+- The `attributes/allow` configuration option is now case-insensitive; previously an entry like `'ID'` or `'CLASS'` never matched `#id` or `.class` (#1176)
+- Real HTML tags that follow a backslash-escaped `<` or a code span are no longer rendered as text when the escaped `<` or the code span looked like the start of inline HTML; for example, in `\<!a<a href="x">` and `` `<!--` <b>x</b> --> `` the `<a href="x">` and `<b>` are now raw HTML, as the spec requires (GHSA-jj45-w5cj-2hc8)
+- A GFM URL autolink whose regex hits a PCRE backtracking or recursion limit (only realistic for URLs over about 1MB) is now left as text, along with any later URL autolinks in the same paragraph (GHSA-jj45-w5cj-2hc8)
+- The inline parser uses much less memory on lines where inline syntax could start at nearly every character, such as long runs of `[` or `*`; very large inputs of this kind can still exceed `memory_limit`
+
+### Deprecated
+- Deprecated the `RegexHelper` constants that are no longer used: `PARTIAL_IN_DOUBLE_QUOTES`, `PARTIAL_IN_SINGLE_QUOTES`, `PARTIAL_IN_PARENS`, `PARTIAL_REG_CHAR`, `PARTIAL_IN_PARENS_NOSP`, `PARTIAL_BLOCKTAGNAME`, `PARTIAL_OPENBLOCKTAG`, `PARTIAL_CLOSEBLOCKTAG`, `PARTIAL_HTMLBLOCKOPEN` and `REGEX_THEMATIC_BREAK`
+- Deprecated `RegexHelper::PARTIAL_HTMLCOMMENT`, `PARTIAL_PROCESSINGINSTRUCTION`, `PARTIAL_CDATA`, `PARTIAL_HTMLTAG` and `PARTIAL_DECLARATION`, which are no longer used; matching any of the first four against a long string without an anchor takes quadratic time when PCRE's JIT is disabled
+
+### Fixed
+- Fixed `AttributesExtension` allowing an attribute name written in a different case, such as `{REL=opener}`, `{TARGET=_self}` or `{HREF=...}`, to take precedence in browsers over the attribute set by a renderer or extension, such as the `href` of a link or footnote reference, the `src` of an image, or the `rel`, `target` and `id` set by `ExternalLinkExtension` and `HeadingPermalinkExtension` (#1176)
+- Fixed very long lines being parsed differently depending on their length and on whether PCRE's JIT is enabled: when a regular expression hit a PCRE limit, the error was treated as "no match". Affected thematic breaks, link destinations in `<…>`, link reference definition titles, email autolinks, inline HTML, and fenced code info strings (#1177)
+- Fixed front matter of about 1MB or more not being recognized, so it was rendered into the document as Markdown and `getFrontMatter()` returned `null` (#1177)
+- Fixed one very long `<…>` link destination or email autolink preventing later links or autolinks in the same line or paragraph from being parsed (#1177)
+- `DisallowedRawHtmlExtension` and `allow_unsafe_links` now treat a regular expression error as unsafe instead of falling back to unfiltered output (#1177)
+- Fixed a backslash-escaped backtick preventing the rest of its backtick run from opening a code span, so `` \``foo` `` rendered as literal text instead of `` `<code>foo</code> ``
+- Fixed SmartPunct not converting a dash or ellipsis whose first character was backslash-escaped, so `\---` and `\....` now render as `-–` and `.…`
+- Fixed numeric character references to surrogate code points, such as `&#xD800;`, producing invalid UTF-8 instead of U+FFFD (#1179)
+- Fixed numeric character references to valid code points above U+2FFFF, such as `&#x30000;` or `&#xE0041;`, being replaced with U+FFFD instead of being decoded (#1179)
+- Fixed an empty list item or an ordered list not starting at 1 interrupting a paragraph that contains only link reference definitions; for example, `[a]: /u` followed by `2. x` on the next line now produces a paragraph instead of a list (#1179)
+- Fixed an ordered list starting at 1 but written with leading zeros, such as `01.`, not being able to interrupt a paragraph (#1179)
+- Fixed one `<…>` link destination that failed to parse, for example because it contained a `<` or a line break, preventing every later `<…>` destination in the same paragraph from being parsed (#1179)
+- Fixed inline HTML comments, processing instructions, CDATA sections, ATX heading closing sequences, GFM email and URL autolinks, and footnote references taking quadratic time on certain inputs when PCRE's JIT compiler is disabled (`pcre.jit=0`), which could be abused to cause a denial of service (GHSA-jj45-w5cj-2hc8)
+- Fixed an inline HTML declaration followed by a long run of letters in a paragraph of about 500KB or more taking about a minute to parse with default settings (PCRE JIT enabled), which could be abused to cause a denial of service (GHSA-jj45-w5cj-2hc8)
+- Fixed a line with many `www.` or `http://` prefixes taking quadratic time with the GFM autolink extension on PHP versions before 8.3, which could be abused to cause a denial of service (GHSA-jj45-w5cj-2hc8)
+- Fixed long URL autolinks (from about 12KB with PCRE JIT enabled) being only partly linked, or later URL autolinks on the same line being left as text, when the URL regex exceeded PCRE's limits (GHSA-jj45-w5cj-2hc8)
+- Fixed GFM email autolinks treating non-ASCII letters that match `[A-Za-z]` case-insensitively, such as the Kelvin sign and long s, as part of the address and swallowing the text that follows; such characters are no longer part of an address
+
+## [2.10.8] - 2026-11-24
+
+### Changed
+- `max_delimiters_per_line` now counts each delimiter character instead of each run of delimiters, so `**` counts as 2 and a run of 50 underscores counts as 50; if you set a low limit, you may need to raise it
+- Attribute lists longer than 8192 bytes are no longer parsed by `AttributesExtension`
+- In an unquoted attribute value, a `}` now ends the attribute list unless another `}` follows in the same value; for example, `{a={1,2} #b}` now sets `a="{1,2"` and leaves ` #b}` as text. Quote values that contain `}`. Adjacent unquoted lists such as `{a=b}{c=d}` are now parsed as two lists instead of one
+- Malformed attribute lists such as `{a=ba=b}` and `{.a =b}` are now left as text; previously they were partially parsed and the rest silently dropped
+
+### Fixed
+- Fixed `max_delimiters_per_line` not limiting long runs of delimiters, allowing a single pair of very long `_` or `*` runs to produce deeply-nested emphasis that takes quadratic time to render, which could be abused to cause a denial of service (GHSA-h4px-59g8-q37c)
+- Fixed the `AttributesExtension` backtracking excessively when a paragraph or line contains many `{` that don't form a valid attribute list, which could be abused to cause a denial of service (GHSA-8q9g-2c37-97xp)
+- Fixed a line such as `[foo]: /url [bar]: /other` being parsed as a link reference definition for `bar` instead of a paragraph (#1174)
+- Fixed `AttributesExtension` throwing an error or rendering `class="1"` when given `class=true`; `class=true` and `id=true` now set the literal value `true` instead of a boolean attribute
+- Fixed `AttributesExtension` dropping attributes written with a space before `=` (`{x =true}`), and keeping the quotes in a value written with a space after `=` (`{x= "a b"}`)
+- Fixed `HeadingPermalinkExtension` throwing a `TypeError` when `apply_id_to_heading` is enabled and a heading's existing `id` attribute is not a string; an empty or non-string `id` is now replaced with the generated slug
+
+## [2.10.7] - 2026-10-31
+
+### Fixed
+- Fixed `AutolinkExtension` keeping trailing punctuation inside very long URLs containing long runs of punctuation, and removed the excessive regex backtracking that caused it (#1170)
+
+## [2.10.6] - 2026-10-30
+
+### Fixed
+- Fixed `ExternalLinkExtension` not treating some links as external when browsers would navigate to an external host, such as `https:///example.com`, `http:example.com`, or `///example.com`; hosts are now determined the way browsers do (#1169)
+
+## [2.10.5] - 2026-10-30
+
+### Fixed
+- Fixed link reference definitions keeping a partially parsed title when the title on the following line is never closed or is followed by other text; the definition now has no title, as the spec requires (#1162)
+- Fixed task list items being recognized when the `[ ]` or `[x]` marker is directly followed by other content (`- [x]done`); the GFM spec requires whitespace after the marker (#1164)
+- Fixed the content indentation of a list item whose content is a single character after two to four spaces (`-  a`): it was computed as if one space followed the marker, so the next line could be read as part of the item, nesting a following item inside it (#1163)
+- Fixed a table inside a block quote or list item absorbing the lines that follow it as table rows when those lines are lazy continuation lines (not prefixed with `>` or indented); they now end the container as in GitHub's `cmark-gfm` (#1165)
+- Fixed link reference definitions accepting an unescaped `(` inside a parenthesized title (#1168)
+
 ## [2.10.4] - 2026-10-17
 
 ### Fixed
@@ -865,7 +1103,26 @@ No changes were introduced since the previous release.
     - Alternative 1: Use `CommonMarkConverter` or `GithubFlavoredMarkdownConverter` if you don't need to customize the environment
     - Alternative 2: Instantiate a new `Environment` and add the necessary extensions yourself
 
-[unreleased]: https://github.com/thephpleague/commonmark/compare/2.10.4...HEAD
+[unreleased]: https://github.com/thephpleague/commonmark/compare/2.12.0...HEAD
+[2.12.0]: https://github.com/thephpleague/commonmark/compare/2.11.5...2.12.0
+[2.11.5]: https://github.com/thephpleague/commonmark/compare/2.11.4...2.11.5
+[2.11.4]: https://github.com/thephpleague/commonmark/compare/2.11.3...2.11.4
+[2.11.3]: https://github.com/thephpleague/commonmark/compare/2.11.2...2.11.3
+[2.11.2]: https://github.com/thephpleague/commonmark/compare/2.11.1...2.11.2
+[2.11.1]: https://github.com/thephpleague/commonmark/compare/2.11.0...2.11.1
+[2.11.0]: https://github.com/thephpleague/commonmark/compare/2.10.16...2.11.0
+[2.10.16]: https://github.com/thephpleague/commonmark/compare/2.10.15...2.10.16
+[2.10.15]: https://github.com/thephpleague/commonmark/compare/2.10.14...2.10.15
+[2.10.14]: https://github.com/thephpleague/commonmark/compare/2.10.13...2.10.14
+[2.10.13]: https://github.com/thephpleague/commonmark/compare/2.10.12...2.10.13
+[2.10.12]: https://github.com/thephpleague/commonmark/compare/2.10.11...2.10.12
+[2.10.11]: https://github.com/thephpleague/commonmark/compare/2.10.10...2.10.11
+[2.10.10]: https://github.com/thephpleague/commonmark/compare/2.10.9...2.10.10
+[2.10.9]: https://github.com/thephpleague/commonmark/compare/2.10.8...2.10.9
+[2.10.8]: https://github.com/thephpleague/commonmark/compare/2.10.7...2.10.8
+[2.10.7]: https://github.com/thephpleague/commonmark/compare/2.10.6...2.10.7
+[2.10.6]: https://github.com/thephpleague/commonmark/compare/2.10.5...2.10.6
+[2.10.5]: https://github.com/thephpleague/commonmark/compare/2.10.4...2.10.5
 [2.10.4]: https://github.com/thephpleague/commonmark/compare/2.10.3...2.10.4
 [2.10.3]: https://github.com/thephpleague/commonmark/compare/2.10.2...2.10.3
 [2.10.2]: https://github.com/thephpleague/commonmark/compare/2.10.1...2.10.2

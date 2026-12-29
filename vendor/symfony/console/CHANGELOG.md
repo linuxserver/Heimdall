@@ -1,6 +1,32 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Add `CommandInvocation` and the `%command.invocation%` help placeholder to include the Symfony CLI launcher, or `php` when the script is not executable
+ * Add `CompletionSuggestions::suggestPaths()`, `suggestDirectories()` and `getPathSuggestion()` to let the shell complete file system paths, as `InputFile` arguments and options now do
+ * Pass the `CompletionSuggestions` to the `suggestedValues` closures of arguments and options
+ * List the accepted values of `#[Argument]` and `#[Option]` inputs mapped to backed enums in their description, e.g. `[possible values: pending, paid]`
+ * Map `#[Argument]` and `#[Option]` arrays to backed enums when their PHPDoc narrows them, e.g. `@param list<Suit> $suits` or `@var Suit[]`
+ * Add `LockableTrait::setLockFactory()`, autowired with the lock factory of the resource named `console` when the app declares one
+ * Allow `#[AsCommand]` to list `InputOption`s to add after the ones the parameters of the command declare
+ * Register a class-level `#[AsCommand]` without `__invoke()` as the command grouping its method-level ones
+ * Add docker-style sub-commands, resolved as command trees from the registered names: `cache clear` runs `cache:clear`, with per-level options, help and completion
+ * Add `CommandChain` and `Application::getCommandChain()` to read the resolved commands and the input bound at each level
+ * Collapse the commands below a registered command to that command's line in the application listing, and list a command's sub-commands in its help
+ * Add `InputDefinition::setIgnoreExtraArguments()`, `ArgvInput::getUnparsedTokens()` and `ArrayInput::getUnparsedTokens()` to stop parsing on the first extra argument and retrieve the remaining tokens
+ * Add `UnexpectedArgumentException`, thrown when an input has more arguments than its definition expects
+ * Bind positional `ArrayInput` parameters to the argument slots in order
+ * Allow reading several files at once through a variadic `InputFile` or `InputFile[]`-typed `#[Argument]`/`#[Option]`, the `FileQuestion` `multiple` option, and `SymfonyStyle::askFiles()`
+ * Add `InputOption::HIDDEN` and `InputOption::DEPRECATED` modes
+ * Allow a callable for the `description` and `help` options of `#[AsCommand]`, and for the `description` option of `#[Argument]` and `#[Option]`
+ * Add `GitlabCiReporter` to emit reports in the GitLab Code Quality format
+ * Wrap the descriptions in `TextDescriptor` output to the terminal width; pass the `terminal_width` describe option to control it
+ * Allow union and intersection type-hints when autowiring arguments of invokable commands
+ * Add the `$ttl` parameter to `LockableTrait::lock()`
+ * Exit with 128 + the signal number (e.g. `130` for a Ctrl+C) instead of `0` when a signal stops the application; `ConsoleSignalEvent::getExitCode()` and the `$previousExitCode` argument of `SignalableCommandInterface::handleSignal()` start with this code
+
 8.1
 ---
 

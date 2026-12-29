@@ -12,6 +12,12 @@ use Psr\Http\Message\RequestInterface;
 /**
  * Send an authenticated request.
  *
+ * If you configure this plugin together with the RedirectPlugin, make sure to configure its redirect_target properly
+ * or limit this plugin to trusted hosts with the RequestMatcherPlugin. Otherwise, you risk leaking credentials to
+ * malicious hosts.
+ *
+ * @see RedirectPlugin
+ *
  * @author Joel Wurtz <joel.wurtz@gmail.com>
  */
 final class AuthenticationPlugin implements Plugin

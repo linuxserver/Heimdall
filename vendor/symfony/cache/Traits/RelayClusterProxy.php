@@ -14,6 +14,12 @@ namespace Symfony\Component\Cache\Traits;
 use Symfony\Component\Cache\Traits\Relay\RelayCluster20Trait;
 use Symfony\Component\Cache\Traits\Relay\RelayCluster21Trait;
 use Symfony\Component\Cache\Traits\Relay\RelayCluster30Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster40Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster50Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster502Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster61Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster62Trait;
+use Symfony\Component\Cache\Traits\Relay\RelayCluster63Trait;
 use Symfony\Component\VarExporter\LazyObjectInterface;
 use Symfony\Contracts\Service\ResetInterface;
 
@@ -32,6 +38,12 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     use RelayCluster20Trait;
     use RelayCluster21Trait;
     use RelayCluster30Trait;
+    use RelayCluster40Trait;
+    use RelayCluster50Trait;
+    use RelayCluster502Trait;
+    use RelayCluster61Trait;
+    use RelayCluster62Trait;
+    use RelayCluster63Trait;
 
     public function __construct($name, $seeds = null, $connect_timeout = 0, $command_timeout = 0, $persistent = false, #[\SensitiveParameter] $auth = null, $context = null)
     {
@@ -113,19 +125,9 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->bgsave(...\func_get_args());
     }
 
-    public function bitcount($key, $start = 0, $end = -1, $by_bit = false): \Relay\Cluster|false|int
-    {
-        return $this->initializeLazyObject()->bitcount(...\func_get_args());
-    }
-
     public function bitop($operation, $dstkey, $srckey, ...$other_keys): \Relay\Cluster|false|int
     {
         return $this->initializeLazyObject()->bitop(...\func_get_args());
-    }
-
-    public function bitpos($key, $bit, $start = null, $end = null, $by_bit = false): \Relay\Cluster|false|int
-    {
-        return $this->initializeLazyObject()->bitpos(...\func_get_args());
     }
 
     public function blmove($srckey, $dstkey, $srcpos, $dstpos, $timeout): \Relay\Cluster|false|string|null
@@ -278,11 +280,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->evalsha_ro(...\func_get_args());
     }
 
-    public function exec(): array|false
-    {
-        return $this->initializeLazyObject()->exec(...\func_get_args());
-    }
-
     public function exists(...$keys): \Relay\Cluster|bool|int
     {
         return $this->initializeLazyObject()->exists(...\func_get_args());
@@ -293,11 +290,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->expire(...\func_get_args());
     }
 
-    public function expireat($key, $timestamp): \Relay\Cluster|bool
-    {
-        return $this->initializeLazyObject()->expireat(...\func_get_args());
-    }
-
     public function expiretime($key): \Relay\Cluster|false|int
     {
         return $this->initializeLazyObject()->expiretime(...\func_get_args());
@@ -306,16 +298,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function flushSlotCache(): bool
     {
         return $this->initializeLazyObject()->flushSlotCache(...\func_get_args());
-    }
-
-    public function flushall($key_or_address, $sync = null): \Relay\Cluster|bool
-    {
-        return $this->initializeLazyObject()->flushall(...\func_get_args());
-    }
-
-    public function flushdb($key_or_address, $sync = null): \Relay\Cluster|bool
-    {
-        return $this->initializeLazyObject()->flushdb(...\func_get_args());
     }
 
     public function fullscan($match = null, $count = 0, $type = null): \Generator|false
@@ -643,11 +625,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->lmpop(...\func_get_args());
     }
 
-    public function lpop($key, $count = 1): mixed
-    {
-        return $this->initializeLazyObject()->lpop(...\func_get_args());
-    }
-
     public function lpos($key, $value, $options = null): mixed
     {
         return $this->initializeLazyObject()->lpos(...\func_get_args());
@@ -721,16 +698,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function persist($key): \Relay\Cluster|bool
     {
         return $this->initializeLazyObject()->persist(...\func_get_args());
-    }
-
-    public function pexpire($key, $milliseconds): \Relay\Cluster|bool
-    {
-        return $this->initializeLazyObject()->pexpire(...\func_get_args());
-    }
-
-    public function pexpireat($key, $timestamp_ms): \Relay\Cluster|bool
-    {
-        return $this->initializeLazyObject()->pexpireat(...\func_get_args());
     }
 
     public function pexpiretime($key): \Relay\Cluster|false|int
@@ -818,11 +785,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->role(...\func_get_args());
     }
 
-    public function rpop($key, $count = 1): mixed
-    {
-        return $this->initializeLazyObject()->rpop(...\func_get_args());
-    }
-
     public function rpoplpush($srckey, $dstkey): mixed
     {
         return $this->initializeLazyObject()->rpoplpush(...\func_get_args());
@@ -871,11 +833,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function sdiffstore($key, ...$other_keys): \Relay\Cluster|false|int
     {
         return $this->initializeLazyObject()->sdiffstore(...\func_get_args());
-    }
-
-    public function set($key, $value, $options = null): \Relay\Cluster|bool|string
-    {
-        return $this->initializeLazyObject()->set(...\func_get_args());
     }
 
     public function setOption($option, $value): bool
@@ -941,26 +898,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function smove($srckey, $dstkey, $member): \Relay\Cluster|bool
     {
         return $this->initializeLazyObject()->smove(...\func_get_args());
-    }
-
-    public function sort($key, $options = []): \Relay\Cluster|array|false|int
-    {
-        return $this->initializeLazyObject()->sort(...\func_get_args());
-    }
-
-    public function sort_ro($key, $options = []): \Relay\Cluster|array|false|int
-    {
-        return $this->initializeLazyObject()->sort_ro(...\func_get_args());
-    }
-
-    public function spop($key, $count = 1): mixed
-    {
-        return $this->initializeLazyObject()->spop(...\func_get_args());
-    }
-
-    public function srandmember($key, $count = 1): mixed
-    {
-        return $this->initializeLazyObject()->srandmember(...\func_get_args());
     }
 
     public function srem($key, $member, ...$members): \Relay\Cluster|false|int
@@ -1053,34 +990,9 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->vdim(...\func_get_args());
     }
 
-    public function vemb($key, $element, $raw = false): \Relay\Cluster|array|false
-    {
-        return $this->initializeLazyObject()->vemb(...\func_get_args());
-    }
-
-    public function vgetattr($key, $element, $raw = false): \Relay\Cluster|array|false|string
-    {
-        return $this->initializeLazyObject()->vgetattr(...\func_get_args());
-    }
-
-    public function vinfo($key): \Relay\Cluster|array|false
-    {
-        return $this->initializeLazyObject()->vinfo(...\func_get_args());
-    }
-
     public function vismember($key, $element): \Relay\Cluster|bool
     {
         return $this->initializeLazyObject()->vismember(...\func_get_args());
-    }
-
-    public function vlinks($key, $element, $withscores): \Relay\Cluster|array|false
-    {
-        return $this->initializeLazyObject()->vlinks(...\func_get_args());
-    }
-
-    public function vrandmember($key, $count = 0): \Relay\Cluster|array|false|string
-    {
-        return $this->initializeLazyObject()->vrandmember(...\func_get_args());
     }
 
     public function vrange($key, $min, $max, $count = -1): \Relay\Cluster|array|false
@@ -1121,11 +1033,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function xackdel($key, $group, $ids, $mode = null): \Relay\Cluster|array|false
     {
         return $this->initializeLazyObject()->xackdel(...\func_get_args());
-    }
-
-    public function xadd($key, $id, $values, $maxlen = 0, $approx = false, $nomkstream = false): \Relay\Cluster|false|string
-    {
-        return $this->initializeLazyObject()->xadd(...\func_get_args());
     }
 
     public function xautoclaim($key, $group, $consumer, $min_idle, $start, $count = -1, $justid = false): \Relay\Cluster|array|bool
@@ -1176,11 +1083,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function xread($streams, $count = -1, $block = -1): \Relay\Cluster|array|bool|null
     {
         return $this->initializeLazyObject()->xread(...\func_get_args());
-    }
-
-    public function xreadgroup($key, $consumer, $streams, $count = 1, $block = 1): \Relay\Cluster|array|bool|null
-    {
-        return $this->initializeLazyObject()->xreadgroup(...\func_get_args());
     }
 
     public function xrevrange($key, $end, $start, $count = -1): \Relay\Cluster|array|bool
@@ -1253,16 +1155,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->zmscore(...\func_get_args());
     }
 
-    public function zpopmax($key, $count = 1): \Relay\Cluster|array|false
-    {
-        return $this->initializeLazyObject()->zpopmax(...\func_get_args());
-    }
-
-    public function zpopmin($key, $count = 1): \Relay\Cluster|array|false
-    {
-        return $this->initializeLazyObject()->zpopmin(...\func_get_args());
-    }
-
     public function zrandmember($key, $options = null): mixed
     {
         return $this->initializeLazyObject()->zrandmember(...\func_get_args());
@@ -1286,11 +1178,6 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
     public function zrangestore($dstkey, $srckey, $start, $end, $options = null): \Relay\Cluster|false|int
     {
         return $this->initializeLazyObject()->zrangestore(...\func_get_args());
-    }
-
-    public function zrank($key, $rank, $withscore = false): \Relay\Cluster|array|false|int
-    {
-        return $this->initializeLazyObject()->zrank(...\func_get_args());
     }
 
     public function zrem($key, ...$args): \Relay\Cluster|false|int
@@ -1328,19 +1215,9 @@ class RelayClusterProxy extends \Relay\Cluster implements ResetInterface, LazyOb
         return $this->initializeLazyObject()->zrevrangebyscore(...\func_get_args());
     }
 
-    public function zrevrank($key, $rank, $withscore = false): \Relay\Cluster|array|false|int
-    {
-        return $this->initializeLazyObject()->zrevrank(...\func_get_args());
-    }
-
     public function zscan($key, &$iterator, $match = null, $count = 0): array|false
     {
         return $this->initializeLazyObject()->zscan($key, $iterator, ...\array_slice(\func_get_args(), 2));
-    }
-
-    public function zscore($key, $member): \Relay\Cluster|false|float
-    {
-        return $this->initializeLazyObject()->zscore(...\func_get_args());
     }
 
     public function zunion($keys, $weights = null, $options = null): \Relay\Cluster|array|false

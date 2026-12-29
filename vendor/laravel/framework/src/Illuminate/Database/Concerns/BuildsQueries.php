@@ -21,6 +21,9 @@ use InvalidArgumentException;
 use RuntimeException;
 use SortDirection;
 
+use function is_null;
+use function is_string;
+
 /**
  * @template TValue
  *
@@ -92,8 +95,8 @@ trait BuildsQueries
     {
         $collection = new Collection;
 
-        $this->chunk($count, function ($items) use ($collection, $callback) {
-            $items->each(function ($item) use ($collection, $callback) {
+        $this->chunk($count, function ($items) use ($collection, $callback): void {
+            $items->each(function ($item) use ($collection, $callback): void {
                 $collection->push($callback($item));
             });
         });
@@ -491,11 +494,13 @@ trait BuildsQueries
         $orders = $this->ensureOrderForCursorPagination(! is_null($cursor) && $cursor->pointsToPreviousItems());
 
         if (! is_null($cursor)) {
-            $addCursorConditions = function (self $builder, $previousColumn, $originalColumn, $i) use (&$addCursorConditions, $cursor, $orders) {
+            $addCursorConditions = function (self $builder, $previousColumn, $originalColumn, $i, $source = null) use (&$addCursorConditions, $cursor, $orders): void {
+                $source ??= $this;
+
                 $unionBuilders = $builder->getUnionBuilders();
 
                 if (! is_null($previousColumn)) {
-                    $originalColumn ??= $this->getOriginalColumnNameForCursorPagination($this, $previousColumn);
+                    $originalColumn ??= $this->getOriginalColumnNameForCursorPagination($source, $previousColumn);
 
                     $builder->where(
                         $originalColumn !== $previousColumn && Str::contains($originalColumn, ['(', ')']) ? new Expression($originalColumn) : $originalColumn,
@@ -503,7 +508,7 @@ trait BuildsQueries
                         $cursor->parameter($previousColumn)
                     );
 
-                    $unionBuilders->each(function ($unionBuilder) use ($previousColumn, $cursor) {
+                    $unionBuilders->each(function ($unionBuilder) use ($previousColumn, $cursor): void {
                         $unionBuilder->where(
                             $this->getOriginalColumnNameForCursorPagination($unionBuilder, $previousColumn),
                             '=',
@@ -512,10 +517,10 @@ trait BuildsQueries
                     });
                 }
 
-                $builder->where(function (self $secondBuilder) use ($addCursorConditions, $cursor, $orders, $i, $unionBuilders) {
+                $builder->where(function (self $secondBuilder) use ($addCursorConditions, $cursor, $orders, $i, $unionBuilders, $source): void {
                     ['column' => $column, 'direction' => $direction] = $orders[$i];
 
-                    $originalColumn = $this->getOriginalColumnNameForCursorPagination($this, $column);
+                    $originalColumn = $this->getOriginalColumnNameForCursorPagination($source, $column);
 
                     $secondBuilder->where(
                         $originalColumn !== $column && Str::contains($originalColumn, ['(', ')']) ? new Expression($originalColumn) : $originalColumn,
@@ -524,23 +529,23 @@ trait BuildsQueries
                     );
 
                     if ($i < $orders->count() - 1) {
-                        $secondBuilder->orWhere(function (self $thirdBuilder) use ($addCursorConditions, $column, $originalColumn, $i) {
-                            $addCursorConditions($thirdBuilder, $column, $originalColumn, $i + 1);
+                        $secondBuilder->orWhere(function (self $thirdBuilder) use ($addCursorConditions, $column, $originalColumn, $i, $source): void {
+                            $addCursorConditions($thirdBuilder, $column, $originalColumn, $i + 1, $source);
                         });
                     }
 
-                    $unionBuilders->each(function ($unionBuilder) use ($column, $direction, $cursor, $i, $orders, $addCursorConditions) {
-                        $originalColumn = $this->getOriginalColumnNameForCursorPagination($unionBuilder, $column);
-                        $unionBuilder->where(function ($unionBuilder) use ($column, $direction, $cursor, $i, $orders, $addCursorConditions, $originalColumn) {
+                    $unionBuilders->each(function ($union) use ($column, $direction, $cursor, $i, $orders, $addCursorConditions): void {
+                        $originalColumn = $this->getOriginalColumnNameForCursorPagination($union, $column);
+                        $union->where(function ($unionBuilder) use ($column, $direction, $cursor, $i, $orders, $addCursorConditions, $originalColumn, $union): void {
                             $unionBuilder->where(
-                                $originalColumn,
+                                $originalColumn !== $column && Str::contains($originalColumn, ['(', ')']) ? new Expression($originalColumn) : $originalColumn,
                                 $direction === 'asc' ? '>' : '<',
                                 $cursor->parameter($column)
                             );
 
                             if ($i < $orders->count() - 1) {
-                                $unionBuilder->orWhere(function (self $fourthBuilder) use ($addCursorConditions, $column, $originalColumn, $i) {
-                                    $addCursorConditions($fourthBuilder, $column, $originalColumn, $i + 1);
+                                $unionBuilder->orWhere(function (self $fourthBuilder) use ($addCursorConditions, $column, $originalColumn, $i, $union): void {
+                                    $addCursorConditions($fourthBuilder, $column, $originalColumn, $i + 1, $union);
                                 });
                             }
                         });
@@ -553,7 +558,7 @@ trait BuildsQueries
             // The cursor constraints were added to the union queries, so their bindings need to be collected again...
             $this->setBindings([], 'union');
 
-            $this->getUnionBuilders()->each(function ($unionBuilder) {
+            $this->getUnionBuilders()->each(function ($unionBuilder): void {
                 $this->addBinding($unionBuilder->getBindings(), 'union');
             });
         }
@@ -571,7 +576,6 @@ trait BuildsQueries
      * Get the original column name of the given column, without any aliasing.
      *
      * @param  \Illuminate\Database\Query\Builder|\Illuminate\Database\Eloquent\Builder<*>  $builder
-     * @param  string  $parameter
      * @return string
      */
     protected function getOriginalColumnNameForCursorPagination($builder, string $parameter)

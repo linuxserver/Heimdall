@@ -6,6 +6,24 @@ All notable changes to this project will be documented in this file.
 The format is based on [Keep a Changelog](http://keepachangelog.com/en/1.0.0/)
 and this project adheres to [Semantic Versioning](http://semver.org/spec/v2.0.0.html).
 
+## [1.17.0] - 2026-12-28
+
+- Migrated the test suite from phpspec to PHPUnit.
+- Security: `Cookie::matchDomain()` only matches the cookie domain and its subdomains. Previously, a cookie for
+  `example.com` also matched `attacker-example.com`.
+- Fixed `CurlCommandFormatter` to generate commands that are safe to paste into a shell: The request method is escaped,
+  and the body is passed with `--data-raw` instead of `--data`, because curl uploads the content of a local file if the
+  value of `--data` starts with `@`.
+- Fixed `CurlCommandFormatter` for `GET` requests with a body: The command now specifies the method, because curl
+  otherwise sends a `POST` request.
+- Fixed `SimpleFormatter` to not print the user info of the URI (`https://user:password@example.com`), to avoid passwords
+  in log files.
+
+## [1.16.2] - 2024-10-02
+
+- Avoid error when reading 0 bytes from BufferedStream.
+- Test with PHP 8.3 and 8.4.
+
 ## [1.16.1] - 2024-03-07
 
 - Adjust phpdoc to avoid warnings about return types.

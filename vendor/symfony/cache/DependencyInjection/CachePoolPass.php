@@ -12,10 +12,14 @@
 namespace Symfony\Component\Cache\DependencyInjection;
 
 use Symfony\Component\Cache\Adapter\AbstractAdapter;
+use Symfony\Component\Cache\Adapter\ApcuAdapter;
 use Symfony\Component\Cache\Adapter\ArrayAdapter;
 use Symfony\Component\Cache\Adapter\ChainAdapter;
+use Symfony\Component\Cache\Adapter\FilesystemAdapter;
+use Symfony\Component\Cache\Adapter\FilesystemTagAwareAdapter;
 use Symfony\Component\Cache\Adapter\NullAdapter;
 use Symfony\Component\Cache\Adapter\ParameterNormalizer;
+use Symfony\Component\Cache\Adapter\PhpFilesAdapter;
 use Symfony\Component\Cache\Adapter\TagAwareAdapter;
 use Symfony\Component\Cache\Messenger\EarlyExpirationDispatcher;
 use Symfony\Component\Cache\PruneableInterface;
@@ -31,8 +35,17 @@ use Symfony\Component\DependencyInjection\Reference;
  */
 class CachePoolPass implements CompilerPassInterface
 {
+    private const ADAPTERS_WITHOUT_PROVIDER = [ApcuAdapter::class, ArrayAdapter::class, FilesystemAdapter::class, FilesystemTagAwareAdapter::class, NullAdapter::class, PhpFilesAdapter::class];
+
     public function process(ContainerBuilder $container): void
     {
+        if ($container->hasDefinition('.cache.configured_pools')) {
+            foreach ($container->getDefinition('.cache.configured_pools')->getArgument(0) as $id => $definition) {
+                $container->setDefinition($id, $definition);
+            }
+            $container->removeDefinition('.cache.configured_pools');
+        }
+
         if ($container->hasParameter('cache.prefix.seed')) {
             $seed = $container->getParameterBag()->resolveValue($container->getParameter('cache.prefix.seed'));
         } else {
@@ -58,10 +71,12 @@ class CachePoolPass implements CompilerPassInterface
                 continue;
             }
             $class = $adapter->getClass();
+            $factory = $adapter->getFactory();
             $providers = $adapter->getArguments();
             while ($adapter instanceof ChildDefinition) {
                 $adapter = $container->findDefinition($adapter->getParent());
                 $class = $class ?: $adapter->getClass();
+                $factory = $factory ?: $adapter->getFactory();
                 $providers += $adapter->getArguments();
                 if ($t = $adapter->getTag('cache.pool')) {
                     $tags[0] += $t[0];
@@ -87,6 +102,16 @@ class CachePoolPass implements CompilerPassInterface
             $marshallerServiceId = $tags[0]['marshaller'] ?? null;
             unset($tags[0]['clearer'], $tags[0]['name'], $tags[0]['marshaller']);
 
+            // count the env vars of ignored attributes, so that the dumper doesn't report them as unused
+            if (\in_array($class, self::ADAPTERS_WITHOUT_PROVIDER, true) || [AbstractAdapter::class, 'createSystemCache'] === $factory) {
+                $container->resolveEnvPlaceholders($tags[0]['provider'] ?? null);
+                unset($tags[0]['provider']);
+            }
+            if (NullAdapter::class === $class) {
+                $container->resolveEnvPlaceholders($tags[0]['default_lifetime'] ?? null);
+                unset($tags[0]['default_lifetime']);
+            }
+
             if (isset($tags[0]['provider'])) {
                 $tags[0]['provider'] = new Reference(static::getServiceProvider($container, $tags[0]['provider']));
             }
@@ -99,7 +124,8 @@ class CachePoolPass implements CompilerPassInterface
                     if ($adapter instanceof ChildDefinition) {
                         $chainedPool = clone $adapter;
                     } else {
-                        $chainedPool = $adapter = new ChildDefinition($adapter);
+                        // a parent chain lists its adapters as references
+                        $chainedPool = $adapter = new ChildDefinition((string) $adapter);
                     }
 
                     $chainedTags = [\is_int($provider) ? [] : ['provider' => $provider]];
@@ -119,7 +145,7 @@ class CachePoolPass implements CompilerPassInterface
 
                     $i = 0;
 
-                    if (isset($chainedTags[0]['provider'])) {
+                    if (isset($chainedTags[0]['provider']) && !\in_array($chainedClass, self::ADAPTERS_WITHOUT_PROVIDER, true)) {
                         $chainedPool->replaceArgument($i++, new Reference(static::getServiceProvider($container, $chainedTags[0]['provider'])));
                     }
 
@@ -127,7 +153,7 @@ class CachePoolPass implements CompilerPassInterface
                         $chainedPool->replaceArgument($i++, $tags[0]['namespace']);
                     }
 
-                    if (isset($tags[0]['default_lifetime'])) {
+                    if (isset($tags[0]['default_lifetime']) && NullAdapter::class !== $chainedClass) {
                         $defaultLifetime = $tags[0]['default_lifetime'];
 
                         if (!is_numeric($defaultLifetime)) {
@@ -146,7 +172,12 @@ class CachePoolPass implements CompilerPassInterface
                         }
                     }
 
-                    $adapters[] = $chainedPool;
+                    if ($tags[0]['reset'] ?? false) {
+                        $this->addResetTag($chainedPool, $chainedTags[0]['reset'] ?? null);
+                    }
+
+                    $container->setDefinition($chainedId = '.'.$id.'.chained.'.\count($adapters), $chainedPool->setPublic(false)->setShared($pool->isShared()));
+                    $adapters[] = new Reference($chainedId);
                 }
 
                 $pool->replaceArgument(0, $adapters);
@@ -160,9 +191,7 @@ class CachePoolPass implements CompilerPassInterface
                 if (!isset($tags[0][$attr])) {
                     // no-op
                 } elseif ('reset' === $attr) {
-                    if ($tags[0][$attr]) {
-                        $pool->addTag('kernel.reset', ['method' => $tags[0][$attr]]);
-                    }
+                    $this->addResetTag($pool, $tags[0][$attr]);
                 } elseif ('early_expiration_message_bus' === $attr) {
                     $needsMessageHandler = true;
                     $pool->addMethodCall('setCallbackWrapper', [(new Definition(EarlyExpirationDispatcher::class))
@@ -245,6 +274,15 @@ class CachePoolPass implements CompilerPassInterface
 
         if ($container->hasDefinition('console.command.cache_pool_delete')) {
             $container->getDefinition('console.command.cache_pool_delete')->addArgument($allPoolsKeys);
+        }
+    }
+
+    private function addResetTag(Definition $definition, mixed $method): void
+    {
+        if ('reset' === $method) {
+            $definition->addTag('kernel.reset', ['method' => 'reset', 'on_shutdown' => 'flag']);
+        } elseif ($method) {
+            $definition->addTag('kernel.reset', ['method' => $method]);
         }
     }
 

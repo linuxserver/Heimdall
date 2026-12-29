@@ -283,7 +283,10 @@ trait AbstractAdapterTrait
         return $wasEnabled;
     }
 
-    public function reset(): void
+    /**
+     * @param bool $shutdown Whether the pool is being shut down
+     */
+    public function reset(/* bool $shutdown = false */): void
     {
         if ($this->deferred) {
             $this->commit();
@@ -366,7 +369,7 @@ trait AbstractAdapterTrait
         if (\is_string($key) && isset($this->ids[$key])) {
             $id = $this->ids[$key];
         } else {
-            \assert('' !== CacheItem::validateKey($key));
+            CacheItem::validateKey($key);
             $this->ids[$key] = $key;
 
             if (\count($this->ids) > 1000) {

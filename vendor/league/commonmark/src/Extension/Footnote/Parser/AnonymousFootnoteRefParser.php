@@ -31,20 +31,78 @@ final class AnonymousFootnoteRefParser implements InlineParserInterface, Environ
     /** @psalm-readonly-allow-private-mutation */
     private TextNormalizerInterface $slugNormalizer;
 
+    /** @psalm-readonly */
+    private BracketScanner $brackets;
+
+    public function __construct()
+    {
+        $this->brackets = new BracketScanner();
+    }
+
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex('\^\[([^\]]+)\]');
+        return InlineParserMatch::regex('\^\[(?!\])');
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $inlineContext->getCursor()->advanceBy($inlineContext->getFullMatchLength());
+        $cursor        = $inlineContext->getCursor();
+        $previousState = $cursor->saveState();
+        $cursor->advanceBy($inlineContext->getFullMatchLength());
 
-        [$label]   = $inlineContext->getSubMatches();
+        $start = $cursor->getPosition();
+        $end   = $this->findEnd($inlineContext);
+        $cursor->restoreState($previousState);
+
+        if ($end === null) {
+            return false;
+        }
+
+        $label = $cursor->getSubstring($start, $end - $start);
+        $cursor->advanceBy($end + 1 - $cursor->getPosition());
+
         $reference = $this->createReference($label);
         $inlineContext->getContainer()->appendChild(new FootnoteRef($reference, $label));
 
         return true;
+    }
+
+    /**
+     * Finds the position of the "]" which ends the note starting at the cursor
+     *
+     * The note may contain bracket pairs, such as links or citations; otherwise it ends at the first "]".
+     * Looking for pairs stops at the next "^[", so that text isn't searched again for each unclosed note.
+     */
+    private function findEnd(InlineParserContext $inlineContext): ?int
+    {
+        $cursor      = $inlineContext->getCursor();
+        $firstCloser = null;
+        $isPairing   = true;
+        $isInPair    = false;
+
+        while ($isPairing || $firstCloser === null) {
+            $bracket = $this->brackets->next($inlineContext);
+            if ($bracket === null) {
+                break;
+            }
+
+            if ($bracket === ']') {
+                $closer = $cursor->getPosition() - 1;
+                if ($isPairing && ! $isInPair) {
+                    return $closer;
+                }
+
+                $firstCloser ??= $closer;
+                $isInPair      = false;
+                $this->brackets->skipLinkDestination($inlineContext);
+            } elseif ($bracket === '^[' || $isInPair) {
+                $isPairing = false;
+            } else {
+                $isInPair = true;
+            }
+        }
+
+        return $firstCloser;
     }
 
     private function createReference(string $label): Reference

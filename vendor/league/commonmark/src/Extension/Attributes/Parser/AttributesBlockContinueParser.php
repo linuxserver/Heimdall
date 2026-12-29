@@ -16,6 +16,7 @@ namespace League\CommonMark\Extension\Attributes\Parser;
 
 use League\CommonMark\Extension\Attributes\Node\Attributes;
 use League\CommonMark\Extension\Attributes\Util\AttributesHelper;
+use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Node\Block\AbstractBlock;
 use League\CommonMark\Parser\Block\AbstractBlockContinueParser;
 use League\CommonMark\Parser\Block\BlockContinue;
@@ -71,8 +72,6 @@ final class AttributesBlockContinueParser extends AbstractBlockContinueParser
 
     public function tryContinue(Cursor $cursor, BlockContinueParserInterface $activeBlockParser): ?BlockContinue
     {
-        $this->hasSubsequentLine = true;
-
         $cursor->advanceToNextNonSpaceOrTab();
 
         // Does this next line also have attributes?
@@ -89,6 +88,8 @@ final class AttributesBlockContinueParser extends AbstractBlockContinueParser
         }
 
         // Okay, so there are no attributes on the next line
+        $this->hasSubsequentLine = true;
+
         // If this next line is blank we know we can't target the next node, it must be a previous one
         if ($cursor->isBlank()) {
             $this->block->setTarget(Attributes::TARGET_PREVIOUS);
@@ -148,8 +149,21 @@ final class AttributesBlockContinueParser extends AbstractBlockContinueParser
 
         // We know this block must apply to the "previous" block, but that could be a sibling or parent,
         // so we check the containing block to see which one it might be.
-        if ($this->block->getTarget() === Attributes::TARGET_PREVIOUS && $this->block->parent() === $this->container) {
+        if ($this->block->getTarget() === Attributes::TARGET_PREVIOUS && $this->block->parent() === $this->container && ! $this->followsFencedCode()) {
             $this->block->setTarget(Attributes::TARGET_PARENT);
         }
+    }
+
+    /**
+     * Whether these attributes directly follow the closing fence of a code block
+     *
+     * Unlike other blocks, fenced code is closed by its own last line, so it's no longer the active block (and
+     * therefore not our container) by the time we see the attributes below it.
+     */
+    private function followsFencedCode(): bool
+    {
+        $previous = $this->block->previous();
+
+        return $previous instanceof FencedCode && $previous->getEndLine() === (int) $this->block->getStartLine() - 1;
     }
 }

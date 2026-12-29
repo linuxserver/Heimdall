@@ -6,7 +6,10 @@ namespace League\CommonMark\Delimiter;
 
 use League\CommonMark\Delimiter\Processor\DelimiterProcessorCollection;
 use League\CommonMark\Delimiter\Processor\DelimiterProcessorInterface;
+use League\CommonMark\Delimiter\Processor\StaggeredDelimiterProcessor;
+use League\CommonMark\Delimiter\Processor\TransparentDelimiterProcessorInterface;
 use League\CommonMark\Node\Inline\Text;
+use League\CommonMark\Parser\Cursor;
 use League\CommonMark\Parser\Inline\InlineParserInterface;
 use League\CommonMark\Parser\Inline\InlineParserMatch;
 use League\CommonMark\Parser\InlineParserContext;
@@ -40,10 +43,7 @@ final class DelimiterParser implements InlineParserInterface
 
         \assert($processor !== null); // Delimiter processor should never be null here
 
-        $charBefore = $cursor->peek(-1);
-        if ($charBefore === null) {
-            $charBefore = "\n";
-        }
+        $charBefore = $cursor->peek(-1) ?? "\n";
 
         while ($cursor->peek($numDelims) === $character) {
             ++$numDelims;
@@ -55,12 +55,19 @@ final class DelimiterParser implements InlineParserInterface
 
         $cursor->advanceBy($numDelims);
 
-        $charAfter = $cursor->getCurrentCharacter();
-        if ($charAfter === null) {
-            $charAfter = "\n";
-        }
+        $charAfter = $cursor->getCurrentCharacter() ?? "\n";
 
         [$canOpen, $canClose] = self::determineCanOpenOrClose($charBefore, $charAfter, $character, $processor);
+
+        // Delimiters can also open or close as if the transparent ones next to them weren't there
+        $charBeforeTransparent = $this->getCharPastTransparentRuns($cursor, -$numDelims - 1, -1, $character);
+        $charAfterTransparent  = $this->getCharPastTransparentRuns($cursor, 0, 1, $character);
+        if ($charBeforeTransparent !== $charBefore || $charAfterTransparent !== $charAfter) {
+            [$canOpenAround, $canCloseAround] = self::determineCanOpenOrClose($charBeforeTransparent, $charAfterTransparent, $character, $processor);
+
+            $canOpen  = $canOpen || $canOpenAround;
+            $canClose = $canClose || $canCloseAround;
+        }
 
         if (! ($canOpen || $canClose)) {
             $inlineContext->getContainer()->appendChild(new Text(\str_repeat($character, $numDelims)));
@@ -78,6 +85,43 @@ final class DelimiterParser implements InlineParserInterface
         $inlineContext->getDelimiterStack()->push($delimiter);
 
         return true;
+    }
+
+    /**
+     * Returns the first character, starting at the given offset, that isn't part of a transparent delimiter run
+     *
+     * This also stops at $character itself, so that no text is scanned more than once per delimiter character.
+     */
+    private function getCharPastTransparentRuns(Cursor $cursor, int $offset, int $direction, string $character): string
+    {
+        while (($char = $cursor->peek($offset)) !== null && $char !== $character) {
+            $processor = $this->collection->getDelimiterProcessor($char);
+            if ($processor === null) {
+                break;
+            }
+
+            $length = 0;
+            while ($cursor->peek($offset) === $char) {
+                $offset += $direction;
+                ++$length;
+            }
+
+            if (! self::isTransparent($processor, $length)) {
+                break;
+            }
+        }
+
+        return $char ?? "\n";
+    }
+
+    private static function isTransparent(DelimiterProcessorInterface $processor, int $length): bool
+    {
+        // One character can have several processors, and the run's length decides which of them is used
+        if ($processor instanceof StaggeredDelimiterProcessor) {
+            $processor = $processor->getProcessorForLength($length);
+        }
+
+        return $processor instanceof TransparentDelimiterProcessorInterface && $length >= $processor->getMinLength();
     }
 
     /**

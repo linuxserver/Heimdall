@@ -21,6 +21,8 @@ use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Terminal;
 use Throwable;
 
+use function is_null;
+use function sprintf;
 use function Termwind\terminal;
 
 #[AsCommand(name: 'queue:work')]
@@ -83,16 +85,11 @@ class WorkCommand extends Command
 
     /**
      * Indicates if the worker's event listeners have been registered.
-     *
-     * @var bool
      */
-    private static $hasRegisteredListeners = false;
+    private static bool $hasRegisteredListeners = false;
 
     /**
      * Create a new queue work command.
-     *
-     * @param  \Illuminate\Queue\Worker  $worker
-     * @param  \Illuminate\Contracts\Cache\Repository  $cache
      */
     public function __construct(Worker $worker, Cache $cache)
     {
@@ -188,33 +185,37 @@ class WorkCommand extends Command
             return;
         }
 
-        $this->laravel['events']->listen(JobProcessing::class, function ($event) {
+        $this->laravel['events']->listen(JobProcessing::class, function ($event): void {
             $this->writeOutput($event->job, 'starting');
         });
 
-        $this->laravel['events']->listen(JobProcessed::class, function ($event) {
+        $this->laravel['events']->listen(JobProcessed::class, function ($event): void {
+            if ($event->job->hasFailed()) {
+                return;
+            }
+
             $this->writeOutput($event->job, 'success');
         });
 
-        $this->laravel['events']->listen(JobReleasedAfterException::class, function ($event) {
+        $this->laravel['events']->listen(JobReleasedAfterException::class, function ($event): void {
             $this->writeOutput($event->job, 'released_after_exception');
         });
 
-        $this->laravel['events']->listen(JobFailed::class, function ($event) {
+        $this->laravel['events']->listen(JobFailed::class, function ($event): void {
             $this->writeOutput($event->job, 'failed', $event->exception);
 
             $this->logFailedJob($event);
         });
 
-        $this->laravel['events']->listen(WorkerQueuePaused::class, function ($event) {
+        $this->laravel['events']->listen(WorkerQueuePaused::class, function ($event): void {
             $this->writeQueueStatus($event->connectionName, $event->queue, 'paused');
         });
 
-        $this->laravel['events']->listen(WorkerQueueResumed::class, function ($event) {
+        $this->laravel['events']->listen(WorkerQueueResumed::class, function ($event): void {
             $this->writeQueueStatus($event->connectionName, $event->queue, 'resumed');
         });
 
-        $this->laravel['events']->listen(WorkerStopping::class, function ($event) {
+        $this->laravel['events']->listen(WorkerStopping::class, function ($event): void {
             $this->writeStopReason($event);
         });
 
@@ -224,9 +225,7 @@ class WorkCommand extends Command
     /**
      * Write the status output for the queue worker for JSON or TTY.
      *
-     * @param  Job  $job
      * @param  string  $status
-     * @param  \Throwable|null  $exception
      * @return void
      */
     protected function writeOutput(Job $job, $status, ?Throwable $exception = null)
@@ -279,7 +278,6 @@ class WorkCommand extends Command
     /**
      * Write the status output for a queue worker that is stopping.
      *
-     * @param  \Illuminate\Queue\Events\WorkerStopping  $event
      * @return void
      */
     protected function writeStopReason(WorkerStopping $event)
@@ -314,7 +312,6 @@ class WorkCommand extends Command
     /**
      * Write the status output for the queue worker.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  string  $status
      * @return void
      */
@@ -346,26 +343,27 @@ class WorkCommand extends Command
         $runTime = $this->runTimeForHumans($this->latestStartedAt);
         $memory = $isVerbose ? round(memory_get_usage(true) / 1024 / 1024, 1).'MB' : '';
 
+        [$result, $color] = match (true) {
+            $status === 'success' && $job->isReleased() => ['RELEASED', 'yellow'],
+            $status === 'success' => ['DONE', 'green'],
+            $status === 'released_after_exception' => ['FAIL', 'yellow'],
+            default => ['FAIL', 'red'],
+        };
+
         $dots = max(terminal()->width() - mb_strlen($job->resolveName()) - (
             $isVerbose ? mb_strlen($job->getJobId()) + mb_strlen($job->getConnectionName()) + mb_strlen($job->getQueue()) + mb_strlen($memory) + 3 : 0
-        ) - mb_strlen($runTime) - 31, 0);
+        ) - mb_strlen($runTime) - mb_strlen($result) - 27, 0);
 
         $this->output->write(' '.str_repeat('<fg=gray>.</>', $dots));
         $this->output->write(" <fg=gray>{$runTime}".($memory ? " {$memory}" : '').'</>');
 
-        $this->output->writeln(match ($status) {
-            'success' => ' <fg=green;options=bold>DONE</>',
-            'released_after_exception' => ' <fg=yellow;options=bold>FAIL</>',
-            default => ' <fg=red;options=bold>FAIL</>',
-        });
+        $this->output->writeln(" <fg={$color};options=bold>{$result}</>");
     }
 
     /**
      * Write the status output for the queue worker in JSON format.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  string  $status
-     * @param  \Throwable|null  $exception
      * @return void
      */
     protected function writeOutputAsJson(Job $job, $status, ?Throwable $exception = null)
@@ -419,7 +417,6 @@ class WorkCommand extends Command
     /**
      * Store a failed job event.
      *
-     * @param  \Illuminate\Queue\Events\JobFailed  $event
      * @return void
      */
     protected function logFailedJob(JobFailed $event)

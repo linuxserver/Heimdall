@@ -302,7 +302,8 @@ final class Cookie
             return false;
         }
 
-        return (bool) preg_match(sprintf('/\b%s$/i', preg_quote($this->domain)), $domain);
+        // Subdomain: the cookie domain must be preceded by a dot. D modifier to avoid issues with newlines.
+        return (bool) preg_match(sprintf('/\.%s$/iD', preg_quote($this->domain, '/')), $domain);
     }
 
     /**

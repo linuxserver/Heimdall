@@ -8,6 +8,9 @@ use InvalidArgumentException;
 use ReflectionException;
 use RuntimeException;
 
+use function is_null;
+use function sprintf;
+
 abstract class Manager
 {
     use RebindsCallbacksToSelf;
@@ -42,8 +45,6 @@ abstract class Manager
 
     /**
      * Create a new manager instance.
-     *
-     * @param  \Illuminate\Contracts\Container\Container  $container
      */
     public function __construct(Container $container)
     {
@@ -54,7 +55,7 @@ abstract class Manager
     /**
      * Get the default driver name.
      *
-     * @return string|null
+     * @return \UnitEnum|string|null
      */
     abstract public function getDefaultDriver();
 
@@ -68,7 +69,7 @@ abstract class Manager
      */
     public function driver($driver = null)
     {
-        $driver = enum_value($driver) ?: $this->getDefaultDriver();
+        $driver = enum_value($driver) ?: enum_value($this->getDefaultDriver());
 
         if (is_null($driver)) {
             throw new InvalidArgumentException(sprintf(
@@ -164,7 +165,6 @@ abstract class Manager
     /**
      * Set the container instance used by the manager.
      *
-     * @param  \Illuminate\Contracts\Container\Container  $container
      * @return $this
      */
     public function setContainer(Container $container)

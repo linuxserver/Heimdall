@@ -43,6 +43,10 @@ trait MessageTrait
             );
         }
 
+        if (\is_numeric($version)) {
+            $version = (string) $version;
+        }
+
         $this->assertProtocolVersion($version);
 
         if ($this->protocol === $version) {

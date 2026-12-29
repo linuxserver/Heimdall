@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\Routing\Loader\Configurator\Traits;
 
+use Symfony\Component\Routing\Controller\RedirectController;
 use Symfony\Component\Routing\Route;
 use Symfony\Component\Routing\RouteCollection;
 
@@ -79,6 +80,18 @@ trait RouteTrait
     }
 
     /**
+     * Adds a condition, combined with the existing one using "and".
+     *
+     * @return $this
+     */
+    final public function addCondition(string $condition): static
+    {
+        $this->route->addCondition($condition);
+
+        return $this;
+    }
+
+    /**
      * Sets the pattern for the host.
      *
      * @return $this
@@ -135,6 +148,42 @@ trait RouteTrait
     }
 
     /**
+     * Sets the template to render with TwigBundle.
+     *
+     * @return $this
+     */
+    final public function template(string $template): static
+    {
+        $this->route->addDefaults(['_template' => $template]);
+
+        return $this;
+    }
+
+    /**
+     * Sets the route to redirect to.
+     *
+     * @return $this
+     */
+    final public function redirectToRoute(string $route): static
+    {
+        $this->route->addDefaults(['_controller' => RedirectController::class.'::redirectAction', 'route' => $route]);
+
+        return $this;
+    }
+
+    /**
+     * Sets the path or URL to redirect to.
+     *
+     * @return $this
+     */
+    final public function redirectTo(string $path): static
+    {
+        $this->route->addDefaults(['_controller' => RedirectController::class.'::urlRedirectAction', 'path' => $path]);
+
+        return $this;
+    }
+
+    /**
      * Adds the "_locale" entry to defaults.
      *
      * @return $this
@@ -166,6 +215,18 @@ trait RouteTrait
     final public function stateless(bool $stateless = true): static
     {
         $this->route->addDefaults(['_stateless' => $stateless]);
+
+        return $this;
+    }
+
+    /**
+     * Adds the "_firewall" entry to defaults.
+     *
+     * @return $this
+     */
+    final public function firewall(string $firewall): static
+    {
+        $this->route->addDefaults(['_firewall' => $firewall]);
 
         return $this;
     }

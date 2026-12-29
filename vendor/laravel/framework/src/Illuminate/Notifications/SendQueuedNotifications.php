@@ -14,11 +14,15 @@ use Illuminate\Queue\Attributes\DeleteWhenMissingModels;
 use Illuminate\Queue\Attributes\FailOnTimeout;
 use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\ReadsQueueAttributes;
+use Illuminate\Queue\Attributes\RetryFor;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Carbon;
 use Illuminate\Support\Collection;
+
+use function is_null;
 
 class SendQueuedNotifications implements ShouldQueue
 {
@@ -97,7 +101,6 @@ class SendQueuedNotifications implements ShouldQueue
      *
      * @param  \Illuminate\Notifications\Notifiable|\Illuminate\Support\Collection  $notifiables
      * @param  \Illuminate\Notifications\Notification  $notification
-     * @param  array|null  $channels
      */
     public function __construct($notifiables, $notification, ?array $channels = null)
     {
@@ -140,7 +143,6 @@ class SendQueuedNotifications implements ShouldQueue
     /**
      * Send the notifications.
      *
-     * @param  \Illuminate\Notifications\ChannelManager  $manager
      * @return void
      */
     public function handle(ChannelManager $manager)
@@ -155,7 +157,7 @@ class SendQueuedNotifications implements ShouldQueue
      */
     public function displayName()
     {
-        return get_class($this->notification);
+        return $this->notification::class;
     }
 
     /**
@@ -195,7 +197,9 @@ class SendQueuedNotifications implements ShouldQueue
     public function retryUntil()
     {
         if (! method_exists($this->notification, 'retryUntil') && ! isset($this->notification->retryUntil)) {
-            return;
+            $retryFor = $this->getAttributeValue($this->notification, RetryFor::class);
+
+            return is_null($retryFor) ? null : Carbon::now()->addSeconds($retryFor);
         }
 
         return $this->notification->retryUntil ?? $this->notification->retryUntil();
@@ -203,8 +207,6 @@ class SendQueuedNotifications implements ShouldQueue
 
     /**
      * Prepare the instance for cloning.
-     *
-     * @return void
      */
     public function __clone()
     {

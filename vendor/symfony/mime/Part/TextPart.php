@@ -23,7 +23,10 @@ use Symfony\Component\Mime\Header\Headers;
  */
 class TextPart extends AbstractPart
 {
-    private const DEFAULT_ENCODERS = ['quoted-printable', 'base64', '8bit'];
+    private const DEFAULT_ENCODERS = ['quoted-printable', 'base64', '8bit', 'binary'];
+    // "binary" is missing on purpose: it became a default encoder late, so projects
+    // that registered their own must keep being able to do so
+    private const NON_OVERRIDABLE_ENCODERS = ['quoted-printable', 'base64', '8bit'];
 
     private static array $encoders = [];
 
@@ -33,7 +36,7 @@ class TextPart extends AbstractPart
     private string $subtype;
     private ?string $disposition = null;
     private ?string $name = null;
-    private string $encoding;
+    private ?string $encoding;
     private ?bool $seekable = null;
 
     /**
@@ -59,14 +62,12 @@ class TextPart extends AbstractPart
         $this->subtype = $subtype;
         $this->seekable = \is_resource($body) ? stream_get_meta_data($body)['seekable'] && 0 === fseek($body, 0, \SEEK_CUR) : null;
 
-        if (null === $encoding) {
-            $this->encoding = $this->chooseEncoding();
-        } else {
-            if (!\in_array($encoding, self::DEFAULT_ENCODERS, true) && !\array_key_exists($encoding, self::$encoders)) {
-                throw new InvalidArgumentException(\sprintf('The encoding must be one of "%s" ("%s" given).', implode('", "', array_unique(array_merge(self::DEFAULT_ENCODERS, array_keys(self::$encoders)))), $encoding));
-            }
-            $this->encoding = $encoding;
+        if (null !== $encoding && !\in_array($encoding, self::DEFAULT_ENCODERS, true) && !\array_key_exists($encoding, self::$encoders)) {
+            throw new InvalidArgumentException(\sprintf('The encoding must be one of "%s" ("%s" given).', implode('", "', array_unique(array_merge(self::DEFAULT_ENCODERS, array_keys(self::$encoders)))), $encoding));
         }
+
+        // null means that the encoding is chosen from the disposition and the charset when rendering
+        $this->encoding = $encoding;
     }
 
     public function getMediaType(): string
@@ -137,7 +138,7 @@ class TextPart extends AbstractPart
             rewind($this->body);
         }
 
-        return stream_get_contents($this->body) ?: '';
+        return (string) stream_get_contents($this->body);
     }
 
     public function bodyToString(): string
@@ -172,14 +173,14 @@ class TextPart extends AbstractPart
         if ($this->charset) {
             $headers->setHeaderParameter('Content-Type', 'charset', $this->charset);
         }
-        if ($this->name && 'form-data' !== $this->disposition) {
+        if (isset($this->name[0]) && 'form-data' !== $this->disposition) {
             $headers->setHeaderParameter('Content-Type', 'name', $this->name);
         }
-        $headers->setHeaderBody('Text', 'Content-Transfer-Encoding', $this->encoding);
+        $headers->setHeaderBody('Text', 'Content-Transfer-Encoding', $this->encoding ?? $this->chooseEncoding());
 
         if (!$headers->has('Content-Disposition') && null !== $this->disposition) {
             $headers->setHeaderBody('Parameterized', 'Content-Disposition', $this->disposition);
-            if ($this->name) {
+            if (isset($this->name[0])) {
                 $headers->setHeaderParameter('Content-Disposition', 'name', $this->name);
             }
         }
@@ -202,24 +203,18 @@ class TextPart extends AbstractPart
 
     private function getEncoder(): ContentEncoderInterface
     {
-        if ('8bit' === $this->encoding) {
-            return self::$encoders[$this->encoding] ??= new EightBitContentEncoder();
-        }
+        $encoding = $this->encoding ?? $this->chooseEncoding();
 
-        if ('quoted-printable' === $this->encoding) {
-            return self::$encoders[$this->encoding] ??= new QpContentEncoder();
-        }
-
-        if ('base64' === $this->encoding) {
-            return self::$encoders[$this->encoding] ??= new Base64ContentEncoder();
-        }
-
-        return self::$encoders[$this->encoding];
+        return self::$encoders[$encoding] ??= match ($encoding) {
+            '8bit', 'binary' => new EightBitContentEncoder(),
+            'quoted-printable' => new QpContentEncoder(),
+            'base64' => new Base64ContentEncoder(),
+        };
     }
 
     public static function addEncoder(ContentEncoderInterface $encoder): void
     {
-        if (\in_array($encoder->getName(), self::DEFAULT_ENCODERS, true)) {
+        if (\in_array($encoder->getName(), self::NON_OVERRIDABLE_ENCODERS, true)) {
             throw new InvalidArgumentException('You are not allowed to change the default encoders ("quoted-printable", "base64", and "8bit").');
         }
 
@@ -228,6 +223,10 @@ class TextPart extends AbstractPart
 
     private function chooseEncoding(): string
     {
+        if ('form-data' === $this->disposition) {
+            return '8bit';
+        }
+
         if (null === $this->charset) {
             return 'base64';
         }
@@ -250,7 +249,8 @@ class TextPart extends AbstractPart
             'subtype' => $this->subtype,
             'disposition' => $this->disposition,
             'name' => $this->name,
-            'encoding' => $this->encoding,
+            'encoding' => $this->encoding ?? $this->chooseEncoding(),
+            'explicitEncoding' => null !== $this->encoding,
         ];
     }
 
@@ -274,6 +274,12 @@ class TextPart extends AbstractPart
         $this->disposition = $data['disposition'] ?? $data["\0".self::class."\0disposition"] ?? null;
         $this->name = $data['name'] ?? $data["\0".self::class."\0name"] ?? null;
         $this->encoding = $data['encoding'] ?? $data["\0".self::class."\0encoding"];
+
+        // the resolved encoding is serialized for older versions, and payloads created
+        // before Symfony 8.2 have no "explicitEncoding" key: treat the default as implicit
+        if (true !== ($data['explicitEncoding'] ?? false) && $this->encoding === $this->chooseEncoding()) {
+            $this->encoding = null;
+        }
 
         if (!\is_string($this->body) && !$this->body instanceof File) {
             throw new \BadMethodCallException('Cannot unserialize '.__CLASS__);

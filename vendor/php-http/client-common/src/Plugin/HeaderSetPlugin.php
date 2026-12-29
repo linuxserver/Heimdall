@@ -11,7 +11,13 @@ use Psr\Http\Message\RequestInterface;
 /**
  * Set headers on the request.
  *
- * If the header does not exist it wil be set, if the header already exists it will be replaced.
+ * If the header does not exist, it wil be set, if the header already exists, it will be replaced.
+ *
+ * If the headers contain credentials, and you configure this plugin together with the RedirectPlugin, make sure to
+ * configure its redirect_target properly or limit this plugin to trusted hosts with the RequestMatcherPlugin.
+ * Otherwise, you risk leaking credentials to malicious hosts.
+ *
+ * @see RedirectPlugin
  *
  * @author Soufiane Ghzal <sghzal@gmail.com>
  */

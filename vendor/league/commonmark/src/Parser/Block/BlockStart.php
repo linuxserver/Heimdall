@@ -36,6 +36,13 @@ final class BlockStart
 
     private bool $isAborting = false;
 
+    /**
+     * @var array<int, int|null>
+     *
+     * @psalm-readonly-allow-private-mutation
+     */
+    private array $lineOffsets = [];
+
     private function __construct(BlockContinueParserInterface ...$blockParsers)
     {
         $this->blockParsers = $blockParsers;
@@ -89,6 +96,33 @@ final class BlockStart
         $this->replaceActiveBlockParser = true;
 
         return $this;
+    }
+
+    /**
+     * Set how many lines before the current one each new block starts, in the same order as the parsers
+     *
+     * This is for block starts that split up the paragraph they replace. Without an offset, a block starts where the
+     * replaced block did, or on the current line if nothing is replaced.
+     *
+     * @internal
+     *
+     * @return $this
+     */
+    public function withLineOffsets(?int ...$lineOffsets): self
+    {
+        $this->lineOffsets = \array_values($lineOffsets);
+
+        return $this;
+    }
+
+    /**
+     * @internal
+     *
+     * @return array<int, int|null>
+     */
+    public function getLineOffsets(): array
+    {
+        return $this->lineOffsets;
     }
 
     /**

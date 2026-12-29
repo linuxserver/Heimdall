@@ -11,6 +11,11 @@
 
 namespace Symfony\Component\Console\Attribute;
 
+use Symfony\Component\Console\ArgumentResolver\ValueResolver\BackedEnumValueResolver;
+use Symfony\Component\Console\ArgumentResolver\ValueResolver\BuiltinTypeValueResolver;
+use Symfony\Component\Console\ArgumentResolver\ValueResolver\DateTimeValueResolver;
+use Symfony\Component\Console\ArgumentResolver\ValueResolver\InputFileValueResolver;
+use Symfony\Component\Console\ArgumentResolver\ValueResolver\UidValueResolver;
 use Symfony\Component\Console\Attribute\Reflection\ReflectionMember;
 use Symfony\Component\Console\Exception\LogicException;
 use Symfony\Component\Console\Input\InputInterface;
@@ -176,42 +181,28 @@ final class MapInput
                 if ($spec->isRequired() && \in_array($value, [null, []], true)) {
                     continue;
                 }
-                $instance->$name = $this->resolveValue($spec->typeName, $value, $spec->default);
+                $this->class->getProperty($name)->setValue($instance, $this->resolveValue($input, $name));
             } elseif ($spec instanceof Option) {
-                $value = $input->getOption($spec->name);
-                $instance->$name = $this->resolveValue($spec->typeName, $value, $spec->default);
+                $this->class->getProperty($name)->setValue($instance, $this->resolveValue($input, $name));
             } elseif ($spec instanceof self) {
-                $instance->$name = $spec->createInstance($input);
+                $this->class->getProperty($name)->setValue($instance, $spec->createInstance($input));
             }
         }
 
         return $instance;
     }
 
-    private function resolveValue(string $typeName, mixed $value, mixed $default): mixed
+    private function resolveValue(InputInterface $input, string $name): mixed
     {
-        if (null === $value) {
-            return $default;
-        }
+        $member = new ReflectionMember($this->class->getProperty($name));
 
-        if ('' === $value) {
-            return $value;
-        }
-
-        if (is_subclass_of($typeName, \BackedEnum::class)) {
-            return $value instanceof $typeName ? $value : $typeName::tryFrom($value);
-        }
-
-        if (is_a($typeName, \DateTimeInterface::class, true)) {
-            if ($value instanceof \DateTimeInterface) {
+        foreach ([new BackedEnumValueResolver(), new UidValueResolver(), new InputFileValueResolver(), new BuiltinTypeValueResolver(), new DateTimeValueResolver()] as $resolver) {
+            foreach ($resolver->resolve($name, $input, $member) as $value) {
                 return $value;
             }
-            $class = \DateTimeInterface::class === $typeName ? \DateTimeImmutable::class : $typeName;
-
-            return new $class($value);
         }
 
-        return $value;
+        return null;
     }
 
     /**

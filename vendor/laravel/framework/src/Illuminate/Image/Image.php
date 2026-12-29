@@ -29,6 +29,9 @@ use Illuminate\Support\Traits\Macroable;
 use Stringable;
 use Throwable;
 
+use function in_array;
+use function is_null;
+
 class Image implements Responsable, Stringable
 {
     use Conditionable, Macroable;
@@ -77,7 +80,7 @@ class Image implements Responsable, Stringable
      */
     protected function resolveOnce(Closure $loader): Closure
     {
-        return function () use ($loader) {
+        return static function () use ($loader) {
             static $contents;
 
             return $contents ??= $loader();

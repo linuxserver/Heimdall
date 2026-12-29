@@ -49,7 +49,7 @@ class ProxyAdapter implements AdapterInterface, NamespacedPoolInterface, CacheIn
             }
         }
         $this->pool = $pool;
-        $this->poolHash = spl_object_hash($pool);
+        $this->poolHash = spl_object_id($pool);
         $this->namespaceLen = \strlen($namespace);
         $this->defaultLifetime = $defaultLifetime;
         self::$createCacheItem ??= \Closure::bind(
@@ -79,7 +79,8 @@ class ProxyAdapter implements AdapterInterface, NamespacedPoolInterface, CacheIn
         self::$setInnerItem ??= \Closure::bind(
             static function (CacheItemInterface $innerItem, CacheItem $item, $expiry = null) {
                 $innerItem->set($item->pack());
-                $innerItem->expiresAt(($expiry ?? $item->expiry) ? \DateTimeImmutable::createFromFormat('U.u', \sprintf('%.6F', $expiry ?? $item->expiry)) : null);
+                $expiry ??= $item->expiry;
+                $innerItem->expiresAt($expiry ? (\PHP_INT_SIZE >= 8 ? \DateTimeImmutable::createFromTimestamp($expiry) : \DateTimeImmutable::createFromFormat('U.u', \sprintf('%.6F', $expiry))) : null);
             },
             null,
             CacheItem::class

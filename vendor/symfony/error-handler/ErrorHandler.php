@@ -465,7 +465,8 @@ class ErrorHandler
             try {
                 $this->isRecursive = true;
                 $level = ($type & $level) ? $this->loggers[$type][1] : LogLevel::DEBUG;
-                $this->loggers[$type][0]->log($level, $logMessage, $errorAsException ? ['exception' => $errorAsException] : []);
+                // a "{exception}" in the message of the error must not expand to the context below
+                $this->loggers[$type][0]->log($level, str_replace('{exception}', '{ exception }', $logMessage), $errorAsException ? ['exception' => $errorAsException] : []);
             } finally {
                 $this->isRecursive = false;
             }
@@ -508,7 +509,8 @@ class ErrorHandler
             }
 
             try {
-                $this->loggers[$type][0]->log($this->loggers[$type][1], $message, ['exception' => $exception]);
+                // a "{exception}" in the message of the exception must not expand to the context below
+                $this->loggers[$type][0]->log($this->loggers[$type][1], str_replace('{exception}', '{ exception }', $message), ['exception' => $exception]);
             } catch (\Throwable $handlerException) {
                 $loggerFailed = true;
             }
@@ -591,8 +593,7 @@ class ErrorHandler
         $sameHandlerLimit = 10;
 
         while (!\is_array($handler) || !$handler[0] instanceof self) {
-            $handler = set_exception_handler('is_int');
-            restore_exception_handler();
+            $handler = get_exception_handler();
 
             if (!$handler) {
                 break;
@@ -673,8 +674,10 @@ class ErrorHandler
         if (!headers_sent() && !$exception instanceof OutOfMemoryError && !$exception instanceof MaxExecutionTimeError) {
             http_response_code($flattenedException->getStatusCode());
 
-            foreach ($flattenedException->getHeaders() as $name => $value) {
-                header($name.': '.$value, false);
+            foreach ($flattenedException->getHeaders() as $name => $values) {
+                foreach ((array) $values as $value) {
+                    header($name.': '.$value, false);
+                }
             }
         }
 
