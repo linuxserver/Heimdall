@@ -236,16 +236,50 @@ class ProxyNoticeTest extends TestCase
         $this->assertAddressAfterLogin('http://localhost/items?a=1');
     }
 
-    private function assertAddressAfterLogin(string $address): void
+    public function test_logging_in_with_force_https_goes_to_the_host_and_port_of_app_url(): void
     {
+        URL::forceScheme('https');
+        URL::forceRootUrl('http://heimdall.example:8443');
+
+        $this->assertAddressAfterLogin('https://heimdall.example:8443/items?a=1');
+    }
+
+    /**
+     * The session is the same on every port of a host. Port 8080 has no HTTPS.
+     */
+    public function test_logging_in_leads_back_to_a_page_opened_on_another_port(): void
+    {
+        $this->assertAddressAfterLogin(
+            'http://localhost:8080/items?a=1',
+            'http://localhost:8080',
+            'https://localhost:8443'
+        );
+    }
+
+    public function test_force_https_leaves_a_page_opened_on_another_port_alone(): void
+    {
+        URL::forceScheme('https');
+
+        $this->assertAddressAfterLogin('http://localhost:8080/items?a=1', 'http://localhost:8080');
+    }
+
+    /**
+     * Logs in at $root, sent there by a page opened at $opened.
+     */
+    private function assertAddressAfterLogin(
+        string $address,
+        string $opened = 'http://localhost',
+        string $root = 'http://localhost'
+    ): void {
         $this->setPassword();
 
-        $this->get('http://localhost/items?a=1')->assertRedirect(route('login'));
-        $this->post('http://localhost/login', ['password' => 'secret'], ['Referer' => route('login')])
+        $this->get($opened.'/items?a=1')->assertRedirect(route('login'));
+        $this->get($root.'/login')->assertOk();
+        $this->post($root.'/login', ['password' => 'secret'], ['Referer' => route('login')])
             ->assertRedirect(route('login'));
         $this->assertAuthenticatedAs($this->admin);
 
-        $this->get('http://localhost/login')->assertRedirect()->assertHeader('Location', $address);
+        $this->get($root.'/login')->assertRedirect()->assertHeader('Location', $address);
     }
 
     /**
