@@ -19,10 +19,22 @@ class IpAddress
      * those of embeddedIpv4().
      */
     private const NOT_PUBLIC = [
-        '100::/64', // discard-only
+        '192.0.0.0/24', // IETF protocols
+        '192.0.2.0/24', // documentation
+        '198.18.0.0/15', // benchmarks
+        '198.51.100.0/24', // documentation
+        '203.0.113.0/24', // documentation
+        '224.0.0.0/4', // multicast
+        '2001:2::/48', // benchmarks
+        '2001:10::/28', // not for routing
         '2001:db8::/32', // documentation
-        'ff00::/8', // multicast
+        '3fff::/20', // documentation
     ];
+
+    /**
+     * All public IPv6 addresses given out so far are in this range.
+     */
+    private const PUBLIC_IPV6 = '2000::/3';
 
     /**
      * Link-local addresses, which include the metadata service of most clouds,
@@ -49,7 +61,9 @@ class IpAddress
     /**
      * True when the address is neither private (RFC 1918, ULA) nor reserved
      * (loopback, link-local, unspecified, ...). IPv4-mapped IPv6 addresses
-     * are checked as their embedded IPv4 address.
+     * are checked as their embedded IPv4 address. So are those of NAT64: on a
+     * network without IPv4, the DNS server gives each host that has no IPv6
+     * address one of these.
      *
      * 100.64.0.0/10 counts as public, except for a metadata address in it:
      * Tailscale uses it, and people look up their own services there.
@@ -57,11 +71,12 @@ class IpAddress
     public static function isPublic(string $ip): bool
     {
         $ip = self::normalize($ip);
-        if (IpUtils::checkIp($ip, '::ffff:0:0/96')) {
+        if (IpUtils::checkIp($ip, ['::ffff:0:0/96', self::NAT64])) {
             $ip = inet_ntop(substr(inet_pton($ip), 12));
         }
 
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
+            && (! str_contains($ip, ':') || IpUtils::checkIp($ip, self::PUBLIC_IPV6))
             && self::embeddedIpv4($ip) === []
             && ! self::isLinkLocal($ip)
             && ! IpUtils::checkIp($ip, self::NOT_PUBLIC);
@@ -69,26 +84,18 @@ class IpAddress
 
     /**
      * True for a link-local address and for that of a cloud's metadata
-     * service, also when an IPv6 address stands for one.
+     * service, also when an IPv6 address stands for one. True as well for
+     * text that is no address, about which nothing can be said.
      */
     public static function isLinkLocal(string $ip): bool
     {
         // A link-local address may name its network interface (fe80::1%eth0)
         $ip = self::normalize(explode('%', $ip, 2)[0]);
 
-        return array_any(
+        return $ip === '' || array_any(
             [$ip, ...self::embeddedIpv4($ip)],
             fn (string $address) => IpUtils::checkIp($address, self::LINK_LOCAL)
         );
-    }
-
-    /**
-     * True for an address that a DNS64 resolver makes up for a name that only
-     * has an IPv4 address.
-     */
-    public static function isNat64(string $ip): bool
-    {
-        return IpUtils::checkIp(self::normalize($ip), self::NAT64);
     }
 
     /**

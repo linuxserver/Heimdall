@@ -43,6 +43,21 @@ class HostResolverTest extends TestCase
         $this->assertSame($address, HostResolver::address($host));
     }
 
+    public function test_the_entries_for_curl(): void
+    {
+        $this->assertSame(
+            ['nas.test:80:192.168.1.10,[fd00::5]'],
+            HostResolver::curlEntries('nas.test', 80, ['192.168.1.10', 'fd00::5'])
+        );
+        $this->assertSame([], HostResolver::curlEntries('fd00::5', 80, ['fd00::5']));
+
+        // Not every cURL keeps the final dot when it looks for the entry
+        $this->assertSame(
+            ['nas.test.:80:192.168.1.10', 'nas.test:80:192.168.1.10'],
+            HostResolver::curlEntries('nas.test.', 80, ['192.168.1.10'])
+        );
+    }
+
     public function test_a_name_from_the_hosts_file_is_found(): void
     {
         $this->assertContains('127.0.0.1', (new HostResolver())->resolve('localhost'));

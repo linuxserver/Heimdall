@@ -13,6 +13,7 @@ use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use GuzzleHttp\Psr7\Utils;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 
 /**
@@ -21,8 +22,8 @@ use Psr\Http\Message\ResponseInterface;
  *
  * Every hop, including each redirect target, goes through the same guard:
  * the scheme must be http(s), the host must resolve, and every resolved
- * address must be public. The resolved address is pinned via CURLOPT_RESOLVE
- * so the connection goes to the address that was checked. Redirects are not
+ * address must be public. The resolved addresses are pinned via CURLOPT_RESOLVE
+ * so the connection goes to one that was checked. Redirects are not
  * delegated to Guzzle; they are followed here one at a time so the guard
  * runs again for each Location.
  *
@@ -117,11 +118,11 @@ class SafeUrlFetcher
 
             $options = $clientOptions;
             $options['timeout'] = $timeLeft;
-            if ($resolved['ip'] !== null) {
+            if ($resolved['ips'] !== []) {
                 $options['curl'][CURLOPT_RESOLVE] = HostResolver::curlEntries(
                     $resolved['host'],
                     $resolved['port'],
-                    [$resolved['ip']]
+                    $resolved['ips']
                 );
             }
 
@@ -155,7 +156,8 @@ class SafeUrlFetcher
     /**
      * Validate a URL against the guard and resolve its host.
      *
-     * @return array{host: string, port: int, ip: string|null} ip is null when
+     * @return array{host: string, port: int, ips: string[]} all addresses of
+     *         the host, as this machine may have IPv4 or IPv6 only; none when
      *         internal requests are allowed and pinning is skipped
      * @throws BlockedUrlException
      */
@@ -181,15 +183,10 @@ class SafeUrlFetcher
         $port = (int) ($parts['port'] ?? ($scheme === 'https' ? 443 : 80));
 
         if (config('app.allow_internal_requests', false)) {
-            return ['host' => $host, 'port' => $port, 'ip' => null];
+            return ['host' => $host, 'port' => $port, 'ips' => []];
         }
 
         $ips = app(HostResolver::class)->resolve($host);
-
-        // A DNS64 resolver adds one to each host that has no IPv6 address. It
-        // is not the host's own, and the IPv4 address is there as well.
-        $ips = array_values(array_filter($ips, fn ($ip) => ! IpAddress::isNat64($ip))) ?: $ips;
-
         if ($ips === []) {
             throw new BlockedUrlException('Host could not be resolved: ' . $host);
         }
@@ -201,12 +198,14 @@ class SafeUrlFetcher
             }
         }
 
-        return ['host' => $host, 'port' => $port, 'ip' => $ips[0]];
+        return ['host' => $host, 'port' => $port, 'ips' => $ips];
     }
 
     /**
      * Absolute redirect target for a 3xx response, or null when the response
      * is not a redirect.
+     *
+     * @throws BlockedUrlException when the target is not a valid URL
      */
     private function redirectTarget(string $current, ResponseInterface $response): ?string
     {
@@ -219,6 +218,10 @@ class SafeUrlFetcher
             return null;
         }
 
-        return (string) UriResolver::resolve(new Uri($current), new Uri($location));
+        try {
+            return (string) UriResolver::resolve(new Uri($current), new Uri($location));
+        } catch (InvalidArgumentException) {
+            throw new BlockedUrlException('The redirect does not lead to a valid URL.');
+        }
     }
 }

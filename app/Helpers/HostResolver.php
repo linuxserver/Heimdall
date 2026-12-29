@@ -63,16 +63,24 @@ class HostResolver
      * Entries for CURLOPT_RESOLVE, which make cURL connect to these addresses
      * instead of looking the host up. There are none for a host that is an
      * address: cURL has nothing to look up, and before 8.13 it cannot read an
-     * entry for an IPv6 address.
+     * entry for an IPv6 address. Some versions look a name with a final dot up
+     * without it, so such a name gets an entry for each form.
      *
      * @param string[] $ips
      * @return string[]
      */
     public static function curlEntries(string $host, int $port, array $ips): array
     {
-        return self::address($host) === null
-            ? [sprintf('%s:%d:%s', $host, $port, implode(',', array_map(self::bracket(...), $ips)))]
-            : [];
+        if (self::address($host) !== null) {
+            return [];
+        }
+
+        $addresses = implode(',', array_map(self::bracket(...), $ips));
+
+        return array_map(
+            fn (string $name) => sprintf('%s:%d:%s', $name, $port, $addresses),
+            array_values(array_unique([$host, rtrim($host, '.')]))
+        );
     }
 
     /**

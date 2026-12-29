@@ -44,7 +44,7 @@ class SafeUrlFetcherTest extends TestCase
     {
         $resolved = $this->fetcher(new MockHandler())->assertAllowed('https://93.184.216.34:8443/x');
 
-        $this->assertSame(['host' => '93.184.216.34', 'port' => 8443, 'ip' => '93.184.216.34'], $resolved);
+        $this->assertSame(['host' => '93.184.216.34', 'port' => 8443, 'ips' => ['93.184.216.34']], $resolved);
     }
 
     public function test_allow_internal_requests_skips_the_address_check(): void
@@ -53,7 +53,7 @@ class SafeUrlFetcherTest extends TestCase
 
         $resolved = $this->fetcher(new MockHandler())->assertAllowed('http://192.168.1.10:8080/favicon.png');
 
-        $this->assertSame(['host' => '192.168.1.10', 'port' => 8080, 'ip' => null], $resolved);
+        $this->assertSame(['host' => '192.168.1.10', 'port' => 8080, 'ips' => []], $resolved);
     }
 
     public function test_fetches_a_public_url(): void
@@ -132,6 +132,20 @@ class SafeUrlFetcherTest extends TestCase
         $this->fetcher($mock)->fetch('http://93.184.216.34/?key=my s3cret');
     }
 
+    public function test_a_redirect_that_is_not_a_url_is_refused(): void
+    {
+        foreach (['http://93.184.216.34:port/', 'http:///', 'http://a@b[c/'] as $location) {
+            $mock = new MockHandler([new Response(302, ['Location' => $location]), new Response(200)]);
+
+            try {
+                $this->fetcher($mock)->fetch('http://93.184.216.34/');
+                $this->fail("Followed {$location}");
+            } catch (BlockedUrlException) {
+                $this->assertCount(1, $mock, $location);
+            }
+        }
+    }
+
     public function test_redirect_without_location_is_returned_as_is(): void
     {
         $mock = new MockHandler([new Response(302, [], 'no location')]);
@@ -181,6 +195,13 @@ class SafeUrlFetcherTest extends TestCase
             ['example.com:80:[2606:4700:4700::1111]'],
             $this->optionsUsed('http://example.com/')['curl'][CURLOPT_RESOLVE]
         );
+
+        // This machine may have only one of IPv4 and IPv6
+        $this->everyHostIsAt('93.184.216.34', '2606:4700:4700::1111');
+        $this->assertSame(
+            ['example.com:80:93.184.216.34,[2606:4700:4700::1111]'],
+            $this->optionsUsed('http://example.com/')['curl'][CURLOPT_RESOLVE]
+        );
     }
 
     /**
@@ -220,16 +241,19 @@ class SafeUrlFetcherTest extends TestCase
         $this->everyHostIsAt('100.100.10.20');
 
         $this->assertSame(
-            '100.100.10.20',
-            $this->fetcher(new MockHandler())->assertAllowed('http://nas.example.ts.net/')['ip']
+            ['100.100.10.20'],
+            $this->fetcher(new MockHandler())->assertAllowed('http://nas.example.ts.net/')['ips']
         );
     }
 
-    public function test_the_address_a_dns64_resolver_adds_is_passed_over(): void
+    public function test_the_address_a_dns64_server_adds_counts_as_the_ipv4_one_in_it(): void
     {
-        $this->everyHostIsAt('64:ff9b::5db8:d822', '93.184.216.34');
+        $this->everyHostIsAt('93.184.216.34', '64:ff9b::5db8:d822');
         $fetcher = $this->fetcher(new MockHandler());
-        $this->assertSame('93.184.216.34', $fetcher->assertAllowed('http://example.com/')['ip']);
+        $this->assertSame(
+            ['93.184.216.34', '64:ff9b::5db8:d822'],
+            $fetcher->assertAllowed('http://example.com/')['ips']
+        );
 
         $this->everyHostIsAt('64:ff9b::7f00:1');
         $this->expectException(BlockedUrlException::class);
