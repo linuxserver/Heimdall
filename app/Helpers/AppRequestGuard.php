@@ -209,12 +209,16 @@ class AppRequestGuard
         if ($this->checksOnceConnected()) {
             $next = $curl[CURLOPT_PREREQFUNCTION] ?? null;
             // cURL calls this between connecting and sending the request
-            $check = function (CurlHandle $handle, string $ip, ...$rest) use ($usesProxy, $next, &$refusal): int {
+            $check = function (CurlHandle $ch, string $ip, ...$rest) use ($curl, $usesProxy, $next, &$refusal): int {
+                // An app's own Unix socket has a path here and no address. It
+                // is on this machine, like loopback.
+                $address = isset($curl[CURLOPT_UNIX_SOCKET_PATH]) ? '127.0.0.1' : $ip;
+
                 try {
                     // This is the proxy's address if there is one, which may be
                     // private: whoever runs Heimdall chose it
-                    if (! $usesProxy || IpAddress::isLinkLocal($ip)) {
-                        $this->checkAddresses([$ip]);
+                    if (! $usesProxy || IpAddress::isLinkLocal($address)) {
+                        $this->checkAddresses([$address]);
                     }
                 } catch (BlockedUrlException $e) {
                     $refusal = $e;
@@ -222,7 +226,7 @@ class AppRequestGuard
                     return CURL_PREREQFUNC_ABORT;
                 }
 
-                return $next === null ? CURL_PREREQFUNC_OK : $next($handle, $ip, ...$rest);
+                return $next === null ? CURL_PREREQFUNC_OK : $next($ch, $ip, ...$rest);
             };
             $curl[CURLOPT_PREREQFUNCTION] = $check;
         }

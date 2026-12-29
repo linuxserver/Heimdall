@@ -230,6 +230,24 @@ class AppRequestsTest extends TestCase
         $this->assertSame(['169.254.169.254', '169.254.169.254'], $used);
     }
 
+    public function test_a_unix_socket_counts_as_loopback(): void
+    {
+        // cURL gives the path of the socket for its address
+        $socket = '/run/docker.sock';
+        $used = [];
+        $request = fn () => $this->heimdallApp->execute('http://docker.test/', [
+            'handler' => $this->connectsTo($socket, $used),
+            'curl' => [CURLOPT_UNIX_SOCKET_PATH => $socket],
+        ]);
+
+        $this->assertNotNull($request(), (string) $this->heimdallApp->error());
+
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['docker.test' => ['93.184.216.34']]);
+        $this->assertNull($request());
+        $this->assertStringStartsWith('Request blocked - BLOCK_INTERNAL_APP_REQUESTS', $this->heimdallApp->error());
+    }
+
     // ---- Without the check once connected ----------------------------------
 
     /**
