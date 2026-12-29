@@ -162,9 +162,12 @@ class User extends Authenticatable
     public static function currentUser()
     {
         // v2.8.9 and earlier hold a copy of the user under this key. When it is
-        // there, one of them wrote it last, so it goes before the id.
+        // there, one of them wrote it last, so it replaces the id.
         $copy = session('current_user');
-        $id = $copy instanceof self ? $copy->getKey() : session('current_user_id');
+        if ($copy instanceof self) {
+            $copy->makeCurrent();
+        }
+        $id = session('current_user_id');
 
         $loaded = request()->attributes->get(self::CURRENT_USER);
         if ($loaded && $loaded->getKey() === $id) {

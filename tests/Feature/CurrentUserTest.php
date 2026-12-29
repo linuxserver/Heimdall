@@ -122,6 +122,21 @@ class CurrentUserTest extends TestCase
         $this->get('/')->assertOk()->assertSee('renamed');
     }
 
+    /**
+     * Every request asks for the default user before its session is loaded, to
+     * read the language setting.
+     */
+    public function test_a_session_from_before_the_upgrade_drops_its_copy_of_the_default_user(): void
+    {
+        $this->assertSame(1, User::currentUser()->id);
+        $this->openSessionFromBeforeTheUpgrade(User::find(1));
+
+        $this->assertSame(1, User::currentUser()->id);
+
+        $this->assertSame(1, session('current_user_id'));
+        $this->assertFalse(session()->exists('current_user'));
+    }
+
     public static function choicesAfterTheUpgrade(): array
     {
         return [
