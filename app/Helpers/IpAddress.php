@@ -26,17 +26,33 @@ class IpAddress
 
     /**
      * Link-local addresses, which include the metadata service of most clouds,
-     * and the one of AWS that is not link-local.
+     * and the ones that clouds have elsewhere, as their documentation says.
      */
-    private const LINK_LOCAL = ['169.254.0.0/16', 'fe80::/10', 'fd00:ec2::254'];
+    private const LINK_LOCAL = [
+        '169.254.0.0/16',
+        'fe80::/10',
+        'fd00:ec2::254', // AWS
+        'fd00:ec2::23', // AWS, credentials of EKS pods
+        'fd20:ce::254', // Google Cloud
+        'fd00:c1::a9fe:a9fe', // Oracle Cloud
+        '192.0.0.192', // Oracle Cloud, Compute Classic
+        'fd00:a9fe:a9fe::1', // Akamai (Linode)
+        'fd00:42::42', // Scaleway
+        // Alibaba Cloud. Within the range of Tailscale, which never gives this
+        // address to a device.
+        '100.100.100.200',
+        // Azure. Also its DNS server and the source of health probes, but not
+        // a place where an app or a website runs.
+        '168.63.129.16',
+    ];
 
     /**
      * True when the address is neither private (RFC 1918, ULA) nor reserved
      * (loopback, link-local, unspecified, ...). IPv4-mapped IPv6 addresses
      * are checked as their embedded IPv4 address.
      *
-     * 100.64.0.0/10 counts as public: Tailscale uses it, and people look up
-     * their own services there.
+     * 100.64.0.0/10 counts as public, except for a metadata address in it:
+     * Tailscale uses it, and people look up their own services there.
      */
     public static function isPublic(string $ip): bool
     {
@@ -47,6 +63,7 @@ class IpAddress
 
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
             && self::embeddedIpv4($ip) === []
+            && ! self::isLinkLocal($ip)
             && ! IpUtils::checkIp($ip, self::NOT_PUBLIC);
     }
 

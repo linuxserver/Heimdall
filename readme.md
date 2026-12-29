@@ -214,7 +214,7 @@ The certificate of an `https` address is checked for these requests. It is not w
    ```
 
 ### Default Behavior
-If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error. Addresses in `100.64.0.0/10`, which Tailscale uses, are not blocked.
+If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error. Addresses in `100.64.0.0/10`, which Tailscale uses, are not blocked, except for the metadata address of Alibaba Cloud (`100.100.100.200`).
 
 ### Important Notes
 - Enabling internal IP requests may expose your application to SSRF risks if your Heimdall instance is accessible from the internet. Ensure your instance is properly secured and not publicly accessible.
@@ -222,7 +222,7 @@ If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimd
 
 ## Block Internal App Requests
 
-`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of cloud providers are always refused, also when a redirect leads there.
+`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of the large cloud providers, such as `fd00:ec2::254` and `100.100.100.200`, are always refused, also when a redirect leads there.
 
 If all your Enhanced apps are on public addresses, you can refuse the private ones for apps as well:
 
