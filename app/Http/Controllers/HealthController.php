@@ -28,6 +28,11 @@ class HealthController extends Controller
     /**
      * Handle the incoming request.
      *
+     * Any monitor may ask for the status, and each address has its own limit,
+     * so that nobody else can use up a monitor's checks. The counts are only
+     * for a visitor who may use Heimdall. They span every role's items, so
+     * roles mode keeps them for the admin role.
+     *
      * @return JsonResponse|Response
      * @throws BindingResolutionException
      */
@@ -36,16 +41,17 @@ class HealthController extends Controller
         $REQUESTS_MAX_PER_MIN = 30;
         $STATUS_TOO_MANY_REQUESTS = 429;
 
-        if (RateLimiter::remaining('health', $REQUESTS_MAX_PER_MIN) < 1) {
+        if (RateLimiter::hit('health|'.$request->ip()) > $REQUESTS_MAX_PER_MIN) {
             return response()->make('Too many attempts.', $STATUS_TOO_MANY_REQUESTS);
         }
 
-        RateLimiter::hit('health');
+        $health = ['status' => 'ok'];
 
-        return response()->json([
-            'status' => 'ok',
-            'items' => self::getItems(),
-            'users' => self::getUsers(),
-        ]);
+        if (User::currentUser()->isOpenToVisitor() && adminControlsEnabled($request)) {
+            $health['items'] = self::getItems();
+            $health['users'] = self::getUsers();
+        }
+
+        return response()->json($health);
     }
 }
