@@ -22,7 +22,9 @@
                     <tr>
                         <th>{{ __('app.user.username') }}</th>
                         <th>{{ __('app.apps.password') }}</th>
+                        @if(!config('app.auth_roles_enable'))
                         <th>{{ __('app.apps.autologin_url') }}</th>
+                        @endif
                         <th class="text-center" width="100">{{ __('app.settings.edit') }}</th>
                         <th class="text-center" width="100">{{ __('app.delete') }}</th>
                     </tr>
@@ -33,6 +35,7 @@
                             <tr>
                                 <td>{{ $user->username }}</td>
                                 <td><i class="fa {{ (!is_null($user->password) ? 'fa-check' : 'fa-times') }}" /></td>
+                                @if(!config('app.auth_roles_enable'))
                                 <td>
                                 @if(is_null($user->autologin))
                                     <i class="fa fa-times" />
@@ -40,6 +43,7 @@
                                     <a href="{{ route('user.autologin', $user->autologin) }}">{{ route('user.autologin', $user->autologin) }}</a>
                                 @endif
                                 </td>
+                                @endif
                                 <td class="text-center"><a{{ $user->target }} href="{!! route('users.edit', [$user->id]) !!}" title="{{ __('user.settings.edit') }} {!! $user->title !!}"><i class="fas fa-edit"></i></a></td>
                                 <td class="text-center">
                                     @if($user->id !== 1)

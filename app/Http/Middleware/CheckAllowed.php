@@ -42,6 +42,15 @@ class CheckAllowed
 
         // Redirect to login
         Auth::authenticate();
+
+        // Logged in as another user than the session says, as when a remember
+        // cookie outlives the session. Roles mode has no user list to ask with.
+        if (config('app.auth_roles_enable')) {
+            Auth::user()->makeCurrent();
+
+            return redirect()->route('dash');
+        }
+
         return redirect()->route('user.select');
     }
 }

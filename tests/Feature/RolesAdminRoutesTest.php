@@ -229,7 +229,6 @@ class RolesAdminRoutesTest extends TestCase
             'get_stats' => ['GET', 'get_stats/{item}', 200],
             'single' => ['GET', 'single/null', 200],
             'titlecolour' => ['GET', 'titlecolour?color=%23ffffff', 200],
-            'userselect' => ['GET', 'userselect', 200],
             'health' => ['GET', 'health', 200],
         ];
     }

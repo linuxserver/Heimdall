@@ -10,6 +10,7 @@ use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\ChecksCsrfTokens;
 use Tests\Feature\Concerns\InteractsWithBrowsers;
+use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
@@ -20,6 +21,7 @@ class UserSelectionTest extends TestCase
 {
     use ChecksCsrfTokens;
     use InteractsWithBrowsers;
+    use InteractsWithRoles;
     use RefreshDatabase;
 
     private const PASSWORD = 'S3cretPass!';
@@ -277,5 +279,60 @@ class UserSelectionTest extends TestCase
 
         $this->assertRemembered($this->member, $memberElsewhere);
         $this->assertRemembered($this->admin, $adminElsewhere);
+    }
+
+    public static function selectionRoutes(): array
+    {
+        return [
+            'user list' => ['GET', '/userselect'],
+            'pick a user' => ['GET', '/userselect/{open}'],
+            'switch user' => ['POST', '/userselect/{open}'],
+            'autologin link' => ['GET', '/autologin/'.self::AUTOLOGIN],
+            'unknown autologin link' => ['GET', '/autologin/unknown'],
+        ];
+    }
+
+    /**
+     * In roles mode the proxy says who the visitor is.
+     */
+    #[DataProvider('selectionRoutes')]
+    public function test_roles_mode_has_no_user_selection(string $method, string $uri): void
+    {
+        $uri = str_replace('{open}', $this->open->id, $uri);
+        $visitor = [];
+        $browser = $this->logIn($this->admin);
+        $token = $this->admin->fresh()->remember_token;
+        $this->enableRolesMode();
+
+        $this->browse($visitor, $method, $uri)->assertNotFound();
+        $this->browse($browser, $method, $uri)->assertNotFound();
+
+        $this->assertSame($token, $this->admin->fresh()->remember_token);
+        $this->assertOnDashboardOf($this->admin, $this->admin, $browser);
+    }
+
+    public function test_roles_mode_does_not_link_to_the_user_selection(): void
+    {
+        $browser = $this->logIn($this->admin);
+        $this->browse($browser, 'GET', '/users')->assertOk()->assertSee('/autologin/'.self::AUTOLOGIN);
+        $this->enableRolesMode();
+        $admin = ['HTTP_X_ROLES' => 'admin'];
+
+        foreach (['/', '/users', '/users/'.$this->member->id.'/edit', '/settings'] as $uri) {
+            $this->browse($browser, 'GET', $uri, [], $admin)->assertOk()
+                ->assertDontSee('userselect')->assertDontSee('autologin/');
+        }
+        $visitor = [];
+        $this->browse($visitor, 'GET', '/login')->assertOk()->assertDontSee('userselect');
+    }
+
+    public function test_roles_mode_shows_a_remembered_login_its_own_dashboard(): void
+    {
+        $browser = $this->onlyRememberCookie($this->logIn($this->member));
+        $this->enableRolesMode();
+
+        $this->browse($browser, 'GET', '/')->assertRedirect(route('dash'));
+
+        $this->assertOnDashboardOf($this->member, $this->member, $browser);
     }
 }

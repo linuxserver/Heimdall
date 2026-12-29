@@ -1,7 +1,6 @@
 @extends('layouts.users')
 
 @section('content')
-@if(!$app['config']->get('app.auth_roles_enable', false))
 <div class="userlist">
 @foreach($users as $user)
     {{-- Leaving a login takes a form; without one a link will do, which can be bookmarked. --}}
@@ -26,14 +25,4 @@
     @endauth
 @endforeach
 </div>
-@else
-<section class="module-container">
-<header>
-    <div class="section-title">
-        {{ __('app.disabled_feature') }}
-    </div>
-</header>
-</section>
-@endif
-
 @endsection

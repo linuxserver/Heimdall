@@ -12,6 +12,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\RolesModeOff;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\Request;
 use Illuminate\Session\Middleware\AuthenticateSession;
@@ -35,13 +36,15 @@ if (config('app.url') !== 'http://localhost') {
 /**
  * Open to anyone: logging in, picking a user and app metadata.
  */
-Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
-// For a visitor without a login. Switching away from one takes the form on the list.
-Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
-Route::post('/userselect/{user}', [UserController::class, 'switchUser'])->name('user.switch');
-// An ended session may use its link to log in again.
-Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
-    ->withoutMiddleware(AuthenticateSession::class);
+Route::middleware(RolesModeOff::class)->group(function () {
+    Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
+    // For a visitor without a login. Switching away from one takes the form on the list.
+    Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
+    Route::post('/userselect/{user}', [UserController::class, 'switchUser'])->name('user.switch');
+    // An ended session may use its link to log in again.
+    Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
+        ->withoutMiddleware(AuthenticateSession::class);
+});
 
 Route::get('single/{appid}', function ($appid) {
     return json_encode(Application::single($appid));

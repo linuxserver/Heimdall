@@ -29,7 +29,7 @@ class RouteGateTest extends TestCase
         'GET|HEAD tags/{tag}' => ['allowed'],
         'GET|HEAD tag/{slug}' => ['allowed'],
 
-        // Logging in and picking a user.
+        // Logging in and picking a user, which roles mode does not have.
         'GET|HEAD userselect' => [],
         'GET|HEAD userselect/{user}' => [],
         'POST userselect/{user}' => [],
