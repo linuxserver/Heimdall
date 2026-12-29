@@ -487,6 +487,15 @@ body {
 		a {
 			color: #91a1b3;
 		}
+		.message-close {
+			align-self: center;
+			margin-left: 20px;
+			border: none;
+			background: transparent;
+			color: #91a1b3;
+			font-size: 16px;
+			cursor: pointer;
+		}
 	}
 
 #app {

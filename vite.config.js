@@ -5,6 +5,12 @@ export default defineConfig(({ mode }) => ({
   plugins: [
     laravel({
       input: ["resources/assets/sass/app.scss", "resources/assets/js/index.js"],
+      // Copied to public/build as they are. The pages load them with a plain
+      // script tag (Vite::asset), as inline scripts use $ before the bundle runs.
+      assets: [
+        "node_modules/jquery/dist/jquery.min.js",
+        "node_modules/select2/dist/js/select2.min.js",
+      ],
     }),
   ],
   build: {

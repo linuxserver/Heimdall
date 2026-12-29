@@ -1,12 +1,20 @@
 {
+  "node_modules/jquery/dist/jquery.min.js": {
+    "file": "assets/jquery.min-CK9_Gmfi.js",
+    "src": "node_modules/jquery/dist/jquery.min.js"
+  },
+  "node_modules/select2/dist/js/select2.min.js": {
+    "file": "assets/select2.min-CZj2Y2Fa.js",
+    "src": "node_modules/select2/dist/js/select2.min.js"
+  },
   "resources/assets/js/index.js": {
-    "file": "assets/index-CKBv1OIK.js",
+    "file": "assets/index-St2ZyV-N.js",
     "name": "index",
     "src": "resources/assets/js/index.js",
     "isEntry": true
   },
   "resources/assets/sass/app.scss": {
-    "file": "assets/app-9WprmCul.css",
+    "file": "assets/app-BcIWEVIZ.css",
     "name": "app",
     "names": [
       "app.css"
