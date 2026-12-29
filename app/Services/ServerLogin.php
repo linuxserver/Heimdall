@@ -20,6 +20,12 @@ final class ServerLogin
     public static function attempt(Request $request): void
     {
         if (Auth::check()) {
+            // The remember cookie outlives the session, and with it the choice
+            // of the current user.
+            if (Auth::viaRemember() && Auth::user()->is(self::remoteUser($request))) {
+                Auth::user()->makeCurrent();
+            }
+
             return;
         }
 
@@ -92,8 +98,8 @@ final class ServerLogin
     /**
      * Log in with HTTP Basic credentials, within the LoginAttempts budget.
      *
-     * This runs for every rendered view, so without a limit any page would
-     * accept unlimited password guesses. The key is the resolved user, which
+     * This runs for every page and rendered view, so without a limit any page
+     * would accept unlimited password guesses. The key is the resolved user, which
      * also covers spellings MySQL treats as equal (trailing spaces). Anyone
      * can use up a user's Basic attempts for a minute, and the login form's
      * separate per-user counter just as easily.

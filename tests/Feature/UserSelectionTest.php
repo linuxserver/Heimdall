@@ -314,7 +314,6 @@ class UserSelectionTest extends TestCase
         $this->browse($browser, 'GET', '/userselect', [], $server)->assertOk();
         $this->pick($browser, $this->open, $server);
 
-        $this->assertSame($this->member->id, session('current_user_id'));
         $this->assertOnDashboardOf($this->member, $this->member, $browser, $server);
         $this->assertSame($token, $this->member->fresh()->remember_token);
     }

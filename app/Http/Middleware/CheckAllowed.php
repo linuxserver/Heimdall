@@ -3,6 +3,7 @@
 namespace App\Http\Middleware;
 
 use Symfony\Component\HttpFoundation\Response;
+use App\Services\ServerLogin;
 use App\User;
 use Closure;
 use Illuminate\Auth\AuthenticationException;
@@ -19,6 +20,13 @@ class CheckAllowed
      */
     public function handle(Request $request, Closure $next): Response
     {
+        // Before anything asks for the current user, so that the whole page is
+        // that of the user logged in. Not for scripts, as a proxy's own password
+        // would count as a wrong guess with every update of the live stats.
+        if (! $request->expectsJson()) {
+            ServerLogin::attempt($request);
+        }
+
         $current_user = User::currentUser();
 
         // Non admin users can't access users management

@@ -3,7 +3,6 @@
 namespace App\Http\Controllers;
 
 use App\Item;
-use App\Services\ServerLogin;
 use App\User;
 use Illuminate\Contracts\View\View;
 use Illuminate\Http\RedirectResponse;
@@ -44,7 +43,7 @@ class UserController extends Controller
      * Leave the login there is for the dashboard of the user picked on the
      * list. Picking the user of that login keeps it.
      */
-    public function switchUser(Request $request, User $user): RedirectResponse
+    public function switchUser(User $user): RedirectResponse
     {
         if (! $user->is(Auth::user())) {
             // Their other devices stay logged in
@@ -52,10 +51,6 @@ class UserController extends Controller
         }
 
         $user->switchTo();
-
-        // A login that comes with every request is made now. The next page
-        // would make it halfway, with the picked user's items already loaded.
-        ServerLogin::attempt($request);
 
         return redirect()->route('dash');
     }
