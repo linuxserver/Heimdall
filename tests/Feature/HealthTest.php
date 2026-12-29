@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
@@ -99,5 +100,19 @@ class HealthTest extends TestCase
 
         $this->health()->assertStatus(429);
         $this->health('192.0.2.2')->assertOk()->assertJson(['status' => 'ok']);
+    }
+
+    /**
+     * The file cache keeps every counter, and a client can name any address.
+     */
+    public function test_naming_ever_more_addresses_does_not_add_ever_more_counters(): void
+    {
+        for ($i = 0; $i < 300; $i++) {
+            $this->health('172.17.0.1', ['X-Forwarded-For' => '198.51.'.intdiv($i, 250).'.'.$i % 250])->assertOk();
+        }
+
+        $counters = preg_grep('/^health\|.*(?<!:timer)$/', array_keys(Cache::getStore()->all()));
+        $this->assertNotEmpty($counters);
+        $this->assertLessThanOrEqual(256, count($counters));
     }
 }
