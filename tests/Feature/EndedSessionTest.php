@@ -2,11 +2,16 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\StartSession;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Http\Request;
 use Illuminate\Session\ArraySessionHandler;
+use Illuminate\Session\FileSessionHandler;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
+use Illuminate\Support\Facades\Storage;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithBrowsers;
 use Tests\TestCase;
@@ -50,6 +55,32 @@ class EndedSessionTest extends TestCase
         $this->assertSame('', session()->getHandler()->read($id));
         $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    /**
+     * Straight through the middleware, as PHP remembers that a file is there
+     * only until it looks at another one or deletes one itself.
+     */
+    public function test_a_session_file_that_another_process_deletes_does_not_come_back(): void
+    {
+        $folder = Storage::fake('sessions')->path('');
+        session()->setHandler(new FileSessionHandler(app('files'), $folder, config('session.lifetime')));
+        $browser = $this->onlySessionCookie($this->logInWithForm(User::find(1)));
+        $this->assertCount(1, File::files($folder));
+
+        $response = response('done');
+
+        app(StartSession::class)->handle(
+            Request::create('/slow', cookies: $browser),
+            function () use ($folder, $response) {
+                proc_close(proc_open(['rm', $folder.session()->getId()], [], $pipes));
+
+                return $response;
+            }
+        );
+
+        $this->assertSame([], $response->headers->getCookies());
+        $this->assertCount(0, File::files($folder));
     }
 
     /**

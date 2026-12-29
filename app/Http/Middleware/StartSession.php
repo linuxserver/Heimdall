@@ -52,7 +52,7 @@ class StartSession extends Middleware
             // Under a new id it is this request that ended the old session. One
             // that has only just expired is still there, and goes on.
             $this->ended = $this->stored
-                ? $session->getId() === $id && ! $session->getHandler()->validateId($id)
+                ? $session->getId() === $id && $this->isGone($session)
                 : $this->isLateScript($request, $session);
 
             return $response;
@@ -72,13 +72,23 @@ class StartSession extends Middleware
 
         parent::startSession($request, $session);
 
-        if ($this->stored && ! $session->getHandler()->validateId($session->getId())) {
+        if ($this->stored && $this->isGone($session)) {
             $this->stored = false;
             $session->invalidate();
             $session->regenerateToken();
         }
 
         return $session;
+    }
+
+    /**
+     * PHP may remember a session file that another process has deleted since.
+     */
+    private function isGone(Session $session): bool
+    {
+        clearstatcache();
+
+        return ! $session->getHandler()->validateId($session->getId());
     }
 
     /**
