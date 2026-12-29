@@ -13,7 +13,8 @@ use Tests\Feature\Concerns\InteractsWithBrowsers;
 use Tests\TestCase;
 
 /**
- * Picking whose dashboard to see: the user list and the choice made on it.
+ * Picking whose dashboard to see: the user list, the choice made on it, and
+ * the links that log a user in.
  */
 class UserSelectionTest extends TestCase
 {
@@ -22,6 +23,8 @@ class UserSelectionTest extends TestCase
     use RefreshDatabase;
 
     private const PASSWORD = 'S3cretPass!';
+
+    private const AUTOLOGIN = '5b0a1f5e-6d0a-4c53-8a50-0d9d6a1f0c11';
 
     private User $admin;
 
@@ -41,6 +44,7 @@ class UserSelectionTest extends TestCase
             'username' => 'member',
             'password' => Hash::make(self::PASSWORD),
             'public_front' => 0,
+            'autologin' => self::AUTOLOGIN,
         ]);
         $this->open = User::factory()->create(['username' => 'open', 'password' => null, 'public_front' => 0]);
     }
@@ -243,5 +247,35 @@ class UserSelectionTest extends TestCase
         $this->pick($browser, $this->open, $server);
 
         $this->assertOnDashboardOf($this->open, null, $browser, $server);
+    }
+
+    public function test_an_unknown_autologin_link_changes_nothing(): void
+    {
+        $browser = $this->logIn($this->admin);
+        $token = $this->admin->fresh()->remember_token;
+        $this->assertNotEmpty($token);
+
+        $this->browse($browser, 'GET', '/autologin/unknown')->assertRedirect(route('dash'));
+
+        $this->assertSame($token, $this->admin->fresh()->remember_token);
+        $this->assertOnDashboardOf($this->admin, $this->admin, $browser);
+        $this->assertRemembered($this->admin, $browser);
+    }
+
+    public function test_an_autologin_link_logs_in_and_leaves_other_devices_alone(): void
+    {
+        $adminElsewhere = $this->logIn($this->admin);
+        $memberElsewhere = $this->logIn($this->member);
+        $adminHere = $this->logIn($this->admin);
+        $memberHere = $this->logIn($this->member);
+
+        foreach ([$adminHere, $memberHere, []] as $browser) {
+            $this->browse($browser, 'GET', '/autologin/'.self::AUTOLOGIN)->assertRedirect(route('dash'));
+            $this->assertOnDashboardOf($this->member, $this->member, $browser);
+            $this->assertRemembered($this->member, $browser);
+        }
+
+        $this->assertRemembered($this->member, $memberElsewhere);
+        $this->assertRemembered($this->admin, $adminElsewhere);
     }
 }

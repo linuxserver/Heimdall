@@ -113,8 +113,6 @@ class LoginController extends Controller
      */
     public function autologin($uuid): RedirectResponse
     {
-        Auth::logout();
-
         $user = User::where('autologin', $uuid)->first();
 
         if (!$user) {
