@@ -111,6 +111,20 @@ class StartSession extends Middleware
     }
 
     /**
+     * The way back for a browser that sends no Referer.
+     *
+     * @param  Session  $session
+     */
+    protected function storeCurrentUrl(Request $request, $session): void
+    {
+        parent::storeCurrentUrl($request, $session);
+
+        if ($address = $session->previousUrl()) {
+            $session->setPreviousUrl(addressForLinks($address, $request));
+        }
+    }
+
+    /**
      * @param  Request  $request
      */
     protected function saveSession($request): void

@@ -8,13 +8,6 @@ use Illuminate\Http\Request;
 class TrustProxies extends Middleware
 {
     /**
-     * The default trusted proxies used when the TRUSTED_PROXIES env var is unset.
-     *
-     * @var array
-     */
-    protected $defaultProxies = ['192.168.0.0/16', '172.16.0.0/12', '10.0.0.0/8', '127.0.0.1'];
-
-    /**
      * The trusted proxies for this application.
      *
      * @var array<int, string>|string|null
@@ -36,24 +29,45 @@ class TrustProxies extends Middleware
      * Create a new middleware instance.
      *
      * The set of trusted proxies is read from the TRUSTED_PROXIES env var
-     * (comma-separated CIDRs/IPs). When unset it falls back to the historic
-     * default list. The special value "*" trusts all proxies.
+     * (comma-separated CIDRs/IPs). When it is unset or empty no proxy is
+     * trusted. The special value "*" trusts whatever address connects to
+     * Heimdall directly, and no other address in X-Forwarded-For. Among other
+     * entries it is ignored.
+     *
+     * Entries may be quoted one by one. A range whose prefix length is not a
+     * plain number, such as 10.0.0.0/255.0.0.0, is left out, as it names no
+     * address.
      *
      * @return void
      */
     public function __construct()
     {
-        $trustedProxies = env('TRUSTED_PROXIES');
+        $entries = array_values(array_filter(
+            array_map(fn ($entry) => trim($entry, " \t\n\r\0\x0B\"'"), explode(',', (string) env('TRUSTED_PROXIES'))),
+            fn ($entry) => $entry !== ''
+        ));
 
-        if ($trustedProxies === null || trim((string) $trustedProxies) === '') {
-            $this->proxies = $this->defaultProxies;
-        } elseif (trim((string) $trustedProxies) === '*') {
-            $this->proxies = '*';
-        } else {
-            $this->proxies = array_values(array_filter(
-                array_map('trim', explode(',', (string) $trustedProxies)),
-                fn ($proxy) => $proxy !== ''
-            ));
+        // The framework knows "*" as the whole value only, not as an entry. An
+        // entry that is left out still counts here, so it never widens a list.
+        $this->proxies = $entries === ['*'] ? '*' : array_values(array_filter(
+            $entries,
+            fn ($entry) => preg_match('~^[^/]+(/\d+)?$~D', $entry) === 1
+        ));
+    }
+
+    /**
+     * Sets the trusted proxies on the request.
+     *
+     * Without a list the framework falls back to trusting every proxy on
+     * hosting platforms, some of which it recognises by the Host header alone.
+     * That header is the client's to choose, so no list means no trust here.
+     *
+     * @return void
+     */
+    protected function setTrustedProxyIpAddresses(Request $request)
+    {
+        if (! empty($this->proxies())) {
+            parent::setTrustedProxyIpAddresses($request);
         }
     }
 }

@@ -10,9 +10,9 @@ use Illuminate\Support\Facades\RateLimiter;
  * The password-guess policy shared by every way of logging in. Each way
  * keeps its own counter, so using up one does not lock out the other.
  *
- * Callers key it per user, never per IP: the default trusted proxies cover
- * the private ranges a Docker port mapping puts every client in, so the
- * client IP comes from X-Forwarded-For, which the client controls.
+ * Callers key it per user, never per IP: with TRUSTED_PROXIES set the client
+ * IP comes from X-Forwarded-For, which the client may control, and without it
+ * everyone behind a reverse proxy shares the address of that proxy.
  */
 final class LoginAttempts
 {

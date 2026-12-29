@@ -232,3 +232,37 @@ function adminControlsEnabled(?Request $request = null): bool
 
     return in_array($admin, requestRoles($request ?? request()), true);
 }
+
+/**
+ * Whether the visitor uses HTTPS, by what a reverse proxy says, and the links
+ * on the page are http:// all the same.
+ *
+ * Links follow the header of a trusted proxy, HTTPS to Heimdall itself and
+ * FORCE_HTTPS, so any of these makes it false. Anyone can send the header. It
+ * must decide no more than whether its sender is told about this.
+ */
+function linksLoseHttps(Request $request): bool
+{
+    $scheme = trim(explode(',', (string) $request->headers->get('X-Forwarded-Proto'))[0]);
+
+    return strtolower($scheme) === 'https' && str_starts_with(url(''), 'http://');
+}
+
+/**
+ * An address saved as Heimdall saw the request, as links have it.
+ *
+ * FORCE_HTTPS counts for links only, so behind a proxy that is not trusted the
+ * saved address is still http://. One that is not on the host and port of this
+ * request stays as it is: there may be no HTTPS there.
+ */
+function addressForLinks(string $address, Request $request): string
+{
+    $root = $request->root();
+
+    if ($request->isSecure() || ! str_starts_with(url(''), 'https://')
+        || ! preg_match('~^'.preg_quote($root, '~').'(?=[/?#]|$)~D', $address)) {
+        return $address;
+    }
+
+    return url('').substr($address, strlen($root));
+}

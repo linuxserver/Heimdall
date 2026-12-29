@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\TrustProxies;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Http;
@@ -161,6 +162,9 @@ class SearchAccessTest extends TestCase
 
     public function test_suggestions_are_limited_for_every_address_a_user_comes_from(): void
     {
+        // The client then has the address it names in X-Forwarded-For
+        TrustProxies::at('172.17.0.1');
+
         $status = 200;
         for ($i = 0; $i < 400 && $status === 200; $i++) {
             $status = $this->withServerVariables(['REMOTE_ADDR' => '172.17.0.1'])

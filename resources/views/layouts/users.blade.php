@@ -30,6 +30,7 @@
 
     </head>
     <body>
+        @include('partials.proxy-notice')
         <div id="app"{!! $alt_bg !!}>
             <div class="content">
                 <main>

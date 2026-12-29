@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\TrustProxies;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Cache;
@@ -107,6 +108,8 @@ class HealthTest extends TestCase
      */
     public function test_naming_ever_more_addresses_does_not_add_ever_more_counters(): void
     {
+        TrustProxies::at('172.17.0.1');
+
         for ($i = 0; $i < 300; $i++) {
             $this->health('172.17.0.1', ['X-Forwarded-For' => '198.51.'.intdiv($i, 250).'.'.$i % 250])->assertOk();
         }

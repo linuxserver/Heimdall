@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\TrustProxies;
 use App\Services\LoginAttempts;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
@@ -59,9 +60,11 @@ class BasicAuthThrottleTest extends TestCase
 
     public function test_correct_password_is_refused_once_the_limit_is_used_up(): void
     {
-        // Requests from a trusted proxy range (here 127.0.0.1) take their
-        // client IP from X-Forwarded-For, which the attacker controls, so a
-        // new value per guess must not reset the limit.
+        // Behind a trusted proxy that passes on the client's own header, the
+        // client IP is whatever the client says it is, so a new value per
+        // guess must not reset the limit.
+        TrustProxies::at('127.0.0.1');
+
         for ($i = 1; $i <= LoginAttempts::MAX; $i++) {
             $this->getWithBasicAuth('guess'.$i, ['X-Forwarded-For' => '203.0.113.'.$i]);
         }
