@@ -4,6 +4,7 @@ namespace Tests\Feature;
 
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use Illuminate\Session\ArraySessionHandler;
 use Illuminate\Support\Facades\Hash;
 use Illuminate\Support\Facades\Route;
 use Tests\Feature\Concerns\InteractsWithBrowsers;
@@ -48,6 +49,45 @@ class EndedSessionTest extends TestCase
         $this->assertSame('', session()->getHandler()->read($id));
         $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
         $this->assertGuest();
+    }
+
+    public function test_a_session_that_ends_while_it_is_loaded_does_not_come_back(): void
+    {
+        $sessions = new class(config('session.lifetime')) extends ArraySessionHandler {
+            public ?string $endsOnceRead = null;
+
+            public function read($sessionId): string|false
+            {
+                $data = parent::read($sessionId);
+                if ($sessionId === $this->endsOnceRead) {
+                    $this->destroy($sessionId);
+                }
+
+                return $data;
+            }
+        };
+        session()->setHandler($sessions);
+        $browser = $this->onlySessionCookie($this->logInWithForm(User::find(1)));
+        $id = $browser[config('session.cookie')];
+        $sessions->endsOnceRead = $id;
+
+        $this->browse($browser, 'GET', '/quick')->assertOk()->assertCookieMissing(config('session.cookie'));
+
+        $this->assertSame('', $sessions->read($id));
+    }
+
+    public function test_a_session_that_expires_during_its_own_request_goes_on(): void
+    {
+        Route::middleware('web')->get('/expires', function () {
+            $this->travel(config('session.lifetime') + 1)->minutes();
+
+            return 'done';
+        });
+        $browser = $this->onlySessionCookie($this->logInWithForm(User::find(1)));
+
+        $this->browse($browser, 'GET', '/expires')->assertOk()->assertCookie(config('session.cookie'));
+
+        $this->browse($browser, 'GET', '/settings')->assertOk();
     }
 
     public function test_any_other_request_keeps_its_session(): void
