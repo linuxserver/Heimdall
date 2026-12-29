@@ -52,7 +52,11 @@ class EndedSessionTest extends TestCase
         $this->assertGuest();
     }
 
-    public function test_a_session_that_ends_while_it_is_loaded_does_not_come_back(): void
+    /**
+     * Have the session of this browser end between the first two times that a
+     * request reads it.
+     */
+    private function endOnceRead(array $browser): ArraySessionHandler
     {
         $sessions = new class(config('session.lifetime')) extends ArraySessionHandler {
             public ?string $endsOnceRead = null;
@@ -67,14 +71,39 @@ class EndedSessionTest extends TestCase
                 return $data;
             }
         };
+        $id = $browser[config('session.cookie')];
+        $sessions->write($id, session()->getHandler()->read($id));
+        $sessions->endsOnceRead = $id;
         session()->setHandler($sessions);
+
+        return $sessions;
+    }
+
+    public function test_a_session_that_ends_while_it_is_loaded_does_not_come_back(): void
+    {
         $browser = $this->onlySessionCookie($this->logInWithForm(User::find(1)));
         $id = $browser[config('session.cookie')];
-        $sessions->endsOnceRead = $id;
+        $sessions = $this->endOnceRead($browser);
 
-        $this->browse($browser, 'GET', '/quick')->assertOk()->assertCookieMissing(config('session.cookie'));
+        $this->browse($browser, 'GET', '/quick')->assertOk();
 
         $this->assertSame('', $sessions->read($id));
+        $this->assertNotSame($id, $browser[config('session.cookie')]);
+        $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
+    }
+
+    public function test_a_script_whose_session_ends_while_it_is_loaded_gets_no_other(): void
+    {
+        // With the remember cookie, which would log in again
+        $browser = $this->logInWithForm(User::find(1));
+        $id = $browser[config('session.cookie')];
+        $sessions = $this->endOnceRead($browser);
+
+        $response = $this->browse($browser, 'GET', '/get_stats/1', [], ['HTTP_ACCEPT' => 'application/json']);
+
+        $response->assertCookieMissing(config('session.cookie'));
+        $this->assertSame('', $sessions->read($id));
+        $this->assertSame('', $sessions->read(session()->getId()));
     }
 
     public function test_a_session_that_expires_during_its_own_request_goes_on(): void

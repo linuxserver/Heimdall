@@ -60,7 +60,8 @@ class StartSession extends Middleware
     }
 
     /**
-     * Looks before loading, as the session may end between the two.
+     * Looks before and after loading, as the session may end in between. It
+     * then counts as one that was gone already, whatever was loaded.
      *
      * @param  Session  $session
      */
@@ -69,7 +70,15 @@ class StartSession extends Middleware
         $session->setRequestOnHandler($request);
         $this->stored = (string) $session->getHandler()->read($session->getId()) !== '';
 
-        return parent::startSession($request, $session);
+        parent::startSession($request, $session);
+
+        if ($this->stored && ! $session->getHandler()->validateId($session->getId())) {
+            $this->stored = false;
+            $session->invalidate();
+            $session->regenerateToken();
+        }
+
+        return $session;
     }
 
     /**
