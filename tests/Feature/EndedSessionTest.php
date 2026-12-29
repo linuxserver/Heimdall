@@ -84,18 +84,19 @@ class EndedSessionTest extends TestCase
     }
 
     /**
-     * Have the session of this browser end between the first two times that a
-     * request reads it.
+     * Have the session of this browser end right after a request has read it
+     * this many times. The first is to see if it is there, the second loads it.
      */
-    private function endOnceRead(array $browser): ArraySessionHandler
+    private function endOnceRead(array $browser, int $times = 1): ArraySessionHandler
     {
         $sessions = new class(config('session.lifetime')) extends ArraySessionHandler {
             public ?string $endsOnceRead = null;
+            public int $readsLeft = 0;
 
             public function read($sessionId): string|false
             {
                 $data = parent::read($sessionId);
-                if ($sessionId === $this->endsOnceRead) {
+                if ($sessionId === $this->endsOnceRead && --$this->readsLeft === 0) {
                     $this->destroy($sessionId);
                 }
 
@@ -105,6 +106,7 @@ class EndedSessionTest extends TestCase
         $id = $browser[config('session.cookie')];
         $sessions->write($id, session()->getHandler()->read($id));
         $sessions->endsOnceRead = $id;
+        $sessions->readsLeft = $times;
         session()->setHandler($sessions);
 
         return $sessions;
@@ -118,9 +120,24 @@ class EndedSessionTest extends TestCase
 
         $this->browse($browser, 'GET', '/quick')->assertOk();
 
+        // A form on this page is sent with the token of the new session
+        $this->assertNotEmpty(session()->token());
         $this->assertSame('', $sessions->read($id));
         $this->assertNotSame($id, $browser[config('session.cookie')]);
         $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
+    }
+
+    public function test_a_login_loaded_from_a_session_that_then_ends_is_not_used(): void
+    {
+        $browser = $this->onlySessionCookie($this->logInWithForm(User::find(1)));
+        $id = $browser[config('session.cookie')];
+        $sessions = $this->endOnceRead($browser, 2);
+
+        $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
+
+        $this->assertGuest();
+        $this->assertSame('', $sessions->read($id));
+        $this->assertNotSame($id, $browser[config('session.cookie')]);
     }
 
     public function test_a_script_whose_session_ends_while_it_is_loaded_gets_no_other(): void

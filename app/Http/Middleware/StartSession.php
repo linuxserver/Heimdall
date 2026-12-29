@@ -50,7 +50,8 @@ class StartSession extends Middleware
             $response = $next($request);
 
             // Under a new id it is this request that ended the old session. One
-            // that has only just expired is still there, and goes on.
+            // that has only just expired is mostly still there, and goes on. A
+            // cache such as Redis drops it at once, as if it had been ended.
             $this->ended = $this->stored
                 ? $session->getId() === $id && $this->isGone($session)
                 : $this->isLateScript($request, $session);
