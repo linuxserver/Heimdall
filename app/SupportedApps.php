@@ -2,14 +2,19 @@
 
 namespace App;
 
+use App\Exceptions\BlockedUrlException;
 use App\Helpers\AppArchive;
+use App\Helpers\AppRequestGuard;
 use App\Helpers\AppSource;
+use App\Helpers\UrlRedactor;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Str;
+use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 use Throwable;
 
@@ -67,9 +72,14 @@ abstract class SupportedApps
     }
 
     /**
+     * Send a request for the app. Null when it failed; $this->error then says
+     * why. Redirects are followed as Guzzle does, and each one is checked by
+     * AppRequestGuard.
+     *
      * @param $url
      * @param array $attrs
-     * @param array|bool|null $overridevars
+     * @param array|bool|null $overridevars Guzzle client options replacing the
+     *     defaults, except for the timeouts it leaves out
      * @param string|bool|null $overridemethod
      * @return ResponseInterface|null
      * @throws GuzzleException
@@ -80,14 +90,8 @@ abstract class SupportedApps
         $overridevars = null,
         $overridemethod = null
     ): ?ResponseInterface {
-        $res = null;
-
-        $vars = ($overridevars === null || $overridevars === false) ?
-         [
-            'http_errors' => false,
-            'timeout' => 15,
-            'connect_timeout' => 15,
-        ] : $overridevars;
+        $vars = is_array($overridevars) ? $overridevars : ['http_errors' => false];
+        $vars += ['timeout' => 15, 'connect_timeout' => 15];
 
         // Check global setting to skip TLS verification (useful for self-signed certificates)
         if (Setting::fetch('skip_tls_verification')) {
@@ -95,23 +99,34 @@ abstract class SupportedApps
         }
 
         $client = new Client($vars);
+        $attrs['handler'] = app(AppRequestGuard::class)->protect($attrs['handler'] ?? $client->getConfig('handler'));
 
         $method = ($overridemethod === null || $overridemethod === false) ? $this->method : $overridemethod;
 
-
         try {
             return $client->request($method, $url, $attrs);
+        } catch (BlockedUrlException $e) {
+            Log::warning('App request blocked.', [
+                'app' => $this::class,
+                'url' => UrlRedactor::url((string) $url),
+                'reason' => $e->getMessage(),
+            ]);
+            $this->error = 'Request blocked - '.$e->getMessage();
         } catch (ConnectException $e) {
-            Log::error('Connection refused');
-            Log::debug($e->getMessage());
-            $this->error = 'Connection refused - '.(string) $e->getMessage();
+            $this->error = 'Connection failed - '.UrlRedactor::message($e);
+            Log::error($this->error);
         } catch (ServerException $e) {
-            Log::debug($e->getMessage());
-            $this->error = (string) $e->getResponse()->getBody();
+            $this->error = UrlRedactor::message($e);
+            Log::debug($this->error);
+        } catch (InvalidArgumentException $e) {
+            // The log leaves the private parts of these two out. Another one
+            // may quote a header, and with it an API key.
+            throw $e instanceof GuzzleException || $e instanceof MalformedUriException
+                ? $e
+                : new InvalidArgumentException(UrlRedactor::message($e));
         }
-        $this->error = 'General error connecting with API';
 
-        return $res;
+        return null;
     }
 
     /**

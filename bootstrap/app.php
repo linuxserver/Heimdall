@@ -1,10 +1,14 @@
 <?php
 
+use App\Helpers\UrlRedactor;
 use App\Http\Middleware\SecurityHeaders;
+use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
 use Illuminate\Http\Request;
+use Illuminate\Support\Facades\Log;
 use Symfony\Component\HttpFoundation\Response;
 
 $app = Application::configure(basePath: dirname(__DIR__))
@@ -77,6 +81,14 @@ $app = Application::configure(basePath: dirname(__DIR__))
         // Middleware does not run when starting up fails, as it does without a
         // usable database, so the error page gets its headers here.
         $exceptions->respond(fn (Response $response) => SecurityHeaders::addTo($response));
+
+        // The message of a failed request has its whole URL, and with it the
+        // API key of many apps.
+        $exceptions->report(function (GuzzleException|MalformedUriException $e) {
+            Log::error('Outbound request failed: '.UrlRedactor::message($e), ['exception' => $e::class]);
+
+            return false;
+        });
     })->create();
 
 $app->singleton(\Illuminate\Foundation\PackageManifest::class, fn () => new \App\Services\PackageManifest(

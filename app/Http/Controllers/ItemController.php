@@ -5,6 +5,7 @@ namespace App\Http\Controllers;
 use App\Application;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
+use App\Helpers\UrlRedactor;
 use App\Http\Middleware\SecurityHeaders;
 use App\Item;
 use App\Jobs\ProcessApps;
@@ -330,7 +331,7 @@ class ItemController extends Controller
             // every redirect hop re-checked. Proxy settings come from the
             // HTTP(S)_PROXY environment, which Guzzle reads by default.
             try {
-                $response = app(SafeUrlFetcher::class)->fetch($file);
+                $response = app(SafeUrlFetcher::class)->fetchWhole($file, SafeUrlFetcher::MAX_ICON_BYTES);
             } catch (BlockedUrlException $e) {
                 throw ValidationException::withMessages(['file' => 'Icon URL is not allowed: ' . $e->getMessage()]);
             }
@@ -615,7 +616,10 @@ class ItemController extends Controller
         try {
             return app(SafeUrlFetcher::class)->fetch($url, $overridevars === false ? [] : $overridevars, $attrs);
         } catch (BlockedUrlException $e) {
-            Log::warning('SSRF attempt blocked.', ['url' => $url, 'reason' => $e->getMessage()]);
+            Log::warning('SSRF attempt blocked.', [
+                'url' => UrlRedactor::url($url),
+                'reason' => $e->getMessage(),
+            ]);
             abort(Response::HTTP_FORBIDDEN, 'Access to private or reserved IPs is not allowed.');
         }
     }
@@ -703,7 +707,10 @@ class ItemController extends Controller
         try {
             return $this->statsResponse($this->liveStats($item), $item);
         } catch (\Throwable $e) {
-            $this->logStats('error', 'getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
+            $this->logStats(
+                'error',
+                'getStats failed for item '.$id.' ('.$item->class.'): '.$e::class.': '.UrlRedactor::message($e)
+            );
 
             return $this->statsResponse(null);
         }
