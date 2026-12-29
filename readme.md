@@ -219,7 +219,7 @@ networks:
 
 You can set it as an environment variable of the container, as above, or in `.env` (`/config/www/.env` in the docker image). If you cached the configuration with `php artisan config:cache`, a value in `.env` is not read until you run `php artisan config:clear`.
 
-`*` trusts whatever address connects to Heimdall directly. That is only the last proxy: if there is another one in front of it, list the addresses of both instead, otherwise Heimdall takes the first proxy's address for the visitor's.
+`*` trusts whatever address connects to Heimdall directly. That is only the last proxy: if there is another one in front of it, list the addresses of both instead, otherwise Heimdall takes the first proxy's address for the visitor's. In a list with other entries `*` is ignored.
 
 `TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default. With this or `*`, anyone who reaches Heimdall from a trusted address without passing the proxy can choose the address and scheme Heimdall sees. With the former default, visitors on a private address can also choose their address through a proxy that adds to the `X-Forwarded-For` header it receives, as SWAG does.
 

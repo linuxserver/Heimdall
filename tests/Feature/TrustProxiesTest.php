@@ -111,6 +111,8 @@ class TrustProxiesTest extends TestCase
             'range with a netmask' => ['172.16.0.0/255.240.0.0'],
             'range with a broken prefix length' => ['172.18.0.5/1e1, 172.18.0.5/+0, 172.18.0.5/'],
             'two ranges in one' => ['172.18.0.0/16/24'],
+            'any beside another entry' => ['203.0.113.9, *'],
+            'any beside a range with a netmask' => ['*, 10.0.0.0/255.0.0.0'],
         ];
     }
 
@@ -152,6 +154,8 @@ class TrustProxiesTest extends TestCase
             'quoted entries' => ['"172.18.0.0/16", "10.0.0.1"'],
             'the former default' => ['192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1'],
             'any' => ['*'],
+            'any in quotes and spaces' => [' "*" '],
+            'any with a comma after it' => ['*,'],
         ];
     }
 

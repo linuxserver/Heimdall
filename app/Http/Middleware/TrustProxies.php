@@ -31,26 +31,28 @@ class TrustProxies extends Middleware
      * The set of trusted proxies is read from the TRUSTED_PROXIES env var
      * (comma-separated CIDRs/IPs). When it is unset or empty no proxy is
      * trusted. The special value "*" trusts whatever address connects to
-     * Heimdall directly, and no other address in X-Forwarded-For.
+     * Heimdall directly, and no other address in X-Forwarded-For. Among other
+     * entries it is ignored.
      *
      * Entries may be quoted one by one. A range whose prefix length is not a
-     * plain number, such as 10.0.0.0/255.0.0.0, is left out: Symfony would
-     * fail on it in every request.
+     * plain number, such as 10.0.0.0/255.0.0.0, is left out, as it names no
+     * address.
      *
      * @return void
      */
     public function __construct()
     {
-        $trustedProxies = trim((string) env('TRUSTED_PROXIES'));
+        $entries = array_values(array_filter(
+            array_map(fn ($entry) => trim($entry, " \t\n\r\0\x0B\"'"), explode(',', (string) env('TRUSTED_PROXIES'))),
+            fn ($entry) => $entry !== ''
+        ));
 
-        if ($trustedProxies === '*') {
-            $this->proxies = '*';
-        } else {
-            $this->proxies = array_values(array_filter(
-                array_map(fn ($proxy) => trim($proxy, " \t\n\r\0\x0B\"'"), explode(',', $trustedProxies)),
-                fn ($proxy) => preg_match('~^[^/]+(/\d+)?$~D', $proxy) === 1
-            ));
-        }
+        // The framework knows "*" as the whole value only, not as an entry. An
+        // entry that is left out still counts here, so it never widens a list.
+        $this->proxies = $entries === ['*'] ? '*' : array_values(array_filter(
+            $entries,
+            fn ($entry) => preg_match('~^[^/]+(/\d+)?$~D', $entry) === 1
+        ));
     }
 
     /**
