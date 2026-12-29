@@ -11,6 +11,7 @@ use GuzzleHttp\Psr7\Uri;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
+use Symfony\Component\Process\Process;
 
 class UrlRedactorTest extends TestCase
 {
@@ -52,6 +53,18 @@ class UrlRedactorTest extends TestCase
     public function test_only_the_host_of_a_url_is_left(string $text, string $expected): void
     {
         $this->assertSame($expected, UrlRedactor::clean($text));
+    }
+
+    public function test_a_long_word_does_not_stop_the_redaction(): void
+    {
+        // Without its compiler PCRE gives up after a number of steps
+        $code = <<<'PHP'
+            require 'vendor/autoload.php';
+            echo App\Helpers\UrlRedactor::clean('@' . str_repeat(':', 5000) . ' me:s3cret@nas');
+            PHP;
+        $process = new Process([PHP_BINARY, '-d', 'pcre.jit=0', '-r', $code], dirname(__DIR__, 2));
+
+        $this->assertSame('@' . str_repeat(':', 5000) . ' nas', $process->mustRun()->getOutput());
     }
 
     public function test_an_error_answer_is_told_by_its_status(): void

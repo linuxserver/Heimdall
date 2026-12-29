@@ -79,9 +79,15 @@ class UrlRedactor
         );
 
         // The same for an address without a scheme, as far as it can be told
-        // from other text: by its user info, its port or its query
+        // from other text: by its user info, its port or its query. The first
+        // pattern starts at the start of a word only, as PCRE gives up on a
+        // long one otherwise.
         return preg_replace(
-            ['~[^\s"<>`]*:[^\s"<>`]*@([^\s"<>`/?#]*)[^\s"<>`]*~', '~(:\d+)/[^\s"<>`]*~', '~\?[^\s"<>`]*=[^\s"<>`]*~'],
+            [
+                '~(?<![^\s"<>`])[^\s"<>`:]*+:[^\s"<>`]*@([^\s"<>`/?#]*)[^\s"<>`]*~',
+                '~(:\d+)/[^\s"<>`]*~',
+                '~\?[^\s"<>`]*=[^\s"<>`]*~',
+            ],
             ['$1', '$1', ''],
             $text
         );
