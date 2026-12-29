@@ -5,6 +5,8 @@ namespace Tests\Unit;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\HostResolver;
 use App\Helpers\SafeUrlFetcher;
+use App\Setting;
+use App\User;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
@@ -147,6 +149,32 @@ class SafeUrlFetcherTest extends TestCase
         $this->fetcher($mock)->fetch($url);
 
         return $mock->getLastOptions();
+    }
+
+    public function test_the_certificate_is_checked(): void
+    {
+        $this->seed();
+
+        $this->assertTrue($this->optionsUsed()['verify']);
+    }
+
+    public function test_the_certificate_is_not_checked_when_the_user_skips_it(): void
+    {
+        $this->seed();
+        User::find(1)->settings()->save(
+            Setting::where('key', 'skip_tls_verification')->first(),
+            ['uservalue' => '1']
+        );
+
+        $this->assertFalse($this->optionsUsed()['verify']);
+    }
+
+    public function test_the_certificate_is_not_checked_when_internal_requests_are_allowed(): void
+    {
+        $this->seed();
+        config(['app.allow_internal_requests' => true]);
+
+        $this->assertFalse($this->optionsUsed()['verify']);
     }
 
     public function test_the_checked_address_is_the_one_connected_to(): void

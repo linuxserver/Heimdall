@@ -3,6 +3,7 @@
 namespace App\Helpers;
 
 use App\Exceptions\BlockedUrlException;
+use App\Setting;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
@@ -26,7 +27,9 @@ use Psr\Http\Message\ResponseInterface;
  * runs again for each Location.
  *
  * Set ALLOW_INTERNAL_REQUESTS=true to disable the address check for installs
- * that deliberately point Heimdall at LAN services.
+ * that deliberately point Heimdall at LAN services. The certificate is then not
+ * checked either, because those often have one that Heimdall cannot check. The
+ * skip_tls_verification setting does the same on its own.
  */
 class SafeUrlFetcher
 {
@@ -89,7 +92,7 @@ class SafeUrlFetcher
             'http_errors' => false,
             'timeout' => 15,
             'connect_timeout' => 15,
-            'verify' => false,
+            'verify' => ! config('app.allow_internal_requests') && ! Setting::fetch('skip_tls_verification'),
         ], $clientOptions);
 
         // Redirects are handled below so every hop is checked.
