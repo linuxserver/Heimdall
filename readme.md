@@ -232,7 +232,7 @@ BLOCK_INTERNAL_APP_REQUESTS=true
 
 Apps on your network then no longer show live stats, and testing their configuration says that the request was blocked.
 
-**Apps with their own HTTP code are not covered**, neither by this setting nor by the check for link-local addresses. At the time of writing these are Netdata, Monit, Tdarr, Diaspora and OpenClaw.
+A few apps have HTTP code of their own, which these checks do not cover.
 
 When Heimdall uses a proxy (`HTTPS_PROXY` and the like), the proxy decides which address a name has. Heimdall can then only check the addresses it finds for that name itself. With `BLOCK_INTERNAL_APP_REQUESTS=true` it refuses a name it finds no address for.
 
