@@ -30,7 +30,8 @@ class TrustProxies extends Middleware
      *
      * The set of trusted proxies is read from the TRUSTED_PROXIES env var
      * (comma-separated CIDRs/IPs). When it is unset or empty no proxy is
-     * trusted. The special value "*" trusts all proxies.
+     * trusted. The special value "*" trusts whatever address connects to
+     * Heimdall directly, and no other address in X-Forwarded-For.
      *
      * Entries may be quoted one by one. A range whose prefix length is not a
      * plain number, such as 10.0.0.0/255.0.0.0, is left out: Symfony would

@@ -217,7 +217,9 @@ networks:
 
 You can set it as an environment variable of the container, as above, or in `.env` (`/config/www/.env` in the docker image). If you cached the configuration with `php artisan config:cache`, a value in `.env` is not read until you run `php artisan config:clear`.
 
-`TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default, and `*` trusts everyone. With either, anyone who reaches Heimdall from those addresses without passing the proxy can choose the address and scheme Heimdall sees. Through a proxy that adds to the `X-Forwarded-For` header it receives, as SWAG does, they can still choose the address.
+`*` trusts whatever address connects to Heimdall directly. That is only the last proxy: if there is another one in front of it, list the addresses of both instead, otherwise Heimdall takes the first proxy's address for the visitor's.
+
+`TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default. With this or `*`, anyone who reaches Heimdall from a trusted address without passing the proxy can choose the address and scheme Heimdall sees. With the former default, visitors on a private address can also choose their address through a proxy that adds to the `X-Forwarded-For` header it receives, as SWAG does.
 
 ### Self-signed certificates and local CAs
 Per default Heimdall uses the standard certificate bundle file (`ca-certificates.crt`) to verify HTTPS sites and will ignore additional certificates placed in `/etc/ssl/certs`. If you wish to use enhanced apps with HTTPS sites that use a self-signed certificate or certs signed with your own local CA, you can override the default bundle:
