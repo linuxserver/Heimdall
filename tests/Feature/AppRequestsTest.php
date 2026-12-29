@@ -14,8 +14,10 @@ use GuzzleHttp\Exception\TooManyRedirectsException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Promise\Create;
+use GuzzleHttp\Psr7\NoSeekStream;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -228,6 +230,19 @@ class AppRequestsTest extends TestCase
             'curl' => [CURLOPT_RESOLVE => ['nas.local:80:169.254.169.254']],
         ]));
         $this->assertSame(['169.254.169.254', '169.254.169.254'], $used);
+    }
+
+    public function test_a_body_that_can_be_read_once_is_not_sent_empty(): void
+    {
+        $this->hosts(['nas.local' => ['fe80::1', '192.168.1.10']]);
+        $used = [];
+
+        $this->assertNull($this->heimdallApp->execute('http://nas.local/', [
+            'handler' => $this->connectsTo('fe80::1', $used),
+            'body' => new NoSeekStream(Utils::streamFor('all of it')),
+        ], null, 'POST'));
+        $this->assertStringStartsWith('Request blocked - ', $this->heimdallApp->error());
+        $this->assertSame(['fe80::1'], $used);
     }
 
     public function test_a_unix_socket_counts_as_loopback(): void

@@ -235,8 +235,9 @@ class AppRequestGuard
             null,
             function ($reason) use ($handler, $request, $options, $ips, $host, $usesProxy, &$refusal) {
                 // Nothing was sent yet, so the request can go to another
-                // address of the host. That is only done once.
-                if ($refusal !== null && $ips === [] && ! $usesProxy) {
+                // address of the host. That is only done once, and not with a
+                // body that can be read only once: Guzzle may have read it.
+                if ($refusal !== null && $ips === [] && ! $usesProxy && $request->getBody()->isSeekable()) {
                     $ips = $this->allowedAddresses($host);
                     if ($ips !== []) {
                         return $this->send($handler, $request, $options, $ips);
