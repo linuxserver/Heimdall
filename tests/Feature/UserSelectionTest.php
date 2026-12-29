@@ -171,6 +171,25 @@ class UserSelectionTest extends TestCase
     }
 
     /**
+     * What the scripts of a page left open ask for.
+     */
+    public static function requestsOfAScript(): array
+    {
+        return [
+            'live stats' => ['GET', '/get_stats/1', ['HTTP_ACCEPT' => 'application/json']],
+            'a new order' => ['POST', '/order', ['HTTP_ACCEPT' => '*/*', 'HTTP_X_REQUESTED_WITH' => 'XMLHttpRequest']],
+        ];
+    }
+
+    #[DataProvider('requestsOfAScript')]
+    public function test_a_script_is_refused_where_a_page_would_get_the_list(string $method, string $uri, array $server): void
+    {
+        $browser = $this->onlyRememberCookie($this->logInWithForm($this->member));
+
+        $this->browse($browser, $method, $uri, [], $server)->assertUnauthorized();
+    }
+
+    /**
      * Ways to pick the user "open", as [method, whether there is a login].
      */
     public static function waysToPick(): array

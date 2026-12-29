@@ -53,6 +53,9 @@ class CheckAllowed
             return $this->handle($request, $next);
         }
 
+        // A script cannot use the list, and would take it for a success
+        throw_if($request->expectsJson(), AuthenticationException::class);
+
         return redirect()->route('user.select');
     }
 }
