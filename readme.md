@@ -55,7 +55,7 @@ There is also a multi-arch Docker which supports x86-64, armhf and arm64, instru
 ## Updating
 To update your instance, simply clone this repository or download the zip/tar file with the new version and copy it over the old installation.
 
-**If you use a reverse proxy:** Heimdall no longer trusts proxies on private addresses by default. If your proxy handles HTTPS and connects to Heimdall over plain HTTP, set `TRUSTED_PROXIES` when you update, otherwise the browser blocks Heimdall's styles, scripts and forms. See [Trusted proxies](#trusted-proxies). Your existing `.env` is not changed by an update.
+**If you use a reverse proxy:** Heimdall no longer trusts proxies on private addresses by default. If your proxy handles HTTPS and connects to Heimdall over plain HTTP, set `TRUSTED_PROXIES` when you update, otherwise the browser blocks Heimdall's styles and scripts, and forms are sent to a plain HTTP address. See [Trusted proxies](#trusted-proxies). Your existing `.env` is not changed by an update.
 
 ## Quick launcher
 Press `Cmd+K` (`Ctrl+K` on Windows and Linux) on any page to open a quick launcher that finds any of your apps, pinned or not. Use the arrow keys and `Enter` to open one, or `Esc` to close it. Apps you open most recently are listed first (this history is kept in your browser, so it isn't shared between devices). If a default search provider is set for the homepage search, the launcher offers a web search for anything it can't find. On touch devices a search button in the bottom left corner opens it.
@@ -165,7 +165,7 @@ If there are any other locations that might interfere with any of the folders in
 
 ### Reverse proxy
 If you'd like to reverse proxy this app, we recommend using our letsencrypt/nginx docker image: [SWAG - Secure Web Application Gateway](https://hub.docker.com/r/linuxserver/swag)
-You can either reverse proxy from the root location, or from a subdomain (subfolder method is currently not supported). For HTTPS proxy, make sure you use the HTTPS port of Heimdall webserver, otherwise some links may break. You can add security through `.htpasswd`
+You can either reverse proxy from the root location, or from a subdomain (subfolder method is currently not supported). For HTTPS proxy, use the HTTPS port of Heimdall webserver. If you use the HTTP port, as in the example below, set `TRUSTED_PROXIES`, otherwise pages load without styles and scripts. See [Trusted proxies](#trusted-proxies). You can add security through `.htpasswd`
 
 ```
 location / {
@@ -180,13 +180,16 @@ location / {
 ### Trusted proxies
 A reverse proxy tells Heimdall the visitor's address and whether they use HTTPS in the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port` headers. Anyone can send these headers, so Heimdall only believes them from the addresses in `TRUSTED_PROXIES`. By default that is nobody.
 
-You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. If the proxy connects to Heimdall's own HTTPS port instead, links work without it, but Heimdall takes the proxy's address for the visitor's.
+You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. This includes setups with `FORCE_HTTPS=true`: pages load there without it, but the login cookies lose their `Secure` flag. If the proxy connects to Heimdall's own HTTPS port instead, links work without it, but Heimdall takes the proxy's address for the visitor's.
 
-Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges. Container and host names do not work.
+Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges such as `172.30.0.0/24`. Container and host names do not work, and neither do netmasks such as `/255.255.255.0`.
 
 - Proxy in a container on the same Docker network: the address of that container, or the range of the network. `docker network inspect <network>` shows both.
 - Proxy on another machine: the address of that machine.
-- Proxy on the same machine, without Docker: `127.0.0.1`
+- Proxy and Heimdall on the same machine, both without Docker: `127.0.0.1`
+- Heimdall in a container, and a proxy that connects to its published port from the same machine: usually the gateway of Heimdall's Docker network, which is the first address of its range, such as `172.30.0.1`. Other visitors can arrive from that address too, so publish the port on `127.0.0.1` only.
+
+If you are not sure, open Heimdall through the proxy and look at the web server's access log (`/config/log/nginx/access.log` in the docker image). Each line starts with the address to use.
 
 An example for a proxy container in the same Docker network, with a fixed address so that it stays the same:
 
@@ -214,7 +217,7 @@ networks:
 
 You can set it as an environment variable of the container, as above, or in `.env` (`/config/www/.env` in the docker image). If you cached the configuration with `php artisan config:cache`, a value in `.env` is not read until you run `php artisan config:clear`.
 
-`TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default, and `*` trusts everyone. With either, anyone who reaches Heimdall from those addresses without passing the proxy can choose the address and scheme Heimdall sees.
+`TRUSTED_PROXIES=192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1` brings back the former default, and `*` trusts everyone. With either, anyone who reaches Heimdall from those addresses without passing the proxy can choose the address and scheme Heimdall sees. Through a proxy that adds to the `X-Forwarded-For` header it receives, as SWAG does, they can still choose the address.
 
 ### Self-signed certificates and local CAs
 Per default Heimdall uses the standard certificate bundle file (`ca-certificates.crt`) to verify HTTPS sites and will ignore additional certificates placed in `/etc/ssl/certs`. If you wish to use enhanced apps with HTTPS sites that use a self-signed certificate or certs signed with your own local CA, you can override the default bundle:
