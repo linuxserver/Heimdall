@@ -46,7 +46,14 @@ final class LinkParserHelper
 
     public static function parseLinkLabel(Cursor $cursor): int
     {
-        $match = $cursor->matchInPlace('/\G\[(?:[^\\\\\[\]]|\\\\.){0,1000}\]/');
+        if ($cursor->getCurrentCharacter() !== '[') {
+            return 0;
+        }
+
+        $state = $cursor->saveState();
+        // Repeated calls on a long line must stay linear: (*NO_START_OPT) stops PCRE from scanning ahead for
+        // a required "]", {0,999} bounds runs of escapes, and /u could re-validate the line on every call (PHP < 8.3)
+        $match = $cursor->matchInPlace('/(*NO_START_OPT)\G\[(?:[^\\\\\[\]]++|\\\\.){0,999}+\]/s');
         if ($match === null) {
             return 0;
         }
@@ -54,6 +61,8 @@ final class LinkParserHelper
         $length = \mb_strlen($match, 'UTF-8');
 
         if ($length > 1001) {
+            $cursor->restoreState($state);
+
             return 0;
         }
 
@@ -82,13 +91,70 @@ final class LinkParserHelper
 
     public static function parsePartialLinkTitle(Cursor $cursor, string $endDelimiter): ?string
     {
+        // spec: a parenthesized title may only contain `(` or `)` if backslash-escaped
+        $excluded     = \preg_quote($endDelimiter === ')' ? '()' : $endDelimiter, '/');
         $endDelimiter = \preg_quote($endDelimiter, '/');
-        $regex        = \sprintf('/(%s|[^%s\x00])*(?:%s)?/', RegexHelper::PARTIAL_ESCAPED_CHAR, $endDelimiter, $endDelimiter);
+        $regex        = \sprintf('/(?:%s|[^%s\x00\\\\]++|\\\\)*+(?:%s)?/', RegexHelper::PARTIAL_ESCAPED_CHAR, $excluded, $endDelimiter);
         if (($partialTitle = $cursor->matchInPlace($regex)) === null) {
             return null;
         }
 
         return RegexHelper::unescape($partialTitle);
+    }
+
+    /**
+     * Attempt to parse the parenthesized destination and title that follow an inline link's text
+     *
+     * @internal
+     *
+     * @return array<string, string>|null Null if no match, in which case the cursor is not moved
+     */
+    public static function parseInlineLink(Cursor $cursor): ?array
+    {
+        if ($cursor->getCurrentCharacter() !== '(') {
+            return null;
+        }
+
+        $previousState = $cursor->saveState();
+
+        $cursor->advanceBy(1);
+        self::skipSpacesTabsAndNewline($cursor);
+        if (($dest = self::parseLinkDestination($cursor)) === null) {
+            $cursor->restoreState($previousState);
+
+            return null;
+        }
+
+        self::skipSpacesTabsAndNewline($cursor);
+        $previousCharacter = $cursor->peek(-1);
+        // We know from previous lines that we've advanced at least one space so far, so this next call should never be null
+        \assert(\is_string($previousCharacter));
+
+        $title = '';
+        // make sure there's a space before the title:
+        if (\preg_match(RegexHelper::REGEX_WHITESPACE_CHAR, $previousCharacter)) {
+            $title = self::parseLinkTitle($cursor) ?? '';
+        }
+
+        self::skipSpacesTabsAndNewline($cursor);
+
+        if ($cursor->getCurrentCharacter() !== ')') {
+            $cursor->restoreState($previousState);
+
+            return null;
+        }
+
+        $cursor->advanceBy(1);
+
+        return ['url' => $dest, 'title' => $title];
+    }
+
+    /**
+     * Skips the spaces, tabs, and up to one newline that may separate the components of an inline link
+     */
+    private static function skipSpacesTabsAndNewline(Cursor $cursor): void
+    {
+        $cursor->matchInPlace('/\G[ \t]*+(?:\n[ \t]*+)?/');
     }
 
     private static function manuallyParseLinkDestination(Cursor $cursor): ?string
@@ -138,35 +204,32 @@ final class LinkParserHelper
         return $destination;
     }
 
-    /** @var \WeakReference<Cursor>|null */
-    private static ?\WeakReference $lastCursor       = null;
-    private static bool $lastCursorLacksClosingBrace = false;
-
     private static function parseDestinationBraces(Cursor $cursor): ?string
     {
-        // Optimization: If we've previously parsed this cursor and returned `null`, we know
-        // that no closing brace exists, so we can skip the regex entirely. This helps avoid
-        // certain pathological cases where the regex engine can take a very long time to
-        // determine that no match exists.
-        if (self::$lastCursor !== null && self::$lastCursor->get() === $cursor) {
-            if (self::$lastCursorLacksClosingBrace) {
+        // Scanned by hand: under PCRE JIT, a failed regex match here costs time proportional to the
+        // rest of the line, which makes many unclosed `<` destinations quadratic
+        $line  = $cursor->getLine();
+        $start = $cursor->getBytePosition();
+        $end   = $start + 1;
+
+        while (true) {
+            $end += \strcspn($line, "<>\n\\\x00", $end);
+            $char = $line[$end] ?? null;
+            if ($char === '>') {
+                break;
+            }
+
+            // A backslash escapes the next byte unless it's a line break; any other stop means no closing `>`
+            if ($char !== '\\' || ! isset($line[$end + 1]) || $line[$end + 1] === "\n") {
                 return null;
             }
-        } else {
-            self::$lastCursor = \WeakReference::create($cursor);
+
+            $end += 2;
         }
 
-        if ($res = $cursor->matchInPlace('/\G' . RegexHelper::PARTIAL_LINK_DESTINATION_BRACES . '/')) {
-            self::$lastCursorLacksClosingBrace = false;
+        $destination = \substr($line, $start + 1, $end - $start - 1);
+        $cursor->advanceBy(\mb_strlen($destination, 'UTF-8') + 2);
 
-            // Chop off surrounding <..>:
-            return UrlEncoder::unescapeAndEncode(
-                RegexHelper::unescape(\substr($res, 1, -1))
-            );
-        }
-
-        self::$lastCursorLacksClosingBrace = true;
-
-        return null;
+        return UrlEncoder::unescapeAndEncode(RegexHelper::unescape($destination));
     }
 }

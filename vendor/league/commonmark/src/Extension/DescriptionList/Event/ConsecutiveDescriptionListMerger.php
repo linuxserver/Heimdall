@@ -35,6 +35,7 @@ final class ConsecutiveDescriptionListMerger
                 $prev->appendChild($child);
             }
 
+            $prev->setEndLine($node->getEndLine());
             $node->detach();
         }
     }

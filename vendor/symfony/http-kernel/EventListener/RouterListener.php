@@ -17,12 +17,15 @@ use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\Response;
 use Symfony\Component\HttpKernel\Event\ExceptionEvent;
+use Symfony\Component\HttpKernel\Event\FinishRequestEvent;
 use Symfony\Component\HttpKernel\Event\RequestEvent;
 use Symfony\Component\HttpKernel\Exception\BadRequestHttpException;
 use Symfony\Component\HttpKernel\Exception\MethodNotAllowedHttpException;
 use Symfony\Component\HttpKernel\Exception\NotFoundHttpException;
 use Symfony\Component\HttpKernel\Kernel;
 use Symfony\Component\HttpKernel\KernelEvents;
+use Symfony\Component\Routing\Controller\RedirectController;
+use Symfony\Component\Routing\Exception\InvalidParameterException;
 use Symfony\Component\Routing\Exception\MethodNotAllowedException;
 use Symfony\Component\Routing\Exception\NoConfigurationException;
 use Symfony\Component\Routing\Exception\ResourceNotFoundException;
@@ -44,6 +47,11 @@ class RouterListener implements EventSubscriberInterface
     private RequestContext $context;
 
     /**
+     * @var \WeakMap<Request, RequestContext>
+     */
+    private \WeakMap $parentContexts;
+
+    /**
      * @param RequestContext|null $context The RequestContext (can be null when $matcher implements RequestContextAwareInterface)
      *
      * @throws \InvalidArgumentException
@@ -61,6 +69,7 @@ class RouterListener implements EventSubscriberInterface
         }
 
         $this->context = $context ?? $matcher->getContext();
+        $this->parentContexts = new \WeakMap();
     }
 
     private function setCurrentRequest(?Request $request): void
@@ -78,14 +87,43 @@ class RouterListener implements EventSubscriberInterface
      * After a sub-request is done, we need to reset the routing context to the parent request so that the URL generator
      * operates on the correct context again.
      */
-    public function onKernelFinishRequest(): void
+    public function onKernelFinishRequest(?FinishRequestEvent $event = null): void
     {
-        $this->setCurrentRequest($this->requestStack->getParentRequest());
+        if (null === $event) {
+            $this->setCurrentRequest($this->requestStack->getParentRequest());
+
+            return;
+        }
+
+        $request = $event->getRequest();
+
+        if (!isset($this->parentContexts[$request])) {
+            return;
+        }
+
+        // The context of the parent is restored instead of being computed again:
+        // while a sub-request runs, its trusted proxies also apply to the parent request
+        $parentContext = $this->parentContexts[$request];
+        unset($this->parentContexts[$request]);
+
+        $this->context
+            ->setBaseUrl($parentContext->getBaseUrl())
+            ->setPathInfo($parentContext->getPathInfo())
+            ->setMethod($parentContext->getMethod())
+            ->setHost($parentContext->getHost())
+            ->setScheme($parentContext->getScheme())
+            ->setHttpPort($parentContext->getHttpPort())
+            ->setHttpsPort($parentContext->getHttpsPort())
+            ->setQueryString($parentContext->getQueryString());
     }
 
     public function onKernelRequest(RequestEvent $event): void
     {
         $request = $event->getRequest();
+
+        if (null !== $this->requestStack->getParentRequest()) {
+            $this->parentContexts[$request] = clone $this->context;
+        }
 
         $this->setCurrentRequest($request);
 
@@ -106,9 +144,24 @@ class RouterListener implements EventSubscriberInterface
             $this->logger?->info('Matched route "{route}".', [
                 'route' => $parameters['_route'] ?? 'n/a',
                 'route_parameters' => $parameters,
-                'request_uri' => $request->getUri(),
+                'request_uri' => $this->getRequestUri($request),
                 'method' => $request->getMethod(),
             ]);
+
+            if (($parameters['_scheme_redirect'] ?? false) && RedirectController::class.'::urlRedirectAction' === ($parameters['_controller'] ?? null)) {
+                // the route is not served over this scheme, so redirect right away rather than
+                // letting listeners act on a request that this URL does not actually serve
+                $event->setResponse((new RedirectController())->urlRedirectAction(
+                    $request,
+                    $parameters['path'],
+                    $parameters['permanent'],
+                    $parameters['scheme'],
+                    $parameters['httpPort'],
+                    $parameters['httpsPort'],
+                ));
+
+                return;
+            }
 
             $attributes = $parameters;
             if ($mapping = $parameters['_route_mapping'] ?? false) {
@@ -144,7 +197,19 @@ class RouterListener implements EventSubscriberInterface
             }
 
             $request->attributes->add($attributes);
-            unset($parameters['_route'], $parameters['_controller']);
+
+            // the route may declare query parameters it always carries, the request wins over them
+            if (!\is_array($query = $attributes['_query'] ?? [])) {
+                throw new InvalidParameterException(\sprintf('Default "_query" must be an array of query parameters for route "%s".', $parameters['_route'] ?? ''));
+            }
+
+            if ($query = array_filter($query, static fn ($value) => null !== $value)) {
+                // going through the query string gives the same values a real one would have parsed to
+                parse_str(http_build_query($query, '', '&', \PHP_QUERY_RFC3986), $query);
+                $request->query->add(array_diff_key($query, $request->query->all()));
+            }
+
+            unset($parameters['_route'], $parameters['_controller'], $parameters['_query']);
             $request->attributes->set('_route_params', $parameters);
         } catch (ResourceNotFoundException $e) {
             $message = \sprintf('No route found for "%s %s"', $request->getMethod(), $request->getUriForPath($request->getPathInfo()));
@@ -179,6 +244,18 @@ class RouterListener implements EventSubscriberInterface
             KernelEvents::FINISH_REQUEST => [['onKernelFinishRequest', 0]],
             KernelEvents::EXCEPTION => ['onKernelException', -64],
         ];
+    }
+
+    /**
+     * Builds the same URI as Request::getUri() from the context, which was just filled from the request.
+     */
+    private function getRequestUri(Request $request): string
+    {
+        $scheme = $this->context->getScheme();
+        $port = 'https' === $scheme ? $this->context->getHttpsPort() : $this->context->getHttpPort();
+        $qs = $request::normalizeQueryString($this->context->getQueryString());
+
+        return $scheme.'://'.$this->context->getHost().(('https' === $scheme ? 443 : 80) === $port ? '' : ':'.$port).$this->context->getBaseUrl().$this->context->getPathInfo().('' === $qs ? '' : '?'.$qs);
     }
 
     private function createWelcomeResponse(): Response

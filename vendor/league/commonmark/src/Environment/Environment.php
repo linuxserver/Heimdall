@@ -171,9 +171,7 @@ final class Environment implements EnvironmentInterface, EnvironmentBuilderInter
     {
         $this->assertUninitialized('Failed to add renderer.');
 
-        if (! isset($this->renderersByClass[$nodeClass])) {
-            $this->renderersByClass[$nodeClass] = new PrioritizedList();
-        }
+        $this->renderersByClass[$nodeClass] ??= new PrioritizedList();
 
         $this->renderersByClass[$nodeClass]->add($renderer, $priority);
         $this->injectEnvironmentAndConfigurationIfNeeded($renderer);

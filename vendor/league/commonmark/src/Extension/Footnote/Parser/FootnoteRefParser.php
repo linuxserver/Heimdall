@@ -26,19 +26,51 @@ final class FootnoteRefParser implements InlineParserInterface, ConfigurationAwa
 {
     private ConfigurationInterface $config;
 
+    /** @psalm-readonly */
+    private BracketScanner $brackets;
+
+    public function __construct()
+    {
+        $this->brackets = new BracketScanner();
+    }
+
     public function getMatchDefinition(): InlineParserMatch
     {
-        return InlineParserMatch::regex('\[\^([^\s\]]+)\]');
+        return InlineParserMatch::regex('\[\^([^\s\]]++)(?:\]|(*SKIP)(*FAIL))');
     }
 
     public function parse(InlineParserContext $inlineContext): bool
     {
-        $inlineContext->getCursor()->advanceBy($inlineContext->getFullMatchLength());
-
         [$label] = $inlineContext->getSubMatches();
+        $cursor  = $inlineContext->getCursor();
+        if (\strpbrk($label, '`<') !== false && ! $this->isClosedByBracket($inlineContext)) {
+            return false;
+        }
+
+        $cursor->advanceBy($inlineContext->getFullMatchLength());
         $inlineContext->getContainer()->appendChild(new FootnoteRef($this->createReference($label)));
 
         return true;
+    }
+
+    /**
+     * The matched "]" doesn't end the reference if it's inside something like a code span
+     */
+    private function isClosedByBracket(InlineParserContext $inlineContext): bool
+    {
+        $cursor        = $inlineContext->getCursor();
+        $previousState = $cursor->saveState();
+        $end           = $cursor->getPosition() + $inlineContext->getFullMatchLength();
+        $cursor->advanceBy(2);
+
+        do {
+            $bracket = $this->brackets->next($inlineContext);
+        } while ($bracket !== null && $cursor->getPosition() < $end);
+
+        $isClosed = $bracket !== null && $cursor->getPosition() === $end;
+        $cursor->restoreState($previousState);
+
+        return $isClosed;
     }
 
     private function createReference(string $label): Reference

@@ -42,7 +42,7 @@ final class BuiltinTypeValueResolver implements ValueResolverInterface
 
             $value = $input->getArgument($argument->name);
 
-            if (\is_string($value) && \in_array($argument->typeName, ['int', 'float'], true) && !is_numeric($value)) {
+            if (\is_string($value) && (('int' === $argument->typeName && null === Argument::toInt($value)) || ('float' === $argument->typeName && !is_numeric($value)))) {
                 throw InvalidArgumentException::fromInvalidType($argument->name, $value, $argument->typeName);
             }
 
@@ -68,8 +68,14 @@ final class BuiltinTypeValueResolver implements ValueResolverInterface
             return true;
         }
 
-        if (\is_string($value) && \in_array($option->typeName, ['int', 'float'], true) && !is_numeric($value)) {
-            throw InvalidOptionException::fromInvalidType($option->name, $value, $option->typeName);
+        $expectedType = match ($option->typeName) {
+            'int', 'bool|int' => 'int',
+            'float', 'bool|float' => 'float',
+            default => null,
+        };
+
+        if (\is_string($value) && (('int' === $expectedType && null === Argument::toInt($value)) || ('float' === $expectedType && !is_numeric($value)))) {
+            throw InvalidOptionException::fromInvalidType($option->name, $value, $expectedType);
         }
 
         if ('array' === $option->typeName && $option->allowNull && [] === $value) {

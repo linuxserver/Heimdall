@@ -22,17 +22,20 @@ class CurlCommandFormatter implements Formatter
             $command .= ' --http2';
         }
 
+        $body = $request->getBody();
+        $hasBody = $body->getSize() > 0;
+
         $method = strtoupper($request->getMethod());
         if ('HEAD' === $method) {
             $command .= ' --head';
-        } elseif ('GET' !== $method) {
-            $command .= ' --request '.$method;
+        } elseif ('GET' !== $method || $hasBody) {
+            // curl defaults to GET, but to POST if there is a body
+            $command .= ' --request '.escapeshellarg($method);
         }
 
         $command .= $this->getHeadersAsCommandOptions($request);
 
-        $body = $request->getBody();
-        if ($body->getSize() > 0) {
+        if ($hasBody) {
             // escapeshellarg argument max length on Windows, but longer body in curl command would be impractical anyways
             if ($body->getSize() > 8192) {
                 $data = '[too long stream omitted]';
@@ -51,7 +54,8 @@ class CurlCommandFormatter implements Formatter
                 $escapedData = 'We couldn\'t not escape the data properly';
             }
 
-            $command .= sprintf(' --data %s', $escapedData);
+            // not --data, because that reads a file if the data starts with @
+            $command .= sprintf(' --data-raw %s', $escapedData);
         }
 
         return $command;

@@ -35,6 +35,7 @@ class InputDefinition
     private array $options = [];
     private array $negations = [];
     private array $shortcuts = [];
+    private bool $ignoreExtraArguments = false;
 
     /**
      * @param array $definition An array of InputArgument and InputOption instance
@@ -223,7 +224,7 @@ class InputDefinition
             throw new LogicException(\sprintf('An option named "%s" already exists.', $option->getName()));
         }
 
-        if ($option->getShortcut()) {
+        if (null !== $option->getShortcut()) {
             foreach (explode('|', $option->getShortcut()) as $shortcut) {
                 if (isset($this->shortcuts[$shortcut]) && !$option->equals($this->options[$this->shortcuts[$shortcut]])) {
                     throw new LogicException(\sprintf('An option with shortcut "%s" already exists.', $shortcut));
@@ -232,7 +233,7 @@ class InputDefinition
         }
 
         $this->options[$option->getName()] = $option;
-        if ($option->getShortcut()) {
+        if (null !== $option->getShortcut()) {
             foreach (explode('|', $option->getShortcut()) as $shortcut) {
                 $this->shortcuts[$shortcut] = $option->getName();
             }
@@ -352,6 +353,23 @@ class InputDefinition
     }
 
     /**
+     * Makes the parser stop on the first extra argument instead of throwing,
+     * leaving it and the following tokens available through ArgvInput::getUnparsedTokens().
+     *
+     * On a command, set the flag in configure(): the definition merged with the
+     * application's one is rebuilt from the command's own definition on every run.
+     */
+    public function setIgnoreExtraArguments(bool $ignore = true): void
+    {
+        $this->ignoreExtraArguments = $ignore;
+    }
+
+    public function ignoresExtraArguments(): bool
+    {
+        return $this->ignoreExtraArguments;
+    }
+
+    /**
      * Gets the synopsis.
      */
     public function getSynopsis(bool $short = false): string
@@ -362,6 +380,9 @@ class InputDefinition
             $elements[] = '[options]';
         } elseif (!$short) {
             foreach ($this->getOptions() as $option) {
+                if ($option->isHidden()) {
+                    continue;
+                }
                 $value = '';
                 if ($option->acceptValue()) {
                     $value = \sprintf(
@@ -372,7 +393,7 @@ class InputDefinition
                     );
                 }
 
-                $shortcut = $option->getShortcut() ? \sprintf('-%s|', $option->getShortcut()) : '';
+                $shortcut = null !== $option->getShortcut() ? \sprintf('-%s|', $option->getShortcut()) : '';
                 $negation = $option->isNegatable() ? \sprintf('|--no-%s', $option->getName()) : '';
                 $elements[] = \sprintf('[%s--%s%s%s]', $shortcut, $option->getName(), $value, $negation);
             }

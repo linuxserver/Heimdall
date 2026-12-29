@@ -51,9 +51,6 @@ class Markdown
 
     /**
      * Create a new Markdown renderer instance.
-     *
-     * @param  \Illuminate\Contracts\View\Factory  $view
-     * @param  array  $options
      */
     public function __construct(ViewFactory $view, array $options = [])
     {
@@ -68,7 +65,6 @@ class Markdown
      * Render the Markdown template into HTML.
      *
      * @param  string  $view
-     * @param  array  $data
      * @param  \TijsVerkoyen\CssToInlineStyles\CssToInlineStyles|null  $inliner
      * @return \Illuminate\Support\HtmlString
      */
@@ -85,16 +81,14 @@ class Markdown
             'new \Illuminate\Support\EncodedHtmlString(%s)',
             function () use ($view, $data) {
                 if (static::$withSecuredEncoding === true) {
-                    EncodedHtmlString::encodeUsing(function ($value) {
+                    EncodedHtmlString::encodeUsing(function ($value, $doubleEncode) {
                         $replacements = [
                             '\\' => '\\\\',
                             '[' => '\[',
                             ']' => '\]',
-                            '<' => '&lt;',
-                            '>' => '&gt;',
                         ];
 
-                        return strtr($value, $replacements);
+                        return strtr(EncodedHtmlString::convert($value, doubleEncode: $doubleEncode), $replacements);
                     });
                 }
 
@@ -131,7 +125,6 @@ class Markdown
      * Render the Markdown template into text.
      *
      * @param  string  $view
-     * @param  array  $data
      * @return \Illuminate\Support\HtmlString
      */
     public function renderText($view, array $data = [])
@@ -151,7 +144,6 @@ class Markdown
      * Parse the given Markdown text into HTML.
      *
      * @param  string  $text
-     * @param  bool  $encoded
      * @return \Illuminate\Support\HtmlString
      */
     public static function parse($text, bool $encoded = false)
@@ -160,7 +152,7 @@ class Markdown
             return new HtmlString(static::converter()->convert($text)->getContent());
         }
 
-        if (static::$withSecuredEncoding === true || $encoded === true) {
+        if (static::$withSecuredEncoding === true || $encoded) {
             EncodedHtmlString::encodeUsing(function ($value) {
                 $replacements = [
                     '\\' => '\\\\',
@@ -218,7 +210,7 @@ class Markdown
      */
     public function htmlComponentPaths()
     {
-        return array_map(function ($path) {
+        return array_map(function ($path): string {
             return $path.'/html';
         }, $this->componentPaths());
     }
@@ -230,7 +222,7 @@ class Markdown
      */
     public function textComponentPaths()
     {
-        return array_map(function ($path) {
+        return array_map(function ($path): string {
             return $path.'/text';
         }, $this->componentPaths());
     }
@@ -250,7 +242,6 @@ class Markdown
     /**
      * Register new mail component paths.
      *
-     * @param  array  $paths
      * @return void
      */
     public function loadComponentsFrom(array $paths = [])

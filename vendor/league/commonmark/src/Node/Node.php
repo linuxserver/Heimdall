@@ -24,7 +24,11 @@ abstract class Node
     /** @psalm-readonly-allow-private-mutation */
     public Data $data;
 
-    /** @psalm-readonly-allow-private-mutation */
+    /**
+     * The depth when this node was last attached, which goes stale if an ancestor moves; use {@link getDepth()} instead
+     *
+     * @psalm-readonly-allow-private-mutation
+     */
     protected int $depth = 0;
 
     /** @psalm-readonly-allow-private-mutation */
@@ -75,6 +79,10 @@ abstract class Node
      */
     public function insertAfter(Node $sibling): void
     {
+        if ($sibling === $this) {
+            return;
+        }
+
         $sibling->detach();
         $sibling->next = $this->next;
 
@@ -96,6 +104,10 @@ abstract class Node
      */
     public function insertBefore(Node $sibling): void
     {
+        if ($sibling === $this) {
+            return;
+        }
+
         $sibling->detach();
         $sibling->previous = $this->previous;
 
@@ -114,6 +126,10 @@ abstract class Node
 
     public function replaceWith(Node $replacement): void
     {
+        if ($replacement === $this) {
+            return;
+        }
+
         $replacement->detach();
         $this->insertAfter($replacement);
         $this->detach();
@@ -194,6 +210,9 @@ abstract class Node
 
     /**
      * Detaches all child nodes of given node
+     *
+     * The detached children stay linked to each other through next() and previous(), as existing code may rely on it
+     * to move them one by one; call detach() on each child instead to clear those links too.
      */
     public function detachChildren(): void
     {
@@ -219,7 +238,14 @@ abstract class Node
 
     public function getDepth(): int
     {
-        return $this->depth;
+        // Counted on demand, as updating every descendant whenever a node moves would make building a tree
+        // from the inside out (like nested emphasis) quadratic
+        $depth = 0;
+        for ($node = $this->parent; $node !== null; $node = $node->parent) {
+            $depth++;
+        }
+
+        return $depth;
     }
 
     public function walker(): NodeWalker

@@ -52,6 +52,8 @@ class Request
     public const HEADER_X_FORWARDED_AWS_ELB = 0b0011010; // AWS ELB doesn't send X-Forwarded-Host
     public const HEADER_X_FORWARDED_TRAEFIK = 0b0111110; // All "X-Forwarded-*" headers sent by Traefik reverse proxy
 
+    public const SUB_REQUEST_TRUSTED_HEADER_SET = 'SYMFONY_SUB_REQUEST_TRUSTED_HEADER_SET';
+
     public const METHOD_HEAD = 'HEAD';
     public const METHOD_GET = 'GET';
     public const METHOD_POST = 'POST';
@@ -116,7 +118,9 @@ class Request
      */
     public ParameterBag $attributes {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "attributes" of "%s" is deprecated; pass attributes as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "attributes" of "%s" is deprecated; pass attributes as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->attributes = $value;
         }
@@ -129,7 +133,9 @@ class Request
      */
     public InputBag $request {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "request" of "%s" is deprecated; pass the POST data as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "request" of "%s" is deprecated; pass the POST data as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->request = $value;
         }
@@ -142,7 +148,9 @@ class Request
      */
     public InputBag $query {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "query" of "%s" is deprecated; pass query parameters as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "query" of "%s" is deprecated; pass query parameters as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->query = $value;
         }
@@ -153,7 +161,9 @@ class Request
      */
     public ServerBag $server {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "server" of "%s" is deprecated; pass server parameters as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "server" of "%s" is deprecated; pass server parameters as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->server = $value;
         }
@@ -164,7 +174,9 @@ class Request
      */
     public FileBag $files {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "files" of "%s" is deprecated; pass files as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "files" of "%s" is deprecated; pass files as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->files = $value;
         }
@@ -177,7 +189,9 @@ class Request
      */
     public InputBag $cookies {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "cookies" of "%s" is deprecated; pass cookies as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "cookies" of "%s" is deprecated; pass cookies as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->cookies = $value;
         }
@@ -188,7 +202,9 @@ class Request
      */
     public HeaderBag $headers {
         set {
-            trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "headers" of "%s" is deprecated; pass header parameters as a constructor argument or call "initialize()" instead.', static::class);
+            if (!self::$writingBags) {
+                trigger_deprecation('symfony/http-foundation', '8.1', 'Directly setting property "headers" of "%s" is deprecated; pass header parameters as a constructor argument or call "initialize()" instead.', static::class);
+            }
 
             $this->headers = $value;
         }
@@ -246,6 +262,8 @@ class Request
 
     /**
      * @var string[]
+     *
+     * @deprecated since Symfony 8.2, this property is never populated anymore
      */
     protected static array $trustedHosts = [];
 
@@ -282,6 +300,8 @@ class Request
 
     private bool $isIisRewrite = false;
 
+    private static bool $writingBags = false;
+
     /**
      * @param array                $query      The GET parameters
      * @param array                $request    The POST parameters
@@ -311,13 +331,18 @@ class Request
      */
     public function initialize(array $query = [], array $request = [], array $attributes = [], array $cookies = [], array $files = [], array $server = [], $content = null): void
     {
-        self::setProperty($this, 'request', new InputBag($request));
-        self::setProperty($this, 'query', new InputBag($query));
-        self::setProperty($this, 'attributes', new ParameterBag($attributes));
-        self::setProperty($this, 'cookies', new InputBag($cookies));
-        self::setProperty($this, 'files', new FileBag($files));
-        self::setProperty($this, 'server', new ServerBag($server));
-        self::setProperty($this, 'headers', new HeaderBag($this->server->getHeaders()));
+        self::$writingBags = true;
+        try {
+            $this->request = new InputBag($request);
+            $this->query = new InputBag($query);
+            $this->attributes = new ParameterBag($attributes);
+            $this->cookies = new InputBag($cookies);
+            $this->files = new FileBag($files);
+            $this->server = new ServerBag($server);
+            $this->headers = new HeaderBag($this->server->getHeaders());
+        } finally {
+            self::$writingBags = false;
+        }
 
         $this->content = $content;
         $this->languages = null;
@@ -403,6 +428,10 @@ class Request
         if (($part = $components['host'] ?? '') && !self::isHostValid($part)) {
             throw new BadRequestException('Invalid URI: Host is malformed.');
         }
+        if (isset($components['scheme']) && !isset($components['host']) && \in_array(strtolower($components['scheme']), ['http', 'https'], true)) {
+            // Clients read "http:example.com" or "http:/example.com" as a URL on example.com, not as a path on the current host
+            throw new BadRequestException('Invalid URI: Host is missing.');
+        }
         if (false !== ($i = strpos($uri, '\\')) && $i < strcspn($uri, '?#')) {
             throw new BadRequestException('Invalid URI: A URI cannot contain a backslash.');
         }
@@ -419,7 +448,7 @@ class Request
         }
 
         if (isset($components['scheme'])) {
-            if ('https' === $components['scheme']) {
+            if ('https' === strtolower($components['scheme'])) {
                 $server['HTTPS'] = 'on';
                 $server['SERVER_PORT'] = 443;
             } else {
@@ -481,7 +510,8 @@ class Request
                 $queryString = http_build_query($query, '', '&');
             } else {
                 $query = $qs;
-                $queryString = $components['query'];
+                // the query string must describe the same parameters as the query bag
+                $queryString = html_entity_decode($components['query']);
             }
         } elseif ($query) {
             $queryString = http_build_query($query, '', '&');
@@ -518,24 +548,29 @@ class Request
     public function duplicate(?array $query = null, ?array $request = null, ?array $attributes = null, ?array $cookies = null, ?array $files = null, ?array $server = null): static
     {
         $dup = clone $this;
-        if (null !== $query) {
-            self::setProperty($dup, 'query', new InputBag($query));
-        }
-        if (null !== $request) {
-            self::setProperty($dup, 'request', new InputBag($request));
-        }
-        if (null !== $attributes) {
-            self::setProperty($dup, 'attributes', new ParameterBag($attributes));
-        }
-        if (null !== $cookies) {
-            self::setProperty($dup, 'cookies', new InputBag($cookies));
-        }
-        if (null !== $files) {
-            self::setProperty($dup, 'files', new FileBag($files));
-        }
-        if (null !== $server) {
-            self::setProperty($dup, 'server', new ServerBag($server));
-            self::setProperty($dup, 'headers', new HeaderBag($dup->server->getHeaders()));
+        self::$writingBags = true;
+        try {
+            if (null !== $query) {
+                $dup->query = new InputBag($query);
+            }
+            if (null !== $request) {
+                $dup->request = new InputBag($request);
+            }
+            if (null !== $attributes) {
+                $dup->attributes = new ParameterBag($attributes);
+            }
+            if (null !== $cookies) {
+                $dup->cookies = new InputBag($cookies);
+            }
+            if (null !== $files) {
+                $dup->files = new FileBag($files);
+            }
+            if (null !== $server) {
+                $dup->server = new ServerBag($server);
+                $dup->headers = new HeaderBag($dup->server->getHeaders());
+            }
+        } finally {
+            self::$writingBags = false;
         }
         $dup->languages = null;
         $dup->charsets = null;
@@ -567,13 +602,18 @@ class Request
      */
     public function __clone()
     {
-        self::setProperty($this, 'query', clone $this->query);
-        self::setProperty($this, 'request', clone $this->request);
-        self::setProperty($this, 'attributes', clone $this->attributes);
-        self::setProperty($this, 'cookies', clone $this->cookies);
-        self::setProperty($this, 'files', clone $this->files);
-        self::setProperty($this, 'server', clone $this->server);
-        self::setProperty($this, 'headers', clone $this->headers);
+        self::$writingBags = true;
+        try {
+            $this->query = clone $this->query;
+            $this->request = clone $this->request;
+            $this->attributes = clone $this->attributes;
+            $this->cookies = clone $this->cookies;
+            $this->files = clone $this->files;
+            $this->server = clone $this->server;
+            $this->headers = clone $this->headers;
+        } finally {
+            self::$writingBags = false;
+        }
     }
 
     public function __toString(): string
@@ -641,7 +681,7 @@ class Request
      *
      * You should only list the reverse proxies that you manage directly.
      *
-     * @param array                          $proxies          A list of trusted proxies, the string 'REMOTE_ADDR' will be replaced with $_SERVER['REMOTE_ADDR'] and 'PRIVATE_SUBNETS' by IpUtils::PRIVATE_SUBNETS
+     * @param array                          $proxies          A list of trusted proxies, the string 'REMOTE_ADDR' will be replaced with $_SERVER['REMOTE_ADDR'], and 'private_ranges' or 'PRIVATE_SUBNETS' by IpUtils::PRIVATE_RANGES
      * @param int-mask-of<Request::HEADER_*> $trustedHeaderSet A bit field to set which headers to trust from your proxies
      */
     public static function setTrustedProxies(array $proxies, int $trustedHeaderSet): void
@@ -657,7 +697,7 @@ class Request
 
         if (false !== ($i = array_search('PRIVATE_SUBNETS', $proxies, true)) || false !== ($i = array_search('private_ranges', $proxies, true))) {
             unset($proxies[$i]);
-            $proxies = array_merge($proxies, IpUtils::PRIVATE_SUBNETS);
+            $proxies = array_merge($proxies, IpUtils::PRIVATE_RANGES);
         }
 
         self::$trustedProxies = $proxies;
@@ -815,7 +855,8 @@ class Request
     public function hasPreviousSession(): bool
     {
         // the check for $this->session avoids malicious users trying to fake a session cookie with proper name
-        return $this->hasSession() && $this->cookies->has($this->getSession()->getName());
+        // counting cookies first avoids creating the session when the request has no cookie at all
+        return $this->hasSession() && $this->cookies->count() && $this->cookies->has($this->getSession()->getName());
     }
 
     /**
@@ -947,6 +988,11 @@ class Request
         // the proxy prefix must be prepended to any prefix being needed at the webserver level
         if ($this->isFromTrustedProxy() && $trustedPrefixValues = $this->getTrustedValues(self::HEADER_X_FORWARDED_PREFIX)) {
             $trustedPrefix = rtrim($trustedPrefixValues[0], '/');
+
+            // a prefix that isn't a path could change the host of the URLs built with the base URL
+            if ('' !== $trustedPrefix && !preg_match('#^/(?!/)[^\s\\\\?\#]*+$#D', $trustedPrefix)) {
+                $trustedPrefix = '';
+            }
         }
 
         return $trustedPrefix.$this->getBaseUrlReal();
@@ -1145,7 +1191,9 @@ class Request
         // This also applies to a segment with a colon character (e.g., "file:colon") that cannot be used
         // as the first segment of a relative-path reference, as it would be mistaken for a scheme name
         // (see https://tools.ietf.org/html/rfc3986#section-4.2).
-        return !isset($path[0]) || '/' === $path[0]
+        // A leading backslash, space or control character needs the prefix too,
+        // since browsers read a backslash as a slash and ignore leading spaces and control characters.
+        return !isset($path[0]) || '/' === $path[0] || '\\' === $path[0] || \ord($path[0]) <= 0x20
             || false !== ($colonPos = strpos($path, ':')) && ($colonPos < ($slashPos = strpos($path, '/')) || false === $slashPos)
             ? "./$path" : $path;
     }
@@ -1216,6 +1264,10 @@ class Request
 
         if (self::$trustedHostsLiterals || self::$trustedHostsRegexps) {
             // to avoid host header injection attacks, you should provide a list of trusted host patterns
+
+            if (self::$trustedHosts) {
+                trigger_deprecation('symfony/http-foundation', '8.2', 'Populating the "%s::$trustedHosts" property is deprecated; it has no effect anymore.', self::class);
+            }
 
             if (isset(self::$trustedHostsLiterals[$host])) {
                 return $host;
@@ -1292,7 +1344,7 @@ class Request
             return $this->method;
         }
 
-        if (\strlen($method) !== strspn($method, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')) {
+        if ('' === $method || \strlen($method) !== strspn($method, 'ABCDEFGHIJKLMNOPQRSTUVWXYZ')) {
             throw new SuspiciousOperationException('Invalid HTTP method override.');
         }
 
@@ -1353,6 +1405,7 @@ class Request
     public function getFormat(?string $mimeType, bool $subtypeFallback = false): ?string
     {
         $canonicalMimeType = null;
+        $mimeType = null !== $mimeType ? self::lowercaseMediaType($mimeType) : null;
         if ($mimeType && false !== $pos = strpos($mimeType, ';')) {
             $canonicalMimeType = trim(substr($mimeType, 0, $pos));
         }
@@ -1365,6 +1418,7 @@ class Request
         $canonicalFormat = null;
 
         foreach (static::$formats as $format => $mimeTypes) {
+            $mimeTypes = array_map(self::lowercaseMediaType(...), $mimeTypes);
             if (\in_array($mimeType, $mimeTypes, true)) {
                 $exactFormat = $format;
             }
@@ -1381,11 +1435,8 @@ class Request
             return null;
         }
 
-        if (str_starts_with($canonicalMimeType, 'application/') && str_contains($canonicalMimeType, '+')) {
-            $suffix = substr(strrchr($canonicalMimeType, '+'), 1);
-            if (isset(self::STRUCTURED_SUFFIX_FORMATS[$suffix])) {
-                return self::STRUCTURED_SUFFIX_FORMATS[$suffix];
-            }
+        if (null !== $suffixFormat = self::getStructuredSuffixFormat($canonicalMimeType)) {
+            return $suffixFormat;
         }
 
         if ($subtypeFallback && str_contains($canonicalMimeType, '/')) {
@@ -1399,6 +1450,34 @@ class Request
         }
 
         return null;
+    }
+
+    /**
+     * Gets the format associated with the structured syntax suffix of the mime type.
+     *
+     * Unlike getFormat(), registered formats take no part in the resolution: only
+     * the "+suffix" of an "application/*" mime type is considered, e.g.
+     * "application/vnd.api+json" -> "json". Use it when the underlying
+     * serialization format matters more than the registered alias.
+     *
+     * @see https://datatracker.ietf.org/doc/html/rfc6839
+     */
+    public static function getStructuredSuffixFormat(?string $mimeType): ?string
+    {
+        if (!$mimeType) {
+            return null;
+        }
+
+        if (false !== $pos = strpos($mimeType, ';')) {
+            $mimeType = trim(substr($mimeType, 0, $pos));
+        }
+        $mimeType = strtolower($mimeType);
+
+        if (!str_starts_with($mimeType, 'application/') || false === $suffix = strrchr($mimeType, '+')) {
+            return null;
+        }
+
+        return self::STRUCTURED_SUFFIX_FORMATS[substr($suffix, 1)] ?? null;
     }
 
     /**
@@ -1647,7 +1726,7 @@ class Request
     }
 
     /**
-     * Gets the Etags.
+     * @return list<string>
      */
     public function getETags(): array
     {
@@ -1699,7 +1778,7 @@ class Request
             return $preferredLanguages[0] ?? null;
         }
 
-        $locales = array_map($this->formatLocale(...), $locales);
+        $locales = array_map($this->formatLocale(...), array_values($locales));
         if (!$preferredLanguages) {
             return $locales[0];
         }
@@ -1730,10 +1809,13 @@ class Request
         $languages = AcceptHeader::fromString($this->headers->get('Accept-Language'))->all();
         $this->languages = [];
         foreach ($languages as $acceptHeaderItem) {
+            if (0 >= $acceptHeaderItem->getQuality()) {
+                continue;
+            }
             $lang = $acceptHeaderItem->getValue();
             $this->languages[] = self::formatLocale($lang);
         }
-        $this->languages = array_unique($this->languages);
+        $this->languages = array_values(array_unique($this->languages));
 
         return $this->languages;
     }
@@ -1823,7 +1905,7 @@ class Request
      */
     public function getCharsets(): array
     {
-        return $this->charsets ??= array_map('strval', array_keys(AcceptHeader::fromString($this->headers->get('Accept-Charset'))->all()));
+        return $this->charsets ??= array_map('strval', array_keys(array_filter(AcceptHeader::fromString($this->headers->get('Accept-Charset'))->all(), static fn (AcceptHeaderItem $item) => 0 < $item->getQuality())));
     }
 
     /**
@@ -1833,7 +1915,7 @@ class Request
      */
     public function getEncodings(): array
     {
-        return $this->encodings ??= array_map('strval', array_keys(AcceptHeader::fromString($this->headers->get('Accept-Encoding'))->all()));
+        return $this->encodings ??= array_map('strval', array_keys(array_filter(AcceptHeader::fromString($this->headers->get('Accept-Encoding'))->all(), static fn (AcceptHeaderItem $item) => 0 < $item->getQuality())));
     }
 
     /**
@@ -1843,7 +1925,7 @@ class Request
      */
     public function getAcceptableContentTypes(): array
     {
-        return $this->acceptableContentTypes ??= array_map('strval', array_keys(AcceptHeader::fromString($this->headers->get('Accept'))->all()));
+        return $this->acceptableContentTypes ??= array_map('strval', array_keys(array_filter(AcceptHeader::fromString($this->headers->get('Accept'))->all(), static fn (AcceptHeaderItem $item) => 0 < $item->getQuality())));
     }
 
     /**
@@ -1909,6 +1991,8 @@ class Request
 
                 if (isset($uriComponents['path'])) {
                     $requestUri = $uriComponents['path'];
+                } elseif (false !== $uriComponents) {
+                    $requestUri = '/';
                 }
 
                 if (isset($uriComponents['query'])) {
@@ -1966,8 +2050,13 @@ class Request
             $requestUri = '/'.$requestUri;
         }
 
-        if ($baseUrl && null !== $prefix = $this->getUrlencodedPrefix($requestUri, $baseUrl)) {
-            // full $baseUrl matches
+        if (preg_match('#^/[\t\n\r]*+[/\\\\]#', $requestUri)) {
+            // the URI starts with a host that the client chose: URLs built on it would point there
+            return '';
+        }
+
+        if ($baseUrl && (null !== $prefix = $this->getUrlencodedPrefix($requestUri, $baseUrl)) && \in_array($requestUri[\strlen($prefix)] ?? '', ['', '/', '?'], true)) {
+            // full $baseUrl matches, and is not only the start of a longer path segment
             return $prefix;
         }
 
@@ -1981,17 +2070,19 @@ class Request
             $truncatedRequestUri = substr($requestUri, 0, $pos);
         }
 
-        $basename = basename($baseUrl ?? '');
-        if (!$basename || !strpos(rawurldecode($truncatedRequestUri), $basename)) {
-            // no match whatsoever; set it blank
+        // With mod_rewrite or ISAPI_Rewrite, the script filename can come after
+        // a prefix in the path: the base URL then ends with the script filename
+        $decodedRequestUri = rawurldecode($truncatedRequestUri);
+        if (!$baseUrl || !$pos = ($this->isIisRewrite() ? stripos($decodedRequestUri, $baseUrl) : strpos($decodedRequestUri, $baseUrl))) {
+            // the script filename isn't in the path, or only at its start, which is handled above
             return '';
         }
 
-        // If using mod_rewrite or ISAPI_Rewrite strip the script filename
-        // out of baseUrl. $pos !== 0 makes sure it is not matching a value
-        // from PATH_INFO or QUERY_STRING
-        if (\strlen($requestUri) >= \strlen($baseUrl) && (false !== $pos = strpos($requestUri, $baseUrl)) && 0 !== $pos) {
-            $baseUrl = substr($requestUri, 0, $pos + \strlen($baseUrl));
+        $baseUrl = $this->getUrlencodedPrefix($truncatedRequestUri, substr($decodedRequestUri, 0, $pos + \strlen($baseUrl))) ?? '';
+
+        if (!\in_array($requestUri[\strlen($baseUrl)] ?? '', ['', '/', '?'], true)) {
+            // the script filename is only the start of a longer path segment
+            return '';
         }
 
         return rtrim($baseUrl, '/'.\DIRECTORY_SEPARATOR);
@@ -2107,13 +2198,12 @@ class Request
             return null;
         }
 
+        // Each byte of the prefix takes 1 or 3 characters in the string.
+        // A {n} quantifier would make PCRE fail to compile for a long prefix.
         $len = \strlen($prefix);
+        preg_match_all('#%[[:xdigit:]]{2}|.#s', substr($string, 0, 3 * $len), $match);
 
-        if (preg_match(\sprintf('#^(%%[[:xdigit:]]{2}|.){%d}#', $len), $string, $match)) {
-            return $match[0];
-        }
-
-        return null;
+        return implode('', \array_slice($match[0], 0, $len));
     }
 
     private static function createRequestFromFactory(array $query = [], array $request = [], array $attributes = [], array $cookies = [], array $files = [], array $server = [], $content = null): static
@@ -2139,7 +2229,19 @@ class Request
      */
     public function isFromTrustedProxy(): bool
     {
-        return self::$trustedProxies && IpUtils::checkIp($this->server->get('REMOTE_ADDR', ''), self::$trustedProxies);
+        return null !== $this->getSubRequestTrustedHeaderSet() || (self::$trustedProxies && IpUtils::checkIp($this->server->get('REMOTE_ADDR', ''), self::$trustedProxies));
+    }
+
+    /**
+     * Returns the trusted header set of a request built by HttpKernel's SubRequestHandler, which comes from 127.0.0.1.
+     */
+    private function getSubRequestTrustedHeaderSet(): ?int
+    {
+        if ('127.0.0.1' !== $this->server->get('REMOTE_ADDR') || !$this->server->has(self::SUB_REQUEST_TRUSTED_HEADER_SET)) {
+            return null;
+        }
+
+        return (int) $this->server->get(self::SUB_REQUEST_TRUSTED_HEADER_SET);
     }
 
     /**
@@ -2149,8 +2251,8 @@ class Request
      */
     private function getTrustedValues(int $type, ?string $ip = null): array
     {
-        $cacheKey = $type."\0".((self::$trustedHeaderSet & $type) ? $this->headers->get(self::TRUSTED_HEADERS[$type]) : '');
-        $cacheKey .= "\0".$ip."\0".$this->headers->get(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]);
+        $cacheKey = $type."\0".((self::$trustedHeaderSet & $type) ? implode(',', $this->headers->all(self::TRUSTED_HEADERS[$type])) : '');
+        $cacheKey .= "\0".$ip."\0".implode(',', $this->headers->all(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
 
         if (isset($this->trustedValuesCache[$cacheKey])) {
             return $this->trustedValuesCache[$cacheKey];
@@ -2158,16 +2260,21 @@ class Request
 
         $clientValues = [];
         $forwardedValues = [];
+        $trustedHeaderSet = $this->getSubRequestTrustedHeaderSet() ?? self::$trustedHeaderSet;
 
-        if ((self::$trustedHeaderSet & $type) && $this->headers->has(self::TRUSTED_HEADERS[$type])) {
-            foreach (explode(',', $this->headers->get(self::TRUSTED_HEADERS[$type])) as $v) {
+        if (($trustedHeaderSet & $type) && $this->headers->has(self::TRUSTED_HEADERS[$type])) {
+            // the lines of a header make one comma-separated list, in which proxies append their values
+            foreach (explode(',', implode(',', $this->headers->all(self::TRUSTED_HEADERS[$type]))) as $v) {
                 $clientValues[] = (self::HEADER_X_FORWARDED_PORT === $type ? '0.0.0.0:' : '').trim($v);
             }
         }
 
-        if ((self::$trustedHeaderSet & self::HEADER_FORWARDED) && (isset(self::FORWARDED_PARAMS[$type])) && $this->headers->has(self::TRUSTED_HEADERS[self::HEADER_FORWARDED])) {
-            $forwarded = $this->headers->get(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]);
-            $parts = HeaderUtils::split($forwarded, ',;=');
+        if (($trustedHeaderSet & self::HEADER_FORWARDED) && (isset(self::FORWARDED_PARAMS[$type])) && $this->headers->has(self::TRUSTED_HEADERS[self::HEADER_FORWARDED])) {
+            $forwarded = implode(',', $this->headers->all(self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
+            // a quoted-string that isn't closed would take in the values that the next proxies appended
+            $parts = str_contains($forwarded, '"') && 1 !== preg_match('/^(?:[^"]++|"(?:[^"\\\\]++|\\\\.)*+")*+$/', $forwarded) ? [] : HeaderUtils::split($forwarded, ',;=');
+            // a header that can't be parsed must not let another trusted header stand in for it
+            $forwardedValues = $parts || '' === trim($forwarded) ? [] : null;
             $param = self::FORWARDED_PARAMS[$type];
             foreach ($parts as $subParts) {
                 if (null === $v = HeaderUtils::combine($subParts)[$param] ?? null) {
@@ -2185,14 +2292,14 @@ class Request
 
         if (null !== $ip) {
             $clientValues = $this->normalizeAndFilterClientIps($clientValues, $ip);
-            $forwardedValues = $this->normalizeAndFilterClientIps($forwardedValues, $ip);
+            $forwardedValues = null !== $forwardedValues ? $this->normalizeAndFilterClientIps($forwardedValues, $ip) : null;
         }
 
-        if ($forwardedValues === $clientValues || !$clientValues) {
+        if (null !== $forwardedValues && ($forwardedValues === $clientValues || !$clientValues)) {
             return $this->trustedValuesCache[$cacheKey] = $forwardedValues;
         }
 
-        if (!$forwardedValues) {
+        if ([] === $forwardedValues) {
             return $this->trustedValuesCache[$cacheKey] = $clientValues;
         }
 
@@ -2200,6 +2307,10 @@ class Request
             return $this->trustedValuesCache[$cacheKey] = null !== $ip ? ['0.0.0.0', $ip] : [];
         }
         $this->isForwardedValid = false;
+
+        if (null === $forwardedValues) {
+            throw new ConflictingHeadersException(\sprintf('The request has a trusted "%s" header that cannot be parsed.', self::TRUSTED_HEADERS[self::HEADER_FORWARDED]));
+        }
 
         throw new ConflictingHeadersException(\sprintf('The request has both a trusted "%s" header and a trusted "%s" header, conflicting with each other. You should either configure your proxy to remove one of them, or configure your project to distrust the offending one.', self::TRUSTED_HEADERS[self::HEADER_FORWARDED], self::TRUSTED_HEADERS[$type]));
     }
@@ -2211,6 +2322,7 @@ class Request
         }
         $clientIps[] = $ip; // Complete the IP chain with the IP the request actually came from
         $firstTrustedIp = null;
+        $isClientHidden = false;
 
         foreach ($clientIps as $key => $clientIp) {
             if (str_starts_with($clientIp, '[')) {
@@ -2227,19 +2339,27 @@ class Request
             if (!filter_var($clientIp, \FILTER_VALIDATE_IP)) {
                 unset($clientIps[$key]);
 
+                // A hop like "unknown", "_hidden" or "unix:" hides the client, so the values on its left can't be trusted
+                if ('' !== $clientIp) {
+                    $isClientHidden = true;
+                    $firstTrustedIp = null;
+                }
+
                 continue;
             }
 
-            if (IpUtils::checkIp($clientIp, self::$trustedProxies)) {
+            if (IpUtils::checkIp($clientIp, self::$trustedProxies) || ('127.0.0.1' === $clientIp && null !== $this->getSubRequestTrustedHeaderSet())) {
                 unset($clientIps[$key]);
 
                 // Fallback to this when the client IP falls into the range of trusted proxies
                 $firstTrustedIp ??= $clientIp;
+            } else {
+                $isClientHidden = false;
             }
         }
 
         // Now the IP chain contains only untrusted proxies and the client IP
-        return $clientIps ? array_reverse($clientIps) : [$firstTrustedIp];
+        return $clientIps && !$isClientHidden ? array_reverse($clientIps) : [$firstTrustedIp];
     }
 
     /**
@@ -2275,15 +2395,6 @@ class Request
         return '' === preg_replace('/[-a-zA-Z0-9_]++\.?/', '', $host);
     }
 
-    private static function setProperty(self $request, string $name, mixed $value): void
-    {
-        static $cache;
-
-        $r = $cache[$name] ??= new \ReflectionProperty(self::class, $name);
-
-        $r->setRawValue($request, $value);
-    }
-
     /**
      * Combines host patterns into as few regexps as PCRE can compile.
      *
@@ -2309,5 +2420,17 @@ class Request
             self::compileHostPatterns(\array_slice($hostPatterns, 0, $half)),
             self::compileHostPatterns(\array_slice($hostPatterns, $half))
         );
+    }
+
+    /**
+     * Lowercases the type and subtype of a MIME type, but not its parameters.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc9110#section-8.3.1
+     */
+    private static function lowercaseMediaType(string $mimeType): string
+    {
+        $pos = strcspn($mimeType, ';');
+
+        return strtolower(substr($mimeType, 0, $pos)).substr($mimeType, $pos);
     }
 }

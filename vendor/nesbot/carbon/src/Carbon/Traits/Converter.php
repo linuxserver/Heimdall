@@ -24,6 +24,7 @@ use Closure;
 use DateTime;
 use DateTimeImmutable;
 use DateTimeInterface;
+use ReflectionMethod;
 use Time\Duration;
 
 /**
@@ -425,6 +426,13 @@ trait Converter
      */
     public function toString(): string
     {
+        // Cached here rather than in the helper: skipping the extra method call keeps the fast path overhead minimal.
+        static $defaultClasses = [];
+
+        if ($defaultClasses[static::class] ??= self::hasDefaultToStringMethods()) {
+            return $this->rawFormat('D M d Y H:i:s \G\M\TO');
+        }
+
         return $this->avoidMutation()->locale('en')->isoFormat('ddd MMM DD YYYY HH:mm:ss [GMT]ZZ');
     }
 
@@ -442,6 +450,31 @@ trait Converter
      */
     public function toISOString(bool $keepOffset = false): ?string
     {
+        // Cached here rather than in the helper: this runs on every serialization, and skipping
+        // the extra method call removes about a quarter of the cost of this check.
+        static $defaultClasses = [];
+
+        if ($defaultClasses[static::class] ??= self::hasDefaultIsoStringMethods()) {
+            // Same rule as isValid(), without the cost of resolving it through __call().
+            $localYear = (int) $this->rawFormat('Y');
+
+            if ($localYear === 0) {
+                return null;
+            }
+
+            $date = $keepOffset || $this->getOffset() === 0 ? $this : $this->avoidMutation()->utc();
+            $offset = $keepOffset ? $date->getOffsetString() : 'Z';
+
+            // The local year determines the padding even when conversion to UTC changes the year.
+            if ($localYear < 0 || $localYear > 9999) {
+                return $date->isoFormat('YYYYYY').$date->rawFormat('-m-d\TH:i:s.u').$offset;
+            }
+
+            // rawFormat() prints the same string as isoFormat('YYYY-MM-DD[T]HH:mm:ss.SSSSSS'),
+            // but it is faster because it does not parse the format on every call.
+            return $date->rawFormat('Y-m-d\TH:i:s.u').$offset;
+        }
+
         if (!$this->isValid()) {
             return null;
         }
@@ -451,6 +484,77 @@ trait Converter
         $date = $keepOffset ? $this : $this->avoidMutation()->utc();
 
         return $date->isoFormat("$yearFormat-MM-DD[T]HH:mm:ss.SSSSSS$timezoneFormat");
+    }
+
+    /**
+     * Tells whether this class keeps Carbon's own methods used by the fallback path of toString().
+     * Only then can toString() format the date directly: a class overriding any of them gets its
+     * string from the fallback path, so its overrides still apply.
+     */
+    private static function hasDefaultToStringMethods(): bool
+    {
+        return self::hasDefaultMethods([
+            'isoFormat',
+            'getIsoUnits',
+            'rawFormat',
+            'avoidMutation',
+            'locale',
+            'getTranslatedDayName',
+            'getTranslatedShortDayName',
+            'getTranslatedMonthName',
+            'getTranslatedShortMonthName',
+            'getTranslatedFormByRegExp',
+            'getTranslationMessage',
+            'getTranslationMessageWith',
+            'getLocalTranslator',
+            'getTranslator',
+            'getTranslatorLocale',
+            'getLocaleAwareTranslator',
+            'getOffsetString',
+            'getOffset',
+        ]);
+    }
+
+    /**
+     * Tells whether this class keeps Carbon's own isValid() and the methods the default path of
+     * toISOString() calls. Only then can toISOString() format the date directly: a class
+     * overriding any of them gets its ISO string from the default path, so its overrides still apply.
+     * A method is Carbon's own when PHP provides it (no file) or when it is in Carbon's source directory.
+     * The answer is cached per class by toISOString(), because reflection is too slow to run on every call.
+     */
+    private static function hasDefaultIsoStringMethods(): bool
+    {
+        if (method_exists(static::class, 'isValid')) {
+            return false;
+        }
+
+        return self::hasDefaultMethods([
+            'isoFormat',
+            'getIsoUnits',
+            'rawFormat',
+            'avoidMutation',
+            'utc',
+            'setTimezone',
+            'getOffset',
+        ]);
+    }
+
+    /**
+     * @param list<string> $methods
+     */
+    private static function hasDefaultMethods(array $methods): bool
+    {
+        $carbonDirectory = \dirname(__DIR__).DIRECTORY_SEPARATOR;
+
+        foreach ($methods as $method) {
+            $file = (new ReflectionMethod(static::class, $method))->getFileName();
+
+            if ($file !== false && !str_starts_with($file, $carbonDirectory)) {
+                return false;
+            }
+        }
+
+        return true;
     }
 
     /**

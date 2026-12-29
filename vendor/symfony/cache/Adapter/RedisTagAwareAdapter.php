@@ -19,11 +19,13 @@ use Predis\Response\ErrorInterface;
 use Predis\Response\Status;
 use Relay\Relay;
 use Symfony\Component\Cache\CacheItem;
+use Symfony\Component\Cache\Exception\CacheException;
 use Symfony\Component\Cache\Exception\InvalidArgumentException;
 use Symfony\Component\Cache\Exception\LogicException;
 use Symfony\Component\Cache\Marshaller\DeflateMarshaller;
 use Symfony\Component\Cache\Marshaller\MarshallerInterface;
 use Symfony\Component\Cache\Marshaller\TagAwareMarshaller;
+use Symfony\Component\Cache\PruneableInterface;
 use Symfony\Component\Cache\Traits\RedisTrait;
 
 /**
@@ -38,6 +40,7 @@ use Symfony\Component\Cache\Traits\RedisTrait;
  * Design limitations:
  *  - Max 4 billion cache keys per cache tag as limited by Redis Set datatype.
  *    E.g. If you use a "all" items tag for expiry instead of clear(), that limits you to 4 billion cache items also.
+ *  - Tag Sets keep references to expired or evicted items until prune() garbage-collects them.
  *
  * @see https://redis.io/topics/lru-cache#eviction-policies Documentation for Redis eviction policies.
  * @see https://redis.io/topics/data-types#sets Documentation for Redis Set datatype.
@@ -45,7 +48,7 @@ use Symfony\Component\Cache\Traits\RedisTrait;
  * @author Nicolas Grekas <p@tchwork.com>
  * @author André Rømcke <andre.romcke+symfony@gmail.com>
  */
-class RedisTagAwareAdapter extends AbstractTagAwareAdapter
+class RedisTagAwareAdapter extends AbstractTagAwareAdapter implements PruneableInterface
 {
     use RedisTrait;
 
@@ -82,6 +85,89 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
         }
 
         $this->init($redis, $namespace, $defaultLifetime, new TagAwareMarshaller($marshaller));
+    }
+
+    /**
+     * Removes references to expired or evicted items from all the tag Sets of the pool,
+     * and deletes the Sets that reference no existing item anymore.
+     */
+    public function prune(): bool
+    {
+        $prefix = '';
+        $prefixLen = 0;
+        if ($this->redis instanceof \Predis\ClientInterface) {
+            $prefix = $this->redis->getOptions()->prefix ? $this->redis->getOptions()->prefix->getPrefix() : '';
+            $prefixLen = \strlen($prefix);
+        }
+
+        $ok = true;
+        $rootNamespace = '' === $this->namespace ? '' : $this->namespace.static::NS_SEPARATOR;
+
+        if ($this->redis instanceof \Relay\Cluster) {
+            $prefix = Relay::SCAN_PREFIX & $this->redis->getOption(Relay::OPT_SCAN) ? '' : $this->redis->getOption(Relay::OPT_PREFIX);
+            $prefixLen = \strlen($this->redis->getOption(Relay::OPT_PREFIX) ?? '');
+            $pattern = $prefix.$rootNamespace.'*'.static::TAGS_PREFIX.'*';
+
+            foreach ($this->redis->_masters() as $ipAndPort) {
+                $cursor = null;
+                do {
+                    $keys = $this->redis->scan($cursor, $ipAndPort, $pattern, 1000);
+                    if (isset($keys[1]) && \is_array($keys[1])) {
+                        $cursor = $keys[0];
+                        $keys = $keys[1];
+                    }
+                    foreach ($keys ?: [] as $key) {
+                        if ($prefixLen) {
+                            $key = substr($key, $prefixLen);
+                        }
+                        $ok = $this->pruneTagSet($key) && $ok;
+                    }
+                } while ($cursor);
+            }
+
+            return $ok;
+        }
+
+        $hosts = $this->getHosts();
+        $host = reset($hosts);
+        if ($host instanceof \Predis\Client) {
+            $connection = $host->getConnection();
+
+            if ($connection instanceof ReplicationInterface) {
+                $hosts = [$host->getClientFor('master')];
+            } elseif ($connection instanceof Predis2ReplicationInterface) {
+                $connection->switchToMaster();
+                $hosts = [$host];
+            }
+        }
+
+        foreach ($hosts as $host) {
+            if ($host instanceof Relay) {
+                $prefix = Relay::SCAN_PREFIX & $host->getOption(Relay::OPT_SCAN) ? '' : $host->getOption(Relay::OPT_PREFIX);
+                $prefixLen = \strlen($host->getOption(Relay::OPT_PREFIX) ?? '');
+            } elseif (!$host instanceof \Predis\ClientInterface) {
+                $prefix = \defined('Redis::SCAN_PREFIX') && (\Redis::SCAN_PREFIX & $host->getOption(\Redis::OPT_SCAN)) ? '' : $host->getOption(\Redis::OPT_PREFIX);
+                $prefixLen = \strlen($host->getOption(\Redis::OPT_PREFIX) ?? '');
+            }
+            $pattern = $prefix.$rootNamespace.'*'.static::TAGS_PREFIX.'*';
+
+            $cursor = null;
+            do {
+                $keys = $host instanceof \Predis\ClientInterface ? $host->scan($cursor ?? 0, ['MATCH' => $pattern, 'COUNT' => 1000]) : $host->scan($cursor, $pattern, 1000);
+                if (isset($keys[1]) && \is_array($keys[1])) {
+                    $cursor = $keys[0];
+                    $keys = $keys[1];
+                }
+                foreach ($keys ?: [] as $key) {
+                    if ($prefixLen) {
+                        $key = substr($key, $prefixLen);
+                    }
+                    $ok = $this->pruneTagSet($key) && $ok;
+                }
+            } while ($cursor);
+        }
+
+        return $ok;
     }
 
     protected function doSave(array $values, int $lifetime, array $addTagData = [], array $delTagData = []): array
@@ -158,9 +244,10 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
             }
         });
 
+        $failed = false;
         foreach ($results as $id => $result) {
-            if ($result instanceof \RedisException || $result instanceof \Relay\Exception || $result instanceof ErrorInterface) {
-                CacheItem::log($this->logger, 'Failed to delete key "{key}": '.$result->getMessage(), ['key' => substr($id, \strlen($this->rootNamespace)), 'exception' => $result]);
+            if (false === $result || $result instanceof \RedisException || $result instanceof \Relay\Exception || $result instanceof ErrorInterface) {
+                $failed = true;
 
                 continue;
             }
@@ -170,6 +257,11 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
             } catch (\Exception) {
                 yield $id => [];
             }
+        }
+
+        if ($failed) {
+            // Make deleteItems() retry deleting the items one by one
+            throw new CacheException('Failed to delete some keys.');
         }
     }
 
@@ -195,43 +287,51 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
         // the scan, it means we're in cluster mode and that the linked items
         // are on other nodes: we move the links to a temporary set and we
         // garbage collect that set from the client side.
+        // With Relay, the client deletes the linked items itself. When the script
+        // deletes them, Relay can keep serving them from memory for a short time.
 
         $lua = <<<'EOLUA'
                         redis.replicate_commands()
 
-                        local cursor = '0'
                         local id = KEYS[1]
-                        repeat
-                            local result = redis.call('SSCAN', id, cursor, 'COUNT', 5000);
-                            cursor = result[1];
-                            local rems = {}
+                        if '1' == ARGV[2] then
+                            local cursor = '0'
+                            repeat
+                                local result = redis.call('SSCAN', id, cursor, 'COUNT', 5000);
+                                cursor = result[1];
+                                local rems = {}
 
-                            for _, v in ipairs(result[2]) do
-                                local ok, _ = pcall(redis.call, 'DEL', ARGV[1]..v)
-                                if ok then
-                                    table.insert(rems, v)
+                                for _, v in ipairs(result[2]) do
+                                    local ok, _ = pcall(redis.call, 'DEL', ARGV[1]..v)
+                                    if ok then
+                                        table.insert(rems, v)
+                                    end
                                 end
-                            end
-                            if 0 < #rems then
-                                redis.call('SREM', id, unpack(rems))
-                            end
-                        until '0' == cursor;
+                                if 0 < #rems then
+                                    redis.call('SREM', id, unpack(rems))
+                                end
+                            until '0' == cursor;
+                        end
 
-                        redis.call('SUNIONSTORE', '{'..id..'}'..id, id)
+                        redis.call('SUNIONSTORE', KEYS[2], id)
                         redis.call('DEL', id)
 
-                        return redis.call('SSCAN', '{'..id..'}'..id, '0', 'COUNT', 5000)
+                        return redis.call('SSCAN', KEYS[2], '0', 'COUNT', 5000)
             EOLUA;
 
-        $results = $this->pipeline(function () use ($tagIds, $lua) {
-            if ($this->redis instanceof \Predis\ClientInterface) {
-                $prefix = $this->redis->getOptions()->prefix ? $this->redis->getOptions()->prefix->getPrefix() : '';
-            } elseif (\is_array($prefix = $this->redis->getOption(($this->redis instanceof Relay || $this->redis instanceof \Relay\Cluster) ? Relay::OPT_PREFIX : \Redis::OPT_PREFIX) ?? '')) {
-                $prefix = current($prefix);
-            }
+        $isRelay = $this->redis instanceof Relay || $this->redis instanceof \Relay\Cluster;
 
+        if ($this->redis instanceof \Predis\ClientInterface) {
+            $prefix = $this->redis->getOptions()->prefix ? $this->redis->getOptions()->prefix->getPrefix() : '';
+        } elseif (\is_array($prefix = $this->redis->getOption($isRelay ? Relay::OPT_PREFIX : \Redis::OPT_PREFIX) ?? '')) {
+            $prefix = current($prefix);
+        }
+
+        $results = $this->pipeline(function () use ($tagIds, $lua, $prefix, $isRelay) {
             foreach ($tagIds as $id) {
-                yield 'eval' => $this->redis instanceof \Predis\ClientInterface ? [$lua, 1, $id, $prefix] : [$lua, [$id, $prefix], 1];
+                // declared so that servers enforcing KEYS (e.g. Dragonfly) accept the script; same hash slot as $id
+                $tmpId = '{'.$prefix.$id.'}'.$id;
+                yield 'eval' => $this->redis instanceof \Predis\ClientInterface ? [$lua, 2, $id, $tmpId, $prefix, '1'] : [$lua, [$id, $tmpId, $prefix, $isRelay ? '0' : '1'], 2];
             }
         });
 
@@ -240,9 +340,9 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
 
                         local id = KEYS[1]
                         local cursor = table.remove(ARGV)
-                        redis.call('SREM', '{'..id..'}'..id, unpack(ARGV))
+                        redis.call('SREM', KEYS[2], unpack(ARGV))
 
-                        return redis.call('SSCAN', '{'..id..'}'..id, cursor, 'COUNT', 5000)
+                        return redis.call('SSCAN', KEYS[2], cursor, 'COUNT', 5000)
             EOLUA;
 
         $success = true;
@@ -259,13 +359,13 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
             while ($ids || '0' !== $cursor) {
                 $this->doDelete($ids);
 
-                $evalArgs = [$id, $cursor];
-                array_splice($evalArgs, 1, 0, $ids);
+                $evalArgs = [$id, '{'.$prefix.$id.'}'.$id, $cursor];
+                array_splice($evalArgs, 2, 0, $ids);
 
                 if ($this->redis instanceof \Predis\ClientInterface) {
-                    array_unshift($evalArgs, $lua, 1);
+                    array_unshift($evalArgs, $lua, 2);
                 } else {
-                    $evalArgs = [$lua, $evalArgs, 1];
+                    $evalArgs = [$lua, $evalArgs, 2];
                 }
 
                 $results = $this->pipeline(static function () use ($evalArgs) {
@@ -303,16 +403,106 @@ class RedisTagAwareAdapter extends AbstractTagAwareAdapter
 
         foreach ($hosts as $host) {
             $info = $host->info('Memory');
+            $info = \is_array($info) ? ($info['Memory'] ?? $info) : [];
 
-            if (false === $info || null === $info || $info instanceof ErrorInterface) {
+            if (isset($info['maxmemory_policy'])) {
+                return $this->redisEvictionPolicy = $info['maxmemory_policy'];
+            }
+
+            // ElastiCache Serverless doesn't report its maxmemory-policy, which is always volatile-lru
+            $info = $host->info();
+            if (!\is_array($info)) {
                 continue;
             }
 
-            $info = $info['Memory'] ?? $info;
-
-            return $this->redisEvictionPolicy = $info['maxmemory_policy'] ?? '';
+            $server = $info['Server'] ?? $info;
+            $replication = $info['Replication'] ?? $info;
+            if ('cluster' === ($server['redis_mode'] ?? null) && '0' === (string) ($server['run_id'] ?? '')
+                && ('Amazon ElastiCache' === ($server['os'] ?? null) || preg_match('~^ip=[a-z0-9.-]+\.serverless\.[a-z0-9-]+\.cache\.amazonaws\.com(?:\.cn)?(?:,|$)~iD', $replication['slave0'] ?? ''))
+            ) {
+                return $this->redisEvictionPolicy = 'volatile-lru';
+            }
         }
 
         return $this->redisEvictionPolicy = '';
+    }
+
+    private function pruneTagSet(string $setId): bool
+    {
+        // Skipping keys that are not Sets tells apart unrelated keys that happen to match the scanned pattern
+        // The script returns 0 for them, not false, because pipeline() turns false into the last error of the connection, even an old one
+
+        $lua = <<<'EOLUA'
+                        if 'set' ~= redis.call('TYPE', KEYS[1]).ok then
+                            return 0
+                        end
+
+                        return redis.call('SSCAN', KEYS[1], ARGV[1], 'COUNT', 1000)
+            EOLUA;
+
+        $cursor = '0';
+        do {
+            $results = $this->pipeline(function () use ($lua, $setId, $cursor) {
+                yield 'eval' => $this->redis instanceof \Predis\ClientInterface ? [$lua, 1, $setId, $cursor] : [$lua, [$setId, $cursor], 1];
+            });
+
+            $ids = null;
+            foreach ($results as $result) {
+                if ($result instanceof \RedisException || $result instanceof \Relay\Exception || $result instanceof ErrorInterface) {
+                    CacheItem::log($this->logger, 'Failed to prune tag set "{key}": '.$result->getMessage(), ['key' => $setId, 'exception' => $result]);
+
+                    return false;
+                }
+                if (\is_array($result)) {
+                    [$cursor, $ids] = $result;
+                }
+            }
+
+            if (null === $ids) {
+                return true;
+            }
+
+            $dead = [];
+            if ($ids) {
+                foreach ($this->pipeline(static function () use ($ids) {
+                    foreach ($ids as $id) {
+                        yield 'exists' => [$id];
+                    }
+                }) as $id => $exists) {
+                    if (!$exists) {
+                        $dead[] = $id;
+                    }
+                }
+            }
+
+            if ($dead) {
+                foreach ($this->pipeline(static function () use ($setId, $dead) {
+                    yield 'sRem' => array_merge([$setId], $dead);
+                }) as $result) {
+                }
+
+                // Items saved while pruning might have been removed from the Set right after their reference
+                // was added to it; checking them again and restoring their reference makes no save be lost
+                $revived = [];
+                foreach ($this->pipeline(static function () use ($dead) {
+                    foreach ($dead as $id) {
+                        yield 'exists' => [$id];
+                    }
+                }) as $id => $exists) {
+                    if ($exists) {
+                        $revived[] = $id;
+                    }
+                }
+
+                if ($revived) {
+                    foreach ($this->pipeline(static function () use ($setId, $revived) {
+                        yield 'sAdd' => array_merge([$setId], $revived);
+                    }) as $result) {
+                    }
+                }
+            }
+        } while ('0' !== $cursor);
+
+        return true;
     }
 }

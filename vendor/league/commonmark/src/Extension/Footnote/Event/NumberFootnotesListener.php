@@ -16,36 +16,50 @@ namespace League\CommonMark\Extension\Footnote\Event;
 
 use League\CommonMark\Event\DocumentParsedEvent;
 use League\CommonMark\Extension\Footnote\Node\FootnoteRef;
+use League\CommonMark\Normalizer\TextNormalizer;
 use League\CommonMark\Reference\Reference;
 
 final class NumberFootnotesListener
 {
     public function onDocumentParsed(DocumentParsedEvent $event): void
     {
-        $document     = $event->getDocument();
-        $nextCounter  = 1;
-        $usedLabels   = [];
-        $usedCounters = [];
-        $backrefs     = [];
+        $document   = $event->getDocument();
+        $normalizer = new TextNormalizer();
+        $refs       = [];
+        $reserved   = [];
+        $counters   = [];
+        $suffixes   = [];
+        $backrefs   = [];
 
+        // Reserve even labels which appear later, using the same normalization as ReferenceMap.
         foreach ($document->iterator() as $node) {
             if (! $node instanceof FootnoteRef) {
                 continue;
             }
 
-            $existingReference   = $node->getReference();
-            $label               = $existingReference->getLabel();
-            $counter             = $nextCounter;
-            $canIncrementCounter = true;
+            $key            = $normalizer->normalize($node->getReference()->getLabel());
+            $refs[]         = [$node, $key];
+            $reserved[$key] = true;
+        }
 
-            if (\array_key_exists($label, $usedLabels)) {
-                /*
-                 * Reference is used again, we need to point
-                 * to the same footnote. But with a different ID
-                 */
-                $counter             = $usedCounters[$label];
-                $label              .= '__' . ++$usedLabels[$label];
-                $canIncrementCounter = false;
+        foreach ($refs as [$node, $key]) {
+            $existingReference = $node->getReference();
+            $label             = $existingReference->getLabel();
+
+            if (isset($counters[$label])) {
+                $counter = $counters[$label];
+                // Labels which normalize the same share a counter so they don't re-scan each other's suffixes
+                do {
+                    $candidate  = $label . '__' . ++$suffixes[$key];
+                    $normalized = $normalizer->normalize($candidate);
+                } while (isset($reserved[$normalized]));
+
+                $reserved[$normalized] = true;
+                $label                 = $candidate;
+            } else {
+                $counter          = \count($counters) + 1;
+                $counters[$label] = $counter;
+                $suffixes[$key] ??= 1;
             }
 
             // rewrite reference title to use a numeric link
@@ -69,13 +83,6 @@ final class NumberFootnotesListener
              * entry inside another's.
              */
             $backrefs[$existingReference->getDestination()][] = $newReference;
-
-            $usedLabels[$label]   = 1;
-            $usedCounters[$label] = $nextCounter;
-
-            if ($canIncrementCounter) {
-                $nextCounter++;
-            }
         }
 
         $document->data->set('footnote/backrefs', $backrefs);

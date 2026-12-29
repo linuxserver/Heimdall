@@ -44,6 +44,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
 
     private MarshallerInterface $marshaller;
     private Connection $conn;
+    private bool $closeOnShutdown = false;
     private string $platformName;
     private string $table = 'cache_items';
     private string $idCol = 'item_id';
@@ -68,7 +69,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
      * @throws InvalidArgumentException When namespace contains invalid characters
      */
     public function __construct(
-        Connection|string $connOrDsn,
+        #[\SensitiveParameter] Connection|string $connOrDsn,
         private string $namespace = '',
         int $defaultLifetime = 0,
         array $options = [],
@@ -104,6 +105,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
             $config->setSchemaManagerFactory(new DefaultSchemaManagerFactory());
 
             $this->conn = DriverManager::getConnection($params, $config);
+            $this->closeOnShutdown = true;
         }
 
         $this->maxIdLength = self::MAX_KEY_LENGTH;
@@ -152,7 +154,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
 
     public function prune(): bool
     {
-        $deleteSql = "DELETE FROM $this->table WHERE $this->lifetimeCol + $this->timeCol <= ?";
+        $deleteSql = "DELETE FROM $this->table WHERE ".$this->compareLifetime('<=');
         $params = [time()];
         $paramTypes = [ParameterType::INTEGER];
 
@@ -170,12 +172,24 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
         return true;
     }
 
+    /**
+     * @param bool $shutdown Whether the pool is being shut down
+     */
+    public function reset(/* bool $shutdown = false */): void
+    {
+        parent::reset(...\func_get_args());
+
+        if (0 < \func_num_args() && func_get_arg(0) && $this->closeOnShutdown) {
+            $this->conn->close();
+        }
+    }
+
     protected function doFetch(array $ids): iterable
     {
         $now = time();
         $expired = [];
 
-        $sql = "SELECT $this->idCol, CASE WHEN $this->lifetimeCol IS NULL OR $this->lifetimeCol + $this->timeCol > ? THEN $this->dataCol ELSE NULL END FROM $this->table WHERE $this->idCol IN (?)";
+        $sql = "SELECT $this->idCol, CASE WHEN $this->lifetimeCol IS NULL OR ".$this->compareLifetime('>')." THEN $this->dataCol ELSE NULL END FROM $this->table WHERE $this->idCol IN (?)";
         $result = $this->conn->executeQuery($sql, [
             $now,
             $ids,
@@ -193,7 +207,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
         }
 
         if ($expired) {
-            $sql = "DELETE FROM $this->table WHERE $this->lifetimeCol + $this->timeCol <= ? AND $this->idCol IN (?)";
+            $sql = "DELETE FROM $this->table WHERE ".$this->compareLifetime('<=')." AND $this->idCol IN (?)";
             $this->conn->executeStatement($sql, [
                 $now,
                 $expired,
@@ -206,7 +220,7 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
 
     protected function doHave(string $id): bool
     {
-        $sql = "SELECT 1 FROM $this->table WHERE $this->idCol = ? AND ($this->lifetimeCol IS NULL OR $this->lifetimeCol + $this->timeCol > ?)";
+        $sql = "SELECT 1 FROM $this->table WHERE $this->idCol = ? AND ($this->lifetimeCol IS NULL OR ".$this->compareLifetime('>').')';
         $result = $this->conn->executeQuery($sql, [
             $id,
             time(),
@@ -222,13 +236,16 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
     {
         if ('' === $namespace) {
             $sql = $this->conn->getDatabasePlatform()->getTruncateTableSQL($this->table);
+            $params = [];
         } else {
-            $namespace = str_replace('_', '!_', $namespace);
-            $sql = "DELETE FROM $this->table WHERE $this->idCol LIKE '$namespace%' ESCAPE '!'";
+            // SQL Server also treats [ as a wildcard, while Oracle rejects an escape character followed by it
+            $namespace = preg_replace('sqlsrv' === $this->getPlatformName() ? '/[!%_[]/' : '/[!%_]/', '!$0', $namespace);
+            $sql = "DELETE FROM $this->table WHERE $this->idCol LIKE ? ESCAPE '!'";
+            $params = [$namespace.'%'];
         }
 
         try {
-            $this->conn->executeStatement($sql);
+            $this->conn->executeStatement($sql, $params);
         } catch (TableNotFoundException) {
         }
 
@@ -403,6 +420,18 @@ class DoctrineDbalAdapter extends AbstractAdapter implements PruneableInterface
             $platform instanceof SQLServerPlatform => 'sqlsrv',
             default => $platform::class,
         };
+    }
+
+    /**
+     * Subtracting avoids overflowing 32-bit integer columns, but MySQL fails when an unsigned subtraction is negative.
+     */
+    private function compareLifetime(string $operator): string
+    {
+        if ('mysql' === $this->getPlatformName()) {
+            return "$this->lifetimeCol + $this->timeCol $operator ?";
+        }
+
+        return "$this->lifetimeCol $operator ? - $this->timeCol";
     }
 
     private function addTableToSchema(Schema $schema): Schema

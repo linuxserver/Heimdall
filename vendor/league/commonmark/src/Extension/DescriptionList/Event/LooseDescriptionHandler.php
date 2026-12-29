@@ -33,8 +33,11 @@ final class LooseDescriptionHandler
             // Does this description need to be added to a list?
             if (! $description->parent() instanceof DescriptionList) {
                 $list = new DescriptionList();
+                $list->setStartLine($description->getStartLine());
+                $list->setEndLine($description->getEndLine());
                 // Taking any preceding paragraphs with it
                 if (($paragraph = $description->previous()) instanceof Paragraph) {
+                    $list->setStartLine($paragraph->getStartLine());
                     $list->appendChild($paragraph);
                 }
 

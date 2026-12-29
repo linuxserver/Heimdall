@@ -11,6 +11,7 @@ namespace WebSocket\Middleware\CompressionExtension;
 
 use DeflateContext;
 use InflateContext;
+use Phrity\Util\ErrorHandler;
 use RangeException;
 use RuntimeException;
 use stdClass;
@@ -228,8 +229,10 @@ class DeflateCompressor implements CompressorInterface, Stringable
         }
         /** @var InflateContext $inflator */
         $inflator = $configuration->inflator;
-        /** @var string $inflated */
-        $inflated = inflate_add($inflator, $message->getPayload() . "\x00\x00\xff\xff");
+        $inflated = $this->inflate(
+            $inflator,
+            $message->getPayload() . "\x00\x00\xff\xff"
+        );
         $message->setCompress(false);
         $message->setPayload($inflated);
         return $message;
@@ -246,5 +249,32 @@ class DeflateCompressor implements CompressorInterface, Stringable
         }
         $value = (int)array_shift($matches);
         return min(max($value, self::MIN_WINDOW_SIZE), self::MAX_WINDOW_SIZE);
+    }
+
+    /**
+     * @throws RuntimeException
+     */
+    private function inflate(InflateContext $inflator, string $input): string
+    {
+        $handler = new ErrorHandler();
+        $output = '';
+        for ($offset = 0; $offset < strlen($input); $offset += 1024) {
+            $part = $handler->with(function () use ($inflator, $input, $offset) {
+                return inflate_add($inflator, substr($input, $offset, 1024));
+            }, new RuntimeException("DeflateCompressor could not decompress message."));
+            $size = strlen($output) + strlen($part);
+            if (!$this->canAssignMemory($size)) {
+                throw new RuntimeException('Decompressed message too large');
+            }
+            $output .= $part;
+        }
+        return $output;
+    }
+
+    private function canAssignMemory(int $bytes): bool
+    {
+        $limit = ini_parse_quantity(ini_get('memory_limit'));
+        $usage = memory_get_usage(true);
+        return $limit < 0 || ($limit - $usage) >= $bytes;
     }
 }

@@ -50,13 +50,23 @@ class InputOption
      */
     public const VALUE_NEGATABLE = 16;
 
+    /**
+     * Mark the option as deprecated in help output. A message is printed when the command is executed.
+     */
+    public const DEPRECATED = 32;
+
+    /**
+     * Hide the option from command descriptors.
+     */
+    public const HIDDEN = 64;
+
     private string $name;
     private ?string $shortcut;
     private int $mode;
     private mixed $default;
 
     /**
-     * @param string|array|null                                                             $shortcut        The shortcuts, can be null, a string of shortcuts delimited by | or an array of shortcuts
+     * @param string|string[]|null                                                          $shortcut        The shortcuts, can be null, a string of shortcuts delimited by | or an array of shortcuts
      * @param int-mask-of<InputOption::*>|null                                              $mode            The option mode: One of the VALUE_* constants
      * @param mixed                                                                         $default         The default value (must be null for self::VALUE_NONE)
      * @param array|\Closure(CompletionInput,CompletionSuggestions):list<string|Suggestion> $suggestedValues The values used for input completion
@@ -98,7 +108,7 @@ class InputOption
 
         // If not explicitly marked as required or optional, we assume the value accepts no input
         $mode = self::VALUE_REQUIRED === (self::VALUE_REQUIRED & $mode) || self::VALUE_OPTIONAL === (self::VALUE_OPTIONAL & $mode) ? $mode : (self::VALUE_NONE | $mode);
-        if ($mode >= (self::VALUE_NEGATABLE << 1) || $mode < 1) {
+        if ($mode >= (self::HIDDEN << 1) || $mode < 1) {
             throw new InvalidArgumentException(\sprintf('Option mode "%s" is not valid.', $mode));
         }
 
@@ -180,6 +190,26 @@ class InputOption
     }
 
     /**
+     * Returns true if the option is deprecated.
+     *
+     * @return bool true if mode is self::DEPRECATED, false otherwise
+     */
+    public function isDeprecated(): bool
+    {
+        return self::DEPRECATED === (self::DEPRECATED & $this->mode);
+    }
+
+    /**
+     * Returns true if the option is hidden.
+     *
+     * @return bool true if mode is self::HIDDEN, false otherwise
+     */
+    public function isHidden(): bool
+    {
+        return self::HIDDEN === (self::HIDDEN & $this->mode);
+    }
+
+    /**
      * Returns true if the option allows passing a negated variant.
      *
      * @return bool true if mode is self::VALUE_NEGATABLE, false otherwise
@@ -245,7 +275,7 @@ class InputOption
     public function complete(CompletionInput $input, CompletionSuggestions $suggestions): void
     {
         $values = $this->suggestedValues;
-        if ($values instanceof \Closure && !\is_array($values = $values($input))) {
+        if ($values instanceof \Closure && !\is_array($values = $values($input, $suggestions))) {
             throw new LogicException(\sprintf('Closure for option "%s" must return an array. Got "%s".', $this->name, get_debug_type($values)));
         }
         if ($values) {

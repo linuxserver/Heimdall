@@ -369,13 +369,17 @@ fulfilled.
 
 ```php
 use GuzzleHttp\Promise\FulfilledPromise;
+use GuzzleHttp\Promise\Utils;
 
 $promise = new FulfilledPromise('value');
 
-// Fulfilled callbacks are immediately invoked.
+// Fulfilled callbacks are queued on the task queue.
 $promise->then(function ($value) {
     echo $value;
 });
+
+// Runs the callback and outputs "value"
+Utils::queue()->run();
 ```
 
 
@@ -386,13 +390,17 @@ rejected.
 
 ```php
 use GuzzleHttp\Promise\RejectedPromise;
+use GuzzleHttp\Promise\Utils;
 
 $promise = new RejectedPromise('Error');
 
-// Rejected callbacks are immediately invoked.
+// Rejected callbacks are queued on the task queue.
 $promise->then(null, function ($reason) {
     echo $reason;
 });
+
+// Runs the callback and outputs "Error"
+Utils::queue()->run();
 ```
 
 
