@@ -55,7 +55,7 @@ There is also a multi-arch Docker which supports x86-64, armhf and arm64, instru
 ## Updating
 To update your instance, simply clone this repository or download the zip/tar file with the new version and copy it over the old installation.
 
-**If you use a reverse proxy:** Heimdall no longer trusts proxies on private addresses by default. If your proxy handles HTTPS and connects to Heimdall over plain HTTP, set `TRUSTED_PROXIES` when you update, otherwise the browser blocks Heimdall's styles and scripts, and forms are sent to a plain HTTP address. See [Trusted proxies](#trusted-proxies). Your existing `.env` is not changed by an update.
+**If you use a reverse proxy:** Heimdall no longer trusts proxies on private addresses by default. If your proxy handles HTTPS and connects to Heimdall over plain HTTP, set `TRUSTED_PROXIES` when you update, otherwise the browser blocks Heimdall's styles and scripts, and forms and redirects, such as the one to the login page, go to a plain HTTP address. See [Trusted proxies](#trusted-proxies). Your existing `.env` is not changed by an update, so a comment in it may still describe the former default.
 
 ## Quick launcher
 Press `Cmd+K` (`Ctrl+K` on Windows and Linux) on any page to open a quick launcher that finds any of your apps, pinned or not. Use the arrow keys and `Enter` to open one, or `Esc` to close it. Apps you open most recently are listed first (this history is kept in your browser, so it isn't shared between devices). If a default search provider is set for the homepage search, the launcher offers a web search for anything it can't find. On touch devices a search button in the bottom left corner opens it.
@@ -180,16 +180,20 @@ location / {
 ### Trusted proxies
 A reverse proxy tells Heimdall the visitor's address and whether they use HTTPS in the `X-Forwarded-For`, `X-Forwarded-Proto` and `X-Forwarded-Port` headers. Anyone can send these headers, so Heimdall only believes them from the addresses in `TRUSTED_PROXIES`. By default that is nobody.
 
-You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. This includes setups with `FORCE_HTTPS=true`: pages load there without it, but the login cookies lose their `Secure` flag. If the proxy connects to Heimdall's own HTTPS port instead, links work without it, but Heimdall takes the proxy's address for the visitor's.
+You need to set it if your proxy handles HTTPS and connects to Heimdall over plain HTTP. This includes setups with `FORCE_HTTPS=true`: pages load there without it, but the login cookies lose their `Secure` flag. Setting `APP_URL` to an `https://` address is not enough.
+
+You also need it if visitors use a port other than 80 or 443 that Heimdall only learns from `X-Forwarded-Port`, because it is neither in `APP_URL` nor in the `Host` header the proxy sends. Links lose the port without it.
+
+In other cases, such as a proxy that connects to Heimdall's own HTTPS port, links work without it. Heimdall then takes the proxy's address for the visitor's, so everyone behind the proxy shares one limit of 30 requests a minute for `/health`.
 
 Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges such as `172.30.0.0/24`. Container and host names do not work, and neither do netmasks such as `/255.255.255.0`.
 
 - Proxy in a container on the same Docker network: the address of that container, or the range of the network. `docker network inspect <network>` shows both.
 - Proxy on another machine: the address of that machine.
-- Proxy and Heimdall on the same machine, both without Docker: `127.0.0.1`
+- Proxy and Heimdall on the same machine, both without Docker: `127.0.0.1`, or `::1` if the proxy connects over IPv6.
 - Heimdall in a container, and a proxy that connects to its published port from the same machine: usually the gateway of Heimdall's Docker network, which is the first address of its range, such as `172.30.0.1`. Other visitors can arrive from that address too, so publish the port on `127.0.0.1` only.
 
-If your proxy handles HTTPS, connects over plain HTTP and is missing from `TRUSTED_PROXIES`, Heimdall shows a notice at the top of the page, which tells the admin the address the request came from.
+If your proxy handles HTTPS, connects over plain HTTP and is missing from `TRUSTED_PROXIES`, Heimdall shows a notice at the top of the page, which tells the admin the address the request came from. There is no notice with `FORCE_HTTPS=true`, or if the proxy does not send `X-Forwarded-Proto`. If Heimdall sends you to an `http://` address that does not open, open `/login` on the `https://` address instead. The notice there leaves out the address the request came from.
 
 If you are not sure, open Heimdall through the proxy and look at the web server's access log (`/config/log/nginx/access.log` in the docker image). Each line starts with the address to use.
 
