@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Providers\AppServiceProvider;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
@@ -46,5 +47,25 @@ class AuthRoutesTest extends TestCase
         $this->get('/login')->assertOk()
             ->assertSee('action="'.route('login').'"', false)
             ->assertDontSee('password/reset');
+    }
+
+    public function test_the_configured_address_is_the_root_of_every_link(): void
+    {
+        $this->assertSame('http://localhost', url(''));
+
+        // The environment is not read any more once the config is cached
+        config(['app.url' => 'http://heimdall.example']);
+        (new AppServiceProvider($this->app))->boot();
+
+        $this->assertSame('http://heimdall.example', url(''));
+    }
+
+    public function test_the_default_address_leaves_the_root_to_the_request(): void
+    {
+        config(['app.url' => 'http://localhost']);
+        (new AppServiceProvider($this->app))->boot();
+
+        $this->get('http://192.168.1.10/login')->assertOk()
+            ->assertSee('action="http://192.168.1.10/login"', false);
     }
 }
