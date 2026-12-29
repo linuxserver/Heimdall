@@ -103,7 +103,7 @@ class LoginController extends Controller
     public function setUser(User $user): RedirectResponse
     {
         Auth::logout();
-        session(['current_user' => $user]);
+        $user->makeCurrent();
 
         return redirect()->route('dash');
     }
@@ -123,7 +123,7 @@ class LoginController extends Controller
 
         Auth::login($user, true);
 
-        session(['current_user' => $user]);
+        $user->makeCurrent();
 
         return redirect()->route('dash');
     }

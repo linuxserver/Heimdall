@@ -42,7 +42,7 @@ class AppServiceProvider extends ServiceProvider
         // Check the link itself; the Docker image doesn't ship storage/app/public/.gitignore.
         if (! file_exists(public_path('storage'))) {
             Artisan::call('storage:link');
-            \Session::put('current_user', null);
+            \Session::put('current_user_id', null);
         }
 
         $applications = Application::all();
@@ -85,7 +85,7 @@ class AppServiceProvider extends ServiceProvider
                     $user = User::where('username', $server['REMOTE_USER'])->first();
                     if ($user) {
                         \Auth::login($user, true);
-                        session(['current_user' => $user]);
+                        $user->makeCurrent();
                     }
                 }
             }
@@ -180,7 +180,7 @@ class AppServiceProvider extends ServiceProvider
 
         if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
             LoginAttempts::clear($throttleKey);
-            session(['current_user' => \Auth::user()]);
+            $user->makeCurrent();
         }
     }
 
