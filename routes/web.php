@@ -33,7 +33,7 @@ if (config('app.url') !== 'http://localhost') {
 }
 
 /**
- * Open to anyone: logging in, picking a user, search and app metadata.
+ * Open to anyone: logging in, picking a user and app metadata.
  */
 Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
 // These two log out whatever login there is, so an ended session may use them.
@@ -55,9 +55,6 @@ Route::get('titlecolour', function (Request $request) {
     return '';
 })->name('titlecolour');
 
-Route::get('/search', [SearchController::class,'index'])->name('search');
-Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete');
-
 Auth::routes(['register' => false, 'reset' => false]);
 
 Route::get('/home', [HomeController::class,'index'])->name('home');
@@ -75,6 +72,9 @@ Route::middleware('allowed')->group(function () {
     Route::get('/', [ItemController::class,'dash'])->name('dash');
     Route::get('get_stats/{id}', [ItemController::class,'getStats'])->name('get_stats');
     Route::get('/search/items', [SearchController::class,'items'])->name('search.items');
+    Route::get('/search', [SearchController::class,'index'])->name('search');
+    Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete')
+        ->middleware('throttle:autocomplete');
 
     // Everything that reads or changes items, tags, users or settings.
     Route::middleware('admin')->group(function () {

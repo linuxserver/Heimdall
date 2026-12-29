@@ -40,6 +40,10 @@ class RouteServiceProvider extends ServiceProvider
             ->by(User::currentUser()->getKey());
 
         RateLimiter::for('websitelookup', $perCurrentUser(10));
+
+        // The search box waits 300 ms for the next letter before it asks, so
+        // someone who never stops typing asks 200 times a minute.
+        RateLimiter::for('autocomplete', $perCurrentUser(300));
     }
 
     /**

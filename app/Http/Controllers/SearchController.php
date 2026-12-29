@@ -15,6 +15,11 @@ use Illuminate\Support\Facades\Http;
 class SearchController extends Controller
 {
     /**
+     * The longest query to ask a provider suggestions for, in characters.
+     */
+    private const AUTOCOMPLETE_MAX_LENGTH = 200;
+
+    /**
      * @return Application|RedirectResponse|Redirector|mixed|void
      */
     public function index(Request $request)
@@ -103,7 +108,7 @@ class SearchController extends Controller
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
 
-        if (!$query || trim($query) === '') {
+        if (!is_string($query) || trim($query) === '' || mb_strlen($query) > self::AUTOCOMPLETE_MAX_LENGTH) {
             return response()->json([]);
         }
 

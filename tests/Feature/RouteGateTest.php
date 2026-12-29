@@ -24,6 +24,8 @@ class RouteGateTest extends TestCase
         'GET|HEAD /' => ['allowed'],
         'GET|HEAD get_stats/{id}' => ['allowed'],
         'GET|HEAD search/items' => ['allowed'],
+        'GET|HEAD search' => ['allowed'],
+        'GET|HEAD search/autocomplete' => ['allowed'],
         'GET|HEAD tags/{tag}' => ['allowed'],
         'GET|HEAD tag/{slug}' => ['allowed'],
 
@@ -36,9 +38,7 @@ class RouteGateTest extends TestCase
         'POST logout' => [],
         'GET|HEAD home' => [],
 
-        // Search providers and app metadata, no stored items.
-        'GET|HEAD search' => [],
-        'GET|HEAD search/autocomplete' => [],
+        // App metadata, no stored items.
         'GET|HEAD single/{appid}' => [],
         'GET|HEAD titlecolour' => [],
 

@@ -28,8 +28,8 @@ class CheckAllowed
             }
         }
 
-        // Public access to frontpage
-        if ($request->routeIs('dash', 'tags.show')) {
+        // Public access to frontpage and its search box
+        if ($request->routeIs('dash', 'tags.show', 'search', 'search.autocomplete')) {
             if ((bool)$current_user->public_front === true) {
                 return $next($request);
             }
