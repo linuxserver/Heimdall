@@ -53,13 +53,7 @@ class StoredPasswordTest extends TestCase
         StoredPasswordApp::$tested = null;
 
         foreach ([self::APP, self::OTHER_APP] as $name) {
-            $app = new Application;
-            $app->appid = $this->appId($name);
-            $app->name = $name;
-            $app->sha = $app->appid;
-            $app->icon = 'stored-password-test.png';
-            $app->enhanced = true;
-            $app->save();
+            $this->addApp($name);
 
             $class = Application::classFromName($name);
             if (! class_exists($class, false)) {
@@ -85,6 +79,17 @@ class StoredPasswordTest extends TestCase
     private function appId(string $name): string
     {
         return str_slug($name);
+    }
+
+    private function addApp(string $name): void
+    {
+        $app = new Application;
+        $app->appid = $this->appId($name);
+        $app->name = $name;
+        $app->sha = $app->appid;
+        $app->icon = 'stored-password-test.png';
+        $app->enhanced = true;
+        $app->save();
     }
 
     private function appFolder(string $name): string
@@ -402,6 +407,25 @@ class StoredPasswordTest extends TestCase
         $this->assertTestedWith(self::PASSWORD);
     }
 
+    #[TestWith(['url'])]
+    #[TestWith(['override_url'])]
+    public function test_the_connection_test_refuses_a_list_for_an_address(string $field): void
+    {
+        $item = $this->addItem('http://nas');
+        $data = [$field => ['http://nas']] + [
+            'type' => $this->appId(self::APP),
+            'id' => $item->id,
+            'url' => 'http://nas',
+            'password' => '',
+        ];
+
+        $this->postJson('/test_config', ['data' => $data])
+            ->assertStatus(422)
+            ->assertJsonValidationErrors('data.'.$field);
+
+        $this->assertNull(StoredPasswordApp::$tested);
+    }
+
     public function test_the_connection_test_asks_for_the_password_for_another_app(): void
     {
         $item = $this->addItem('http://nas');
@@ -426,11 +450,37 @@ class StoredPasswordTest extends TestCase
         $this->assertTestedWith(null);
     }
 
-    /** Most translations do not have this message yet */
-    public function test_the_message_is_readable_in_every_language(): void
+    /** The app the connection test is asked for, when it cannot run one */
+    public static function appsWithoutATest(): array
+    {
+        return [
+            'none chosen' => [['type' => 'null']],
+            'left out' => [[]],
+            'not known' => [['type' => 'this-app-does-not-exist']],
+            'not installed' => [['type' => 'not-installed-app']],
+        ];
+    }
+
+    #[DataProvider('appsWithoutATest')]
+    public function test_the_connection_test_says_when_the_app_is_not_installed(array $type): void
+    {
+        $this->addApp('Not Installed App');
+        $item = $this->addItem('http://nas');
+
+        $this->post('/test_config', ['data' => $type + ['id' => $item->id, 'url' => 'http://nas', 'password' => '']])
+            ->assertStatus(200)
+            ->assertContent(__('app.alert.error.app_not_installed'));
+
+        $this->assertNull(StoredPasswordApp::$tested);
+    }
+
+    /** Most translations do not have these messages yet */
+    #[TestWith(['app.alert.error.password_again'])]
+    #[TestWith(['app.alert.error.app_not_installed'])]
+    public function test_the_message_is_readable_in_every_language(string $message): void
     {
         foreach (array_map(basename(...), glob(lang_path('*'), GLOB_ONLYDIR)) as $locale) {
-            $this->assertStringContainsString(' ', __('app.alert.error.password_again', [], $locale), $locale);
+            $this->assertStringContainsString(' ', __($message, [], $locale), $locale);
         }
     }
 
@@ -441,6 +491,31 @@ class StoredPasswordTest extends TestCase
         $response = $this->save($item, 'http://nas', app: self::OTHER_APP);
 
         $this->assertDropsPassword($item, $response);
+    }
+
+    #[TestWith(['url', ['url' => ['http://nas']]])]
+    #[TestWith(['config.override_url', ['config' => ['override_url' => ['http://nas'], 'password' => '']]])]
+    public function test_saving_refuses_a_list_for_an_address(string $field, array $fields): void
+    {
+        $item = $this->addItem('http://nas');
+        $stored = $item->refresh()->getAttributes();
+        $items = Item::count();
+        $data = $fields + [
+            'title' => 'Saved',
+            'url' => 'http://nas',
+            'appid' => $this->appId(self::APP),
+            'pinned' => 1,
+            'tags' => [0],
+            'config' => ['password' => ''],
+        ];
+
+        $this->patch(route('items.update', $item->id), $data)->assertStatus(302)->assertSessionHasErrors($field);
+        $this->patchJson(route('items.update', $item->id), $data)->assertStatus(422);
+        $this->post(route('items.store'), $data)->assertStatus(302)->assertSessionHasErrors($field);
+        $this->postJson('/api/item', $data)->assertStatus(422);
+
+        $this->assertSame($stored, $item->refresh()->getAttributes());
+        $this->assertSame($items, Item::count());
     }
 
     public function test_saving_an_app_without_a_password_asks_for_none(): void

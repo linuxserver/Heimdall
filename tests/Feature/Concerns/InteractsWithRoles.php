@@ -4,6 +4,7 @@ namespace Tests\Feature\Concerns;
 
 use App\Item;
 use App\ItemTag;
+use App\Setting;
 
 /**
  * Reverse-proxy roles mode (AUTH_ROLES_ENABLE) for feature tests: the proxy
@@ -34,6 +35,14 @@ trait InteractsWithRoles
     protected function rolesHeaders(?string $roles): array
     {
         return $roles === null ? [] : [self::ROLES_HEADER => $roles];
+    }
+
+    /**
+     * How the dashboard shows tags: as folders, tags or categories.
+     */
+    protected function treatTagsAs(string $mode): void
+    {
+        Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
     }
 
     /**

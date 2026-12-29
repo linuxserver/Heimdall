@@ -57,7 +57,7 @@
                     @foreach($all_apps as $app)
                     <?php
                     $active = ((bool)$app->pinned === true) ? 'active' : '';
-                    if($app->title == 'app.dashboard') continue;
+                    if(! $app->isChangeable()) continue;
                     ?>
                     <li>{{ $app->title }}<a class="{{ $active }}" data-url="{{ route('items.pintoggle', [$app->id, 'true', $tag ?? 0]) }}" href="#"><i class="fas fa-thumbtack"></i></a></li>
                     
@@ -92,6 +92,10 @@
                                     <li>{{ $error }}</li>
                                 @endforeach
                             </ul>
+                            {{-- One about a password asks for an action. With a button to close it, it does not fade. --}}
+                            @if($errors->has('password'))
+                            <button type="button" class="message-close" aria-label="{{ __('app.buttons.cancel') }}"><i class="fas fa-times"></i></button>
+                            @endif
                         </div>
                     </div>
                     @endif
@@ -134,7 +138,7 @@
             </div>
             @include('partials.quicklauncher')
         </div>
-        <script src="{{ asset('js/jquery.min.js') }}"></script>
+        <script src="{{ Vite::asset('node_modules/jquery/dist/jquery.min.js') }}"></script>
         @vite('resources/assets/js/index.js')
         @if($trianglify == 'true')
         <script src="{{ asset('js/trianglify.js') }}"></script>

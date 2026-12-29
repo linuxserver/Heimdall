@@ -25,7 +25,8 @@ const openFirstNonHiddenItem = (event) => {
 
   if ("href" in item) {
     event.preventDefault();
-    window.open(item.href);
+    // As the rel attribute of the link does: the page gets no window.opener
+    window.open(item.href, "_blank", "noopener,noreferrer");
   }
 };
 

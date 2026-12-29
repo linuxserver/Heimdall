@@ -1,17 +1,16 @@
 import assert from "node:assert/strict";
-import { readFileSync } from "node:fs";
 import { after, beforeEach, test } from "node:test";
 import { JSDOM } from "jsdom";
 import {
   setAppImage,
   showIconOptions,
 } from "../../resources/assets/js/itemIcons.js";
+import { jquery } from "./page.js";
 
 const { window } = new JSDOM("", { runScripts: "outside-only" });
 const { document } = window;
 
-// The jQuery the pages load
-window.eval(readFileSync("public/js/jquery.min.js", "utf8"));
+window.eval(jquery);
 global.$ = window.$;
 
 after(() => window.close());

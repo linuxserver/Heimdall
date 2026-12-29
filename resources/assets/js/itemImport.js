@@ -22,7 +22,11 @@ const updateStatus = ({ item, errors }) => {
   statusLine.className = ok ? "success" : "fail";
   statusLine.append(
     icon,
-    ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors[0]} `
+    ok
+      ? ` Imported: ${item.title} `
+      : ` Failed: ${item.title} - ${errors
+          .map(({ message }) => message)
+          .join(" ")} `
   );
   document.querySelector(".import-status").append(statusLine);
 };
@@ -36,9 +40,23 @@ function clearStatus() {
 }
 
 /**
+ * What a failed validation says is wrong with the item, or "" for any other
+ * answer.
+ *
+ * @param {Response} response
+ * @returns {Promise<string>}
+ */
+const validationMessages = (response) =>
+  response
+    .json()
+    .then(({ errors }) => Object.values(errors).flat().join(" "))
+    .catch(() => "");
+
+/**
  * Rejects when the server refuses the item, which fetch() does not do on its
- * own. Asking for JSON makes a failed validation answer 422 instead of a
- * redirect that fetch() would follow to a 200.
+ * own, with what validation said as the error's reason. Asking for JSON makes a
+ * failed validation answer 422 instead of a redirect that fetch() would follow
+ * to a 200.
  *
  * @param {object} data
  * @param {string} csrfToken
@@ -55,10 +73,11 @@ const postToApi = (data, csrfToken) =>
     },
     body: JSON.stringify(data),
   }).then((response) => {
-    if (!response.ok) {
-      throw new Error(`Failed to create item: ${data.title}`);
-    }
-    return response;
+    if (response.ok) return response;
+
+    return validationMessages(response).then((reason) => {
+      throw Object.assign(new Error("Item refused"), { reason });
+    });
   });
 
 /**
@@ -141,9 +160,14 @@ const importItems = (items) => {
 
         return postToApi(itemWithAppDetails, csrfToken);
       })
-      .catch(() =>
-        errors.push(new Error(`Failed to create item: ${item.title}`))
-      )
+      .catch(({ reason }) => {
+        // A missing app is reason enough for a failure that has none of its own
+        if (reason || errors.length === 0) {
+          errors.push(
+            new Error(reason || `Failed to create item: ${item.title}`)
+          );
+        }
+      })
       .finally(() => {
         updateStatus({
           item,

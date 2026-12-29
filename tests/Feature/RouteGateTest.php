@@ -55,7 +55,6 @@ class RouteGateTest extends TestCase
      * Routes the framework and packages register, with their own checks.
      */
     private const VENDOR_ROUTE_PREFIXES = [
-        '_ignition/',
         'broadcasting/',
     ];
 

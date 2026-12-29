@@ -4505,15 +4505,16 @@ var reloadWhenRefused = (jqXHR) => {
 };
 $.when($.ready).then(() => {
 	const base = (document.querySelector("base") || {}).href;
-	const itemID = $("form[data-item-id]").data("item-id");
+	const itemForm = $("form[data-item-id]");
+	const itemID = itemForm.data("item-id");
+	const passwordNote = itemForm.data("password-note");
 	const fakePassword = "*****";
-	if (itemID) {
-		const passwordField = $("input[name=\"config[password]\"]").first();
-		if (passwordField.length > 0) passwordField.attr("value", fakePassword);
-	}
-	if ($(".message-container").length) setTimeout(() => {
-		$(".message-container").fadeOut();
-	}, 3500);
+	const getPasswordField = () => $("input[name=\"config[password]\"]").first();
+	if (passwordNote) getPasswordField().not("[type=hidden]").filter((index, field) => field.value === "").after($("<small class=\"help\"></small>").text(passwordNote));
+	else if (itemForm.is("[data-password-stored]")) getPasswordField().attr("value", fakePassword);
+	$(".message-container").on("click", ".message-close", (e) => {
+		$(e.delegateTarget).remove();
+	}).not(":has(.message-close)").delay(3500).fadeOut();
 	function readURL(input) {
 		if (input.files && input.files[0]) {
 			const reader = new FileReader();
@@ -4707,17 +4708,15 @@ $.when($.ready).then(() => {
 		$("#app").removeClass("sidebar");
 	}).on("click", "#test_config", (e) => {
 		e.preventDefault();
-		let apiurl = $("#create input[name=url]").val();
-		const overrideUrl = $("#sapconfig input[name=\"config[override_url]\"]").val();
-		if (typeof overrideUrl === "string" && overrideUrl !== "") apiurl = overrideUrl;
+		const overrideUrl = ($("#sapconfig input[name=\"config[override_url]\"]").val() || "").trim();
 		const data = {};
-		data.url = apiurl;
+		data.url = overrideUrl || $("#create input[name=url]").val();
 		$(".config-item").each(function() {
 			const config = $(this).data("config");
 			if ($(this).is(":checkbox")) data[config] = $(this).is(":checked") ? "1" : "0";
 			else data[config] = $(this).val();
 		});
-		data.id = $("form[data-item-id]").data("item-id");
+		data.id = itemID;
 		if (data.password && data.password === fakePassword) data.password = "";
 		$.post(`${base}test_config`, { data }).done((responseData) => {
 			alert(responseData);
@@ -4740,10 +4739,8 @@ $.when($.ready).then(() => {
 		}).fail(reloadWhenRefused);
 	});
 	$("#itemform").on("submit", () => {
-		const passwordField = $("input[name=\"config[password]\"]").first();
-		if (passwordField.length > 0) {
-			if (passwordField.attr("value") === fakePassword) passwordField.attr("value", "");
-		}
+		const passwordField = getPasswordField();
+		if (passwordField.val() === fakePassword) passwordField.val("");
 	});
 });
 // resources/assets/js/keyBindings.js
@@ -4760,7 +4757,7 @@ var openFirstNonHiddenItem = (event) => {
 	const item = document.querySelector("#sortable section.item-container:not([style=\"display: none;\"]) a");
 	if ("href" in item) {
 		event.preventDefault();
-		window.open(item.href);
+		window.open(item.href, "_blank", "noopener,noreferrer");
 	}
 };
 var KEY_BINDINGS = {
@@ -5054,13 +5051,20 @@ function triggerFileDownload(fileName, data) {
 	a.click();
 }
 /**
-* Data only: the item list as JSON, built in the browser from api/item.
+* Data only: the item list as JSON, built in the browser from api/item. Any
+* other answer than that list shows one of the messages instead.
+*
+* @param {{error: string, errorSession: string}} messages
 */
-var exportData = () => fetch(EXPORT_API_URL).then((response) => {
-	if (response.status !== 200) window.alert("An error occurred while exporting...");
-	return response.json();
+var exportData = (messages) => fetch(EXPORT_API_URL, { headers: { Accept: "application/json" } }).then((response) => {
+	if (response.ok) return response.json();
+	throw Object.assign(/* @__PURE__ */ new Error(`Export failed: ${response.status}`), { status: response.status });
 }).then((data) => {
+	if (!Array.isArray(data)) throw new Error("Not a list of items");
 	triggerFileDownload(EXPORT_FILE_NAME, JSON.stringify(data, null, 2));
+}).catch((error) => {
+	console.error(error);
+	window.alert(error.status === 401 ? messages.errorSession : messages.error);
 });
 var exportButton = document.querySelector("#item-export");
 var exportModalElement = document.querySelector("#export-modal");
@@ -5075,7 +5079,7 @@ if (exportButton && exportModalElement) {
 		if (!choice) return;
 		modal.close();
 		if (choice.dataset.export === "zip") window.location.href = exportModalElement.dataset.backupUrl;
-		else exportData();
+		else exportData(exportModalElement.dataset);
 	});
 }
 // \0@oxc-project+runtime@0.156.0/helpers/esm/objectWithoutPropertiesLoose.js
@@ -5114,7 +5118,7 @@ var updateStatus = ({ item, errors }) => {
 	icon.className = ok ? "fas fa-circle-check" : "fas fa-circle-xmark";
 	const statusLine = document.createElement("li");
 	statusLine.className = ok ? "success" : "fail";
-	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors[0]} `);
+	statusLine.append(icon, ok ? ` Imported: ${item.title} ` : ` Failed: ${item.title} - ${errors.map(({ message }) => message).join(" ")} `);
 	document.querySelector(".import-status").append(statusLine);
 };
 /**
@@ -5125,9 +5129,18 @@ function clearStatus() {
 	statusContainer.innerHTML = "";
 }
 /**
+* What a failed validation says is wrong with the item, or "" for any other
+* answer.
+*
+* @param {Response} response
+* @returns {Promise<string>}
+*/
+var validationMessages = (response) => response.json().then(({ errors }) => Object.values(errors).flat().join(" ")).catch(() => "");
+/**
 * Rejects when the server refuses the item, which fetch() does not do on its
-* own. Asking for JSON makes a failed validation answer 422 instead of a
-* redirect that fetch() would follow to a 200.
+* own, with what validation said as the error's reason. Asking for JSON makes a
+* failed validation answer 422 instead of a redirect that fetch() would follow
+* to a 200.
 *
 * @param {object} data
 * @param {string} csrfToken
@@ -5143,8 +5156,10 @@ var postToApi = (data, csrfToken) => fetch(IMPORT_API_URL, {
 	},
 	body: JSON.stringify(data)
 }).then((response) => {
-	if (!response.ok) throw new Error(`Failed to create item: ${data.title}`);
-	return response;
+	if (response.ok) return response;
+	return validationMessages(response).then((reason) => {
+		throw Object.assign(/* @__PURE__ */ new Error("Item refused"), { reason });
+	});
 });
 /**
 *
@@ -5198,7 +5213,9 @@ var importItems = (items) => {
 		const errors = [];
 		fetchAppDetails(item.appid).catch(() => errors.push(/* @__PURE__ */ new Error(`Failed to find app id: ${item.appid}`))).then((appDetails) => {
 			return postToApi(mergeItemWithAppDetails(item, appDetails), getCSRFToken());
-		}).catch(() => errors.push(/* @__PURE__ */ new Error(`Failed to create item: ${item.title}`))).finally(() => {
+		}).catch(({ reason }) => {
+			if (reason || errors.length === 0) errors.push(new Error(reason || `Failed to create item: ${item.title}`));
+		}).finally(() => {
 			updateStatus({
 				item,
 				errors
@@ -5355,6 +5372,7 @@ if (fileInput && importModalElement) {
 // resources/assets/js/liveStatRefresh.js
 var REFRESH_INTERVAL_SMALL = 5e3;
 var REFRESH_INTERVAL_BIG = 3e4;
+var RETRY_INTERVAL_MAX = 3e5;
 var QUEUE_PROCESSING_INTERVAL = 1e3;
 var CONTAINER_SELECTOR = ".livestats-container";
 /**
@@ -5393,23 +5411,30 @@ function getQueueInterval(dataOnly, active) {
 /**
 * @param {HTMLElement} container
 * @param {array} queue
-* @returns {function(): Promise<Response>}
+* @returns {function(): void}
 */
 function createUpdateJob(container, queue) {
 	const id = container.getAttribute("data-id");
 	const isDataOnly = container.getAttribute("data-dataonly") === "1";
-	return () => fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
-		if (response.ok) return response.json();
-		throw new Error(`Network response was not ok: ${response.status}`);
-	}).then((data) => {
-		container.innerHTML = data.html;
-		const isActive = data.status === "active";
-		if (queue) setTimeout(() => {
-			queue.push(createUpdateJob(container, queue));
-		}, getQueueInterval(isDataOnly, isActive));
-	}).catch((error) => {
-		console.error(error);
-	});
+	let retryInterval = REFRESH_INTERVAL_BIG;
+	const update = () => {
+		if (!container.isConnected) return;
+		const updateAfter = (interval) => setTimeout(() => queue.push(update), interval);
+		fetch(`get_stats/${id}`, { headers: { Accept: "application/json" } }).then((response) => {
+			if (response.ok) return response.json();
+			throw Object.assign(/* @__PURE__ */ new Error(`Network response was not ok: ${response.status}`), { status: response.status });
+		}).then((data) => {
+			container.innerHTML = data.html;
+			retryInterval = REFRESH_INTERVAL_BIG;
+			updateAfter(getQueueInterval(isDataOnly, data.status === "active"));
+		}).catch((error) => {
+			console.error(error);
+			if (error.status === 401) return;
+			updateAfter(retryInterval);
+			retryInterval = Math.min(retryInterval * 2, RETRY_INTERVAL_MAX);
+		});
+	};
+	return update;
 }
 var livestatContainers = getContainers();
 if (livestatContainers.length > 0) {

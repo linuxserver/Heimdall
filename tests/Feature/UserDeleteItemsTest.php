@@ -58,6 +58,24 @@ class UserDeleteItemsTest extends TestCase
         $this->assertNotNull(Item::withoutGlobalScopes()->find($adminItem->id));
     }
 
+    public function test_deleting_a_user_leaves_the_home_tag_to_everyone(): void
+    {
+        $this->seed();
+        $this->withSession(['current_user' => User::find(1)]);
+
+        // Saved as the user's own once
+        $user = User::factory()->create();
+        Item::withoutGlobalScopes()->whereKey(0)->update(['user_id' => $user->id]);
+        $item = Item::factory()->create(['type' => 0, 'user_id' => 1]);
+        $item->parents()->attach(0);
+
+        $this->delete(route('users.destroy', $user->id))->assertRedirect(route('dash'));
+
+        $this->assertDatabaseMissing('users', ['id' => $user->id]);
+        $this->assertDatabaseHas('items', ['id' => 0, 'user_id' => 0]);
+        $this->assertDatabaseHas('item_tag', ['item_id' => $item->id, 'tag_id' => 0]);
+    }
+
     public function test_user_id_one_cannot_be_deleted(): void
     {
         $this->seed();

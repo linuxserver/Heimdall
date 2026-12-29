@@ -1,4 +1,7 @@
-<div class="hd-modal" id="export-modal" hidden data-backup-url="{{ route('items.export.backup') }}">
+<div class="hd-modal" id="export-modal" hidden
+    data-backup-url="{{ route('items.export.backup') }}"
+    data-error="{{ __('app.backup.error_export') }}"
+    data-error-session="{{ __('app.backup.error_export_session') }}">
     <div class="hd-modal-box" role="dialog" aria-modal="true" aria-labelledby="export-modal-title">
         <header>
             <h2 id="export-modal-title">{{ __('app.backup.export_title') }}</h2>
