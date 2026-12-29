@@ -32,6 +32,7 @@ class RouteGateTest extends TestCase
         // Logging in and picking a user.
         'GET|HEAD userselect' => [],
         'GET|HEAD userselect/{user}' => [],
+        'POST userselect/{user}' => [],
         'GET|HEAD autologin/{uuid}' => [],
         'GET|HEAD login' => [],
         'POST login' => [],

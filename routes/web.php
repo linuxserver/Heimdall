@@ -35,11 +35,11 @@ if (config('app.url') !== 'http://localhost') {
 /**
  * Open to anyone: logging in, picking a user and app metadata.
  */
+Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
+// For a visitor without a login. Switching away from one takes the form on the list.
 Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
-// These two log out whatever login there is, so an ended session may use them.
-// If it had to log in first, it would return to user.select and be logged out again.
-Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select')
-    ->withoutMiddleware(AuthenticateSession::class);
+Route::post('/userselect/{user}', [UserController::class, 'switchUser'])->name('user.switch');
+// An ended session may use its link to log in again.
 Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
     ->withoutMiddleware(AuthenticateSession::class);
 
