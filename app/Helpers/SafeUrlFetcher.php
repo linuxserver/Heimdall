@@ -9,6 +9,7 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\DroppingStream;
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
 use GuzzleHttp\Psr7\Utils;
@@ -133,7 +134,7 @@ class SafeUrlFetcher
 
             try {
                 $response = (new Client($options))->request('GET', $current, $requestOptions);
-            } catch (GuzzleException $e) {
+            } catch (GuzzleException | MalformedUriException $e) {
                 $response = $e instanceof RequestException ? $e->getResponse() : null;
 
                 if ($response === null || $response->getBody()->getSize() <= $maxBytes) {
