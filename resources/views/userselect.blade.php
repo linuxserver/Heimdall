@@ -25,4 +25,12 @@
     @endauth
 @endforeach
 </div>
+@if(\App\Services\ServerLogin::canLogOut(request()))
+<form class="userlist" method="POST" action="{{ route('logout') }}">
+    {{ csrf_field() }}
+    <div>
+        <button type="submit" class="btn">{{ __('app.user.log_out') }}</button>
+    </div>
+</form>
+@endif
 @endsection

@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Bewerken',
   'breadcrumb.trash' => 'Prullenbak',
   'user.user_list' => 'Gebruikers',
+  'user.log_out' => 'Uitloggen',
   'user.add_user' => 'Gebruiker toevoegen',
   'user.username' => 'Gebruikersnaam',
   'user.avatar' => 'Avatar',

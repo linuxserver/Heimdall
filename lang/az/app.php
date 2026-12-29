@@ -111,6 +111,7 @@ return array (
   'breadcrumb.edit' => 'Redaktə et',
   'breadcrumb.trash' => 'Səbət',
   'user.user_list' => 'İstifadəçilər',
+  'user.log_out' => 'Çıxış',
   'user.add_user' => 'İstifadəçi əlavə et',
   'user.username' => 'İstifadəçi adı',
   'user.avatar' => 'Avatar',

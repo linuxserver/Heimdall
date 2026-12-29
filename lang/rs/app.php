@@ -109,6 +109,7 @@ return array (
   'breadcrumb.edit' => 'Izmeni',
   'breadcrumb.trash' => 'Korpa',
   'user.user_list' => 'Korisnici',
+  'user.log_out' => 'Odjavi se',
   'user.add_user' => 'Dodaj korisnika',
   'user.username' => 'Korisnik',
   'user.avatar' => 'Slika',

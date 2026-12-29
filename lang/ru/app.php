@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Редактировать',
   'breadcrumb.trash' => 'Корзина',
   'user.user_list' => 'Пользователи',
+  'user.log_out' => 'Выйти',
   'user.add_user' => 'Добавить пользователя',
   'user.username' => 'Имя пользователя',
   'user.avatar' => 'Аватар',

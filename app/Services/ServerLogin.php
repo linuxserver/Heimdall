@@ -36,13 +36,34 @@ final class ServerLogin
         $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
         if ($basicUser !== '' && $basicPassword !== '') {
             self::attemptBasicAuth($request, $basicUser, $basicPassword);
-        } elseif (! self::hasBasicHeader($server) && ! empty($server['REMOTE_USER'])) {
-            $user = User::where('username', $server['REMOTE_USER'])->first();
-            if ($user) {
-                Auth::login($user, true);
-                $user->makeCurrent();
-            }
+        } elseif ($user = self::remoteUser($request)) {
+            Auth::login($user, true);
+            $user->makeCurrent();
         }
+    }
+
+    /**
+     * Whether there is a login that ends by logging out. REMOTE_USER would log
+     * its user in again on the next page. So would the right Basic password,
+     * but not every page view should have to check one, so that is not told.
+     */
+    public static function canLogOut(Request $request): bool
+    {
+        return Auth::check() && ! Auth::user()->is(self::remoteUser($request));
+    }
+
+    /**
+     * The user the web server has logged in, if it has.
+     */
+    private static function remoteUser(Request $request): ?User
+    {
+        $server = $request->server->all();
+
+        if (self::hasBasicHeader($server) || empty($server['REMOTE_USER'])) {
+            return null;
+        }
+
+        return User::where('username', $server['REMOTE_USER'])->first();
     }
 
     /**

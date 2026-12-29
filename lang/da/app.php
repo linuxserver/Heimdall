@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Rediger',
   'breadcrumb.trash' => 'Papirkurv',
   'user.user_list' => 'Brugere',
+  'user.log_out' => 'Log ud',
   'user.add_user' => 'Tilføj bruger',
   'user.username' => 'Brugernavn',
   'user.avatar' => 'Avatar',

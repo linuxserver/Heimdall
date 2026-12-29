@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Düzenle',
   'breadcrumb.trash' => 'Çöp kutusu',
   'user.user_list' => 'Kullanıcılar',
+  'user.log_out' => 'Çıkış yap',
   'user.add_user' => 'Kullanıcı Ekle',
   'user.username' => 'Kullanıcı adı',
   'user.avatar' => 'avatarı',

@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Ändra',
   'breadcrumb.trash' => 'Papperskorg',
   'user.user_list' => 'Användare',
+  'user.log_out' => 'Logga ut',
   'user.add_user' => 'Lägg till användare',
   'user.username' => 'Användarnamn',
   'user.avatar' => 'Avatar',

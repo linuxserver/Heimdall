@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Upravit',
   'breadcrumb.trash' => 'Koš',
   'user.user_list' => 'Uživatelé',
+  'user.log_out' => 'Odhlásit se',
   'user.add_user' => 'Přidat uživatele',
   'user.username' => 'Uživatelské jméno',
   'user.avatar' => 'Avatar',

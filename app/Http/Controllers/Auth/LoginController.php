@@ -109,6 +109,21 @@ class LoginController extends Controller
     }
 
     /**
+     * Log out on this device only, as switching to another user does.
+     */
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::logoutCurrentDevice();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        // Whom to log in as next is for the user list to ask, which roles mode
+        // does not have
+        return redirect()->route(config('app.auth_roles_enable') ? 'dash' : 'user.select');
+    }
+
+    /**
      * @param $uuid
      */
     public function autologin($uuid): RedirectResponse
