@@ -278,7 +278,7 @@ class ItemController extends Controller
             // every redirect hop re-checked. Proxy settings come from the
             // HTTP(S)_PROXY environment, which Guzzle reads by default.
             try {
-                $response = app(SafeUrlFetcher::class)->fetch($file);
+                $response = app(SafeUrlFetcher::class)->fetchWhole($file, SafeUrlFetcher::MAX_ICON_BYTES);
             } catch (BlockedUrlException $e) {
                 throw ValidationException::withMessages(['file' => 'Icon URL is not allowed: ' . $e->getMessage()]);
             }

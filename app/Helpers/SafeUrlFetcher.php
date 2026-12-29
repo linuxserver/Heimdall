@@ -4,11 +4,13 @@ namespace App\Helpers;
 
 use App\Exceptions\BlockedUrlException;
 use GuzzleHttp\Client;
-use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Psr7\DroppingStream;
 use GuzzleHttp\Psr7\Uri;
 use GuzzleHttp\Psr7\UriResolver;
+use GuzzleHttp\Psr7\Utils;
 use Illuminate\Support\Facades\Log;
 use Psr\Http\Message\ResponseInterface;
 
@@ -30,6 +32,10 @@ class SafeUrlFetcher
 {
     public const MAX_REDIRECTS = 5;
 
+    public const MAX_PAGE_BYTES = 2 * 1024 * 1024;
+
+    public const MAX_ICON_BYTES = 5 * 1024 * 1024;
+
     private ?HandlerStack $handler;
 
     public function __construct(?HandlerStack $handler = null)
@@ -41,10 +47,44 @@ class SafeUrlFetcher
      * Fetch $url with GET, following up to MAX_REDIRECTS redirects and
      * re-checking each target. Returns null on a transport failure.
      *
+     * A page over MAX_PAGE_BYTES is cut off there, not refused: its title and
+     * icons are in its first part.
+     *
+     * The timeout option is for all redirects together, and starts with the
+     * first request.
+     *
      * @throws BlockedUrlException when the URL or any redirect target is refused
      */
     public function fetch(string $url, array $clientOptions = [], array $requestOptions = []): ?ResponseInterface
     {
+        return $this->read($url, self::MAX_PAGE_BYTES, $clientOptions, $requestOptions);
+    }
+
+    /**
+     * Same, for a file that is of no use when a part of it is missing.
+     *
+     * @throws BlockedUrlException also when the file is over $maxBytes
+     */
+    public function fetchWhole(string $url, int $maxBytes): ?ResponseInterface
+    {
+        $response = $this->read($url, $maxBytes);
+
+        if ($response?->getBody()->getSize() > $maxBytes) {
+            throw new BlockedUrlException(sprintf('The file is larger than %d MB.', $maxBytes / 1024 / 1024));
+        }
+
+        return $response;
+    }
+
+    /**
+     * Reads one byte over $maxBytes at most, counted after decompression.
+     */
+    private function read(
+        string $url,
+        int $maxBytes,
+        array $clientOptions = [],
+        array $requestOptions = []
+    ): ?ResponseInterface {
         $clientOptions = array_merge([
             'http_errors' => false,
             'timeout' => 15,
@@ -60,11 +100,21 @@ class SafeUrlFetcher
         }
 
         $current = $url;
+        $end = microtime(true) + $clientOptions['timeout'];
 
         for ($hop = 0; $hop <= self::MAX_REDIRECTS; $hop++) {
             $resolved = $this->assertAllowed($current);
 
+            // cURL counts in milliseconds, and takes 0 as no limit
+            $timeLeft = $end - microtime(true);
+            if ($timeLeft < 0.001) {
+                Log::warning('Outbound request took too long.', ['url' => $current]);
+                return null;
+            }
+
             $options = $clientOptions;
+            $options['timeout'] = $timeLeft;
+            $options['connect_timeout'] = min($clientOptions['connect_timeout'], $timeLeft);
             if ($resolved['ip'] !== null) {
                 $options['curl'][CURLOPT_RESOLVE] = HostResolver::curlEntries(
                     $resolved['host'],
@@ -73,19 +123,28 @@ class SafeUrlFetcher
                 );
             }
 
+            // Takes no more than its limit, at which cURL ends the request.
+            // The "stream" option would do too, but it does not use cURL, and
+            // so not the address that was checked.
+            $body = new DroppingStream(Utils::streamFor(), $maxBytes + 1);
+            $options['sink'] = $body;
+
             try {
                 $response = (new Client($options))->request('GET', $current, $requestOptions);
-            } catch (ConnectException $e) {
-                Log::warning('Outbound request failed to connect.', ['url' => $current, 'error' => $e->getMessage()]);
-                return null;
             } catch (GuzzleException $e) {
-                Log::error('Outbound request failed: ' . $e->getMessage(), ['url' => $current]);
-                return null;
+                $response = $e instanceof RequestException ? $e->getResponse() : null;
+
+                if ($response === null || $body->getSize() <= $maxBytes) {
+                    Log::warning('Outbound request failed: ' . $e->getMessage());
+                    return null;
+                }
             }
 
             $location = $this->redirectTarget($current, $response);
             if ($location === null) {
-                return $response;
+                $body->rewind();
+
+                return $response->withBody($body);
             }
 
             $current = $location;
