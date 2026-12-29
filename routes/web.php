@@ -93,7 +93,7 @@ Route::middleware('allowed')->group(function () {
         /**
          * Item Routes
          */
-        Route::middleware(['throttle:10,1'])->group(function () {
+        Route::middleware(['throttle:websitelookup'])->group(function () {
             Route::get('/items/websitelookup/{url}', [ItemController::class, 'websitelookup'])->name('lookup');
         });
 

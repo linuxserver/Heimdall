@@ -2,7 +2,10 @@
 
 namespace App\Providers;
 
+use App\User;
+use Illuminate\Cache\RateLimiting\Limit;
 use Illuminate\Foundation\Support\Providers\RouteServiceProvider as ServiceProvider;
+use Illuminate\Support\Facades\RateLimiter;
 use Illuminate\Support\Facades\Route;
 
 class RouteServiceProvider extends ServiceProvider
@@ -20,9 +23,23 @@ class RouteServiceProvider extends ServiceProvider
      */
     public function boot(): void
     {
-        //
+        $this->configureRateLimiting();
 
         parent::boot();
+    }
+
+    /**
+     * The named limits of routes that send a request to another server.
+     *
+     * They count per current user, never per address: a client behind a
+     * trusted proxy range can name any address in X-Forwarded-For.
+     */
+    private function configureRateLimiting(): void
+    {
+        $perCurrentUser = fn (int $perMinute) => fn () => Limit::perMinute($perMinute)
+            ->by(User::currentUser()->getKey());
+
+        RateLimiter::for('websitelookup', $perCurrentUser(10));
     }
 
     /**
