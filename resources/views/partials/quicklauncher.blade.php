@@ -4,7 +4,7 @@
      middleware, which asks User::isOpenToVisitor(), minus the public_front
      exemption that applies to the dashboard but not here. So a public dashboard
      shows nothing until the visitor has logged in. Not on the login pages. --}}
-@if(!Route::is('login', 'register', 'password.*') && $current_user->isOpenToVisitor())
+@if(!Route::is('login') && $current_user->isOpenToVisitor())
 {{-- The bundled Font Awesome has no search icon; the script copies this one into the button and the web search row. --}}
 <template id="quicklauncher-search-icon">
     <svg viewBox="0 0 24 24" width="22" height="22" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" aria-hidden="true"><circle cx="10.5" cy="10.5" r="6.5"/><path d="M15.5 15.5 21 21"/></svg>

@@ -2,6 +2,7 @@
 
 namespace Tests\Feature\Concerns;
 
+use App\User;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Cookie;
 use Illuminate\Testing\TestResponse;
@@ -35,6 +36,19 @@ trait InteractsWithBrowsers
         }
 
         return $response;
+    }
+
+    /**
+     * A browser in which the user has logged in with the login form.
+     */
+    private function logInWithForm(User $user, string $password = 'S3cretPass!'): array
+    {
+        $browser = [];
+        $this->browse($browser, 'GET', '/userselect/'.$user->id)->assertRedirect(route('dash'));
+        $this->browse($browser, 'POST', '/login', ['password' => $password]);
+        $this->assertAuthenticatedAs($user);
+
+        return $browser;
     }
 
     private function onlyCookie(array $browser, string $name): array

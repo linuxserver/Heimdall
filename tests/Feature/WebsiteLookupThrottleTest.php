@@ -44,12 +44,12 @@ class WebsiteLookupThrottleTest extends TestCase
 
     public function test_another_user_has_a_limit_of_their_own(): void
     {
-        for ($i = 0; $i <= self::LIMIT; $i++) {
+        for ($i = 0; $i < self::LIMIT; $i++) {
             $this->lookup(1);
         }
         $this->assertSame(429, $this->lookup(1));
 
-        $this->withSession(['current_user' => User::factory()->create(['password' => null])]);
+        $this->withSession(['current_user_id' => User::factory()->create(['password' => null])->id]);
 
         $this->assertSame(400, $this->lookup(1));
     }

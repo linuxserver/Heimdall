@@ -51,16 +51,6 @@ class UserSelectionTest extends TestCase
         $this->open = User::factory()->create(['username' => 'open', 'password' => null, 'public_front' => 0]);
     }
 
-    private function logIn(User $user): array
-    {
-        $browser = [];
-        $this->browse($browser, 'GET', '/userselect/'.$user->id)->assertRedirect(route('dash'));
-        $this->browse($browser, 'POST', '/login', ['password' => self::PASSWORD]);
-        $this->assertAuthenticatedAs($user);
-
-        return $browser;
-    }
-
     private function pick(array &$browser, User $user, array $server = []): TestResponse
     {
         return $this->browse($browser, 'POST', '/userselect/'.$user->id, [], $server)->assertRedirect(route('dash'));
@@ -85,7 +75,7 @@ class UserSelectionTest extends TestCase
 
     public function test_opening_the_user_list_keeps_the_login(): void
     {
-        $browser = $this->logIn($this->member);
+        $browser = $this->logInWithForm($this->member);
         $token = $this->member->fresh()->remember_token;
         $this->assertNotEmpty($token);
 
@@ -105,7 +95,7 @@ class UserSelectionTest extends TestCase
         $this->browse($visitor, 'GET', '/userselect')->assertOk()
             ->assertSee($href, false)->assertDontSee($action, false);
 
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
         $this->browse($browser, 'GET', '/userselect')->assertOk()
             ->assertSee($action, false)->assertDontSee($href, false)
             ->assertSee('name="_token"', false);
@@ -113,15 +103,15 @@ class UserSelectionTest extends TestCase
 
     public function test_the_dashboard_links_to_the_user_list(): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
 
         $this->browse($browser, 'GET', '/')->assertSee('href="'.route('user.select').'"', false);
     }
 
     public function test_switching_to_a_user_without_a_password_opens_their_dashboard(): void
     {
-        $browser = $this->logIn($this->admin);
-        $other = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
+        $other = $this->logInWithForm($this->admin);
 
         $this->pick($browser, $this->open);
 
@@ -134,7 +124,7 @@ class UserSelectionTest extends TestCase
 
     public function test_switching_to_a_user_with_a_password_asks_for_it(): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
 
         $this->pick($browser, $this->member);
 
@@ -150,7 +140,7 @@ class UserSelectionTest extends TestCase
     public function test_switching_to_a_public_dashboard_shows_it_without_a_login(): void
     {
         $this->member->forceFill(['public_front' => 1])->save();
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
 
         $this->pick($browser, $this->member);
 
@@ -160,7 +150,7 @@ class UserSelectionTest extends TestCase
 
     public function test_picking_yourself_keeps_the_login(): void
     {
-        $browser = $this->logIn($this->member);
+        $browser = $this->logInWithForm($this->member);
 
         $this->pick($browser, $this->member);
 
@@ -171,7 +161,7 @@ class UserSelectionTest extends TestCase
     public function test_a_remembered_login_gets_back_to_its_dashboard_from_the_list(): void
     {
         // The session is over, so nothing says yet whose dashboard to show
-        $browser = $this->onlyRememberCookie($this->logIn($this->member));
+        $browser = $this->onlyRememberCookie($this->logInWithForm($this->member));
 
         $this->browse($browser, 'GET', '/')->assertRedirect(route('user.select'));
         $this->browse($browser, 'GET', '/userselect')->assertOk();
@@ -182,7 +172,7 @@ class UserSelectionTest extends TestCase
 
     public function test_a_login_is_only_switched_from_the_list_itself(): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
         $this->checkCsrfTokens();
 
         $this->browse($browser, 'POST', '/userselect/'.$this->open->id)->assertStatus(419);
@@ -244,7 +234,7 @@ class UserSelectionTest extends TestCase
     #[DataProvider('loginsOfNoUser')]
     public function test_switching_works_behind_a_web_server_with_its_own_users(array $server): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
 
         $this->pick($browser, $this->open, $server);
 
@@ -253,7 +243,7 @@ class UserSelectionTest extends TestCase
 
     public function test_an_unknown_autologin_link_changes_nothing(): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
         $token = $this->admin->fresh()->remember_token;
         $this->assertNotEmpty($token);
 
@@ -266,10 +256,10 @@ class UserSelectionTest extends TestCase
 
     public function test_an_autologin_link_logs_in_and_leaves_other_devices_alone(): void
     {
-        $adminElsewhere = $this->logIn($this->admin);
-        $memberElsewhere = $this->logIn($this->member);
-        $adminHere = $this->logIn($this->admin);
-        $memberHere = $this->logIn($this->member);
+        $adminElsewhere = $this->logInWithForm($this->admin);
+        $memberElsewhere = $this->logInWithForm($this->member);
+        $adminHere = $this->logInWithForm($this->admin);
+        $memberHere = $this->logInWithForm($this->member);
 
         foreach ([$adminHere, $memberHere, []] as $browser) {
             $this->browse($browser, 'GET', '/autologin/'.self::AUTOLOGIN)->assertRedirect(route('dash'));
@@ -300,7 +290,7 @@ class UserSelectionTest extends TestCase
     {
         $uri = str_replace('{open}', $this->open->id, $uri);
         $visitor = [];
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
         $token = $this->admin->fresh()->remember_token;
         $this->enableRolesMode();
 
@@ -313,7 +303,7 @@ class UserSelectionTest extends TestCase
 
     public function test_roles_mode_does_not_link_to_the_user_selection(): void
     {
-        $browser = $this->logIn($this->admin);
+        $browser = $this->logInWithForm($this->admin);
         $this->browse($browser, 'GET', '/users')->assertOk()->assertSee('/autologin/'.self::AUTOLOGIN);
         $this->enableRolesMode();
         $admin = ['HTTP_X_ROLES' => 'admin'];
@@ -328,7 +318,7 @@ class UserSelectionTest extends TestCase
 
     public function test_roles_mode_shows_a_remembered_login_its_own_dashboard(): void
     {
-        $browser = $this->onlyRememberCookie($this->logIn($this->member));
+        $browser = $this->onlyRememberCookie($this->logInWithForm($this->member));
         $this->enableRolesMode();
 
         $this->browse($browser, 'GET', '/')->assertRedirect(route('dash'));

@@ -118,8 +118,7 @@ class LoginController extends Controller
         $request->session()->invalidate();
         $request->session()->regenerateToken();
 
-        // Whom to log in as next is for the user list to ask, which roles mode
-        // does not have
+        // The user list asks who logs in next. Roles mode does not have it.
         return redirect()->route(config('app.auth_roles_enable') ? 'dash' : 'user.select');
     }
 

@@ -36,14 +36,11 @@ class RouteServiceProvider extends ServiceProvider
      */
     private function configureRateLimiting(): void
     {
-        $perCurrentUser = fn (int $perMinute) => fn () => Limit::perMinute($perMinute)
-            ->by(User::currentUser()->getKey());
-
-        RateLimiter::for('websitelookup', $perCurrentUser(10));
+        RateLimiter::for('websitelookup', fn () => Limit::perMinute(10)->by(User::currentUser()->getKey()));
 
         // The search box waits 300 ms for the next letter before it asks, so
         // someone who never stops typing asks 200 times a minute.
-        RateLimiter::for('autocomplete', $perCurrentUser(300));
+        RateLimiter::for('autocomplete', fn () => Limit::perMinute(300)->by(User::currentUser()->getKey()));
     }
 
     /**

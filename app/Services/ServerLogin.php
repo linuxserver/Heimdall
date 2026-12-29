@@ -43,9 +43,10 @@ final class ServerLogin
     }
 
     /**
-     * Whether there is a login that ends by logging out. REMOTE_USER would log
-     * its user in again on the next page. So would the right Basic password,
-     * but not every page view should have to check one, so that is not told.
+     * Whether there is a login that ends by logging out. It does not when
+     * REMOTE_USER would log the same user in again on the next page. The right
+     * Basic password would too, but telling means checking it on every page
+     * view, so such a login counts as one that ends.
      */
     public static function canLogOut(Request $request): bool
     {

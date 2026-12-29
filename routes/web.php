@@ -29,10 +29,6 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-if (config('app.url') !== 'http://localhost') {
-    URL::forceRootUrl(config('app.url'));
-}
-
 /**
  * Open to anyone: logging in, picking a user and app metadata.
  */

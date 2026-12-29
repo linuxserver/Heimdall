@@ -46,16 +46,6 @@ class LogoutTest extends TestCase
         ])->save();
     }
 
-    private function logIn(User $user): array
-    {
-        $browser = [];
-        $this->browse($browser, 'GET', '/userselect/'.$user->id);
-        $this->browse($browser, 'POST', '/login', ['password' => self::PASSWORD]);
-        $this->assertAuthenticatedAs($user);
-
-        return $browser;
-    }
-
     private function assertButton(TestResponse $page): void
     {
         $page->assertOk()
@@ -78,7 +68,7 @@ class LogoutTest extends TestCase
     public function test_the_only_user_can_log_out(): void
     {
         $this->assertSame(1, User::count());
-        $browser = $this->logIn($this->user);
+        $browser = $this->logInWithForm($this->user);
 
         $this->assertLinksToTheList($this->browse($browser, 'GET', '/'));
         $this->assertButton($this->browse($browser, 'GET', '/userselect'));
@@ -96,7 +86,7 @@ class LogoutTest extends TestCase
     {
         $member = User::factory()->create(['username' => 'member']);
         $this->protect($member);
-        $browser = $this->logIn($member);
+        $browser = $this->logInWithForm($member);
 
         $this->assertButton($this->browse($browser, 'GET', '/userselect'));
         $this->browse($browser, 'POST', '/logout')->assertRedirect(route('user.select'));
@@ -108,8 +98,8 @@ class LogoutTest extends TestCase
 
     public function test_other_devices_stay_logged_in(): void
     {
-        $browser = $this->logIn($this->user);
-        $other = $this->logIn($this->user);
+        $browser = $this->logInWithForm($this->user);
+        $other = $this->logInWithForm($this->user);
         $remembered = $this->onlyRememberCookie($other);
 
         $this->browse($browser, 'POST', '/logout')->assertRedirect();
@@ -122,7 +112,7 @@ class LogoutTest extends TestCase
 
     public function test_logging_out_takes_a_token(): void
     {
-        $browser = $this->logIn($this->user);
+        $browser = $this->logInWithForm($this->user);
         $this->browse($browser, 'GET', '/userselect')->assertSee('name="_token"', false);
         $this->checkCsrfTokens();
 
@@ -182,7 +172,7 @@ class LogoutTest extends TestCase
     #[DataProvider('otherServerLogins')]
     public function test_a_login_the_web_server_does_not_repeat_can_be_ended(array $server): void
     {
-        $browser = $this->logIn($this->user);
+        $browser = $this->logInWithForm($this->user);
 
         $this->assertButton($this->browse($browser, 'GET', '/userselect', [], $server));
         $this->browse($browser, 'POST', '/logout', [], $server);
@@ -193,7 +183,7 @@ class LogoutTest extends TestCase
 
     public function test_roles_mode_has_no_button(): void
     {
-        $browser = $this->logIn($this->user);
+        $browser = $this->logInWithForm($this->user);
         $this->enableRolesMode();
 
         $page = $this->browse($browser, 'GET', '/', [], ['HTTP_X_ROLES' => 'admin']);

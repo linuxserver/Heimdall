@@ -53,8 +53,8 @@ class UserController extends Controller
 
         $user->makeCurrent();
 
-        // A login that comes with every request would be back on the next
-        // page, but only once that had started with the picked user's items.
+        // A login that comes with every request is made now. The next page
+        // would make it halfway, with the picked user's items already loaded.
         ServerLogin::attempt($request);
 
         return redirect()->route('dash');

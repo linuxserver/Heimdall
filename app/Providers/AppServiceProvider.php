@@ -40,7 +40,6 @@ class AppServiceProvider extends ServiceProvider
         // Check the link itself; the Docker image doesn't ship storage/app/public/.gitignore.
         if (! file_exists(public_path('storage'))) {
             Artisan::call('storage:link');
-            \Session::put('current_user_id', null);
         }
 
         $applications = Application::all();

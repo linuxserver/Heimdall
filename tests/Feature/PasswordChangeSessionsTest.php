@@ -52,16 +52,6 @@ class PasswordChangeSessionsTest extends TestCase
         ])->save();
     }
 
-    private function logInWithForm(User $user, string $password = self::PASSWORD): array
-    {
-        $browser = [];
-        $this->browse($browser, 'GET', '/userselect/'.$user->id);
-        $this->browse($browser, 'POST', '/login', ['password' => $password]);
-        $this->assertAuthenticatedAs($user);
-
-        return $browser;
-    }
-
     private function changeThroughForm(array &$browser, User $user, array $data = []): void
     {
         $this->browse($browser, 'PATCH', '/users/'.$user->id, $data + [
