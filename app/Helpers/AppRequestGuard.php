@@ -159,7 +159,9 @@ class AppRequestGuard
         return function (RequestInterface $request, array $options) use ($handler): PromiseInterface {
             $uri = $request->getUri();
             $host = trim($uri->getHost(), '[]');
-            $curl = empty($options['stream']) && $this->sendsWithCurl();
+            // Guzzle streams with PHP's own client, unless php.ini keeps that
+            // from opening URLs
+            $curl = $this->sendsWithCurl() && (empty($options['stream']) || ! ini_get('allow_url_fopen'));
             $usesProxy = self::usesProxy($uri, $options, $curl);
 
             $ips = $this->checkHost($host, lookUp: ! $usesProxy && ! ($curl && $this->checksOnceConnected()));

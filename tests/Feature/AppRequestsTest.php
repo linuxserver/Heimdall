@@ -324,7 +324,7 @@ class AppRequestsTest extends TestCase
         $this->assertCount(1, $mock, 'no request should have been sent');
     }
 
-    public function test_curl_that_is_turned_off_in_php_ini_counts_as_missing(): void
+    public function test_the_guard_expects_the_client_that_php_ini_leaves_guzzle(): void
     {
         $code = <<<'PHP'
             require 'vendor/autoload.php';
@@ -338,16 +338,20 @@ class AppRequestsTest extends TestCase
             (new App\Helpers\AppRequestGuard($resolver))->protect(function ($request) {
                 echo $request->getUri();
                 return new GuzzleHttp\Promise\FulfilledPromise(null);
-            })(new GuzzleHttp\Psr7\Request('GET', 'http://nas.test/x'), []);
+            })(new GuzzleHttp\Psr7\Request('GET', 'http://nas.test/x'), ['stream' => isset($argv[1])]);
             PHP;
-        $output = fn (string $disabled) => (new Process(
-            [PHP_BINARY, '-d', "disable_functions={$disabled}", '-r', $code],
+        $output = fn (string $setting, string ...$stream) => (new Process(
+            [PHP_BINARY, '-d', $setting, '-r', $code, '--', ...$stream],
             base_path()
         ))->mustRun()->getOutput();
 
-        $this->assertSame('http://192.168.1.10/x', $output('curl_exec,curl_multi_exec'));
+        $this->assertSame('http://192.168.1.10/x', $output('disable_functions=curl_exec,curl_multi_exec'));
         // One of the two is enough for Guzzle
-        $this->assertSame('http://nas.test/x', $output('curl_exec'));
+        $this->assertSame('http://nas.test/x', $output('disable_functions=curl_exec'));
+
+        $this->assertSame('http://192.168.1.10/x', $output('allow_url_fopen=1', 'stream'));
+        // Without PHP's own client it is cURL that streams
+        $this->assertSame('http://nas.test/x', $output('allow_url_fopen=0', 'stream'));
     }
 
     public static function clientsWithoutTheCheck(): array
