@@ -129,7 +129,7 @@ class SafeUrlFetcherTest extends TestCase
 
         $this->expectException(BlockedUrlException::class);
         $this->expectExceptionMessageMatches('~ fetching http://93\.184\.216\.34$~');
-        $this->fetcher($mock)->fetch('http://93.184.216.34/?key=s3cret');
+        $this->fetcher($mock)->fetch('http://93.184.216.34/?key=my s3cret');
     }
 
     public function test_redirect_without_location_is_returned_as_is(): void

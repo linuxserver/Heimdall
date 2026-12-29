@@ -9,7 +9,9 @@ use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\ServerException;
+use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use Illuminate\Support\Facades\Log;
+use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
 
 abstract class SupportedApps
@@ -100,14 +102,24 @@ abstract class SupportedApps
         try {
             return $client->request($method, $url, $attrs);
         } catch (BlockedUrlException $e) {
-            Log::warning('App request blocked.', ['app' => $this::class, 'reason' => $e->getMessage()]);
+            Log::warning('App request blocked.', [
+                'app' => $this::class,
+                'url' => UrlRedactor::url((string) $url),
+                'reason' => $e->getMessage(),
+            ]);
             $this->error = 'Request blocked - '.$e->getMessage();
         } catch (ConnectException $e) {
             $this->error = 'Connection failed - '.UrlRedactor::message($e);
             Log::error($this->error);
         } catch (ServerException $e) {
-            $this->error = 'The server answered with status '.$e->getResponse()->getStatusCode();
-            Log::debug(UrlRedactor::message($e));
+            $this->error = UrlRedactor::message($e);
+            Log::debug($this->error);
+        } catch (InvalidArgumentException $e) {
+            // The log leaves the private parts of these two out. Another one
+            // may quote a header, and with it an API key.
+            throw $e instanceof GuzzleException || $e instanceof MalformedUriException
+                ? $e
+                : new InvalidArgumentException(UrlRedactor::message($e));
         }
 
         return null;

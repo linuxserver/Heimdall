@@ -538,7 +538,7 @@ class ItemController extends Controller
             return app(SafeUrlFetcher::class)->fetch($url, $overridevars === false ? [] : $overridevars, $attrs);
         } catch (BlockedUrlException $e) {
             Log::warning('SSRF attempt blocked.', [
-                'url' => UrlRedactor::clean($url),
+                'url' => UrlRedactor::url($url),
                 'reason' => $e->getMessage(),
             ]);
             abort(Response::HTTP_FORBIDDEN, 'Access to private or reserved IPs is not allowed.');
@@ -645,7 +645,9 @@ class ItemController extends Controller
             // livestats() returns a JSON string; return it verbatim (no re-encoding).
             return response($application->livestats());
         } catch (\Throwable $e) {
-            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.UrlRedactor::message($e));
+            Log::error(
+                'getStats failed for item '.$id.' ('.$item->class.'): '.$e::class.': '.UrlRedactor::message($e)
+            );
 
             return $graceful;
         }

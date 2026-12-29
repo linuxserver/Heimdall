@@ -16,6 +16,7 @@ use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Psr\Http\Message\ResponseInterface;
 use Tests\Feature\Concerns\RunsServers;
@@ -479,6 +480,17 @@ class AppRequestsTest extends TestCase
         $this->assertTrue($this->optionsUsed(['verify' => true], null)['verify']);
     }
 
+    public function test_a_header_that_cannot_be_sent_is_not_in_the_message(): void
+    {
+        try {
+            $this->heimdallApp->execute('http://nas.test/', ['headers' => ['Authorization' => "Bearer s3cret\n"]]);
+            $this->fail('Expected InvalidArgumentException');
+        } catch (InvalidArgumentException $e) {
+            $this->assertStringNotContainsString('s3cret', (string) $e);
+            $this->assertSame('A header has a character that cannot be sent.', $e->getMessage());
+        }
+    }
+
     public function test_a_failed_test_says_what_is_wrong(): void
     {
         $url = 'http://user:s3cret@nas.test:8080/api/s3cret?apikey=s3cret';
@@ -496,7 +508,7 @@ class AppRequestsTest extends TestCase
                 new Request('GET', $url)
             ))
         );
-        $this->assertSame('The server answered with status 503', $fail(new Response(503, [], 's3cret')));
+        $this->assertSame('The server answered with status 503 to GET http://nas.test:8080', $fail(new Response(503, [], 's3cret')));
         // As cURL itself writes it
         $this->assertMatchesRegularExpression(
             '~^Connection failed - cURL error \d+: .+ for http://127\.0\.0\.1:1$~',

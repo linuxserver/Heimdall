@@ -3,8 +3,12 @@
 namespace Tests\Unit;
 
 use App\Helpers\UrlRedactor;
+use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
+use GuzzleHttp\Psr7\Request;
+use GuzzleHttp\Psr7\Response;
 use GuzzleHttp\Psr7\Uri;
+use InvalidArgumentException;
 use PHPUnit\Framework\Attributes\DataProvider;
 use PHPUnit\Framework\TestCase;
 
@@ -31,7 +35,14 @@ class UrlRedactorTest extends TestCase
             'password with an at sign' => ['http://me:s3@cret@nas/', 'http://nas'],
             'ipv6' => ['http://[fd00::1]:80/s3cret', 'http://[fd00::1]:80'],
             'two' => ['"http://a/s3cret", http://b/s3cret', '"http://a", http://b'],
+            'apostrophe' => ["`GET http://nas/it's3cret?p=it's3cret` failed", '`GET http://nas` failed'],
+            'within apostrophes' => ["Cannot open 'http://nas:80/s3cret' now", "Cannot open 'http://nas:80 now"],
+            'before other text' => ["'http://a:80', (http://b:80), http://c:80.", "'http://a:80', (http://b:80), http://c:80."],
             'query only' => ['/api?token=s3cret failed', '/api failed'],
+            'query only, apostrophe' => ["/api?token=it's3cret failed", '/api failed'],
+            'user info without a scheme' => ['No answer from me:s3cret@nas/s3cret', 'No answer from nas'],
+            'path without a scheme' => ['No answer from nas:80/api/s3cret (x)', 'No answer from nas:80 (x)'],
+            'everything without a scheme' => ['me:s3cret@nas:80/s3cret?key=s3cret failed', 'nas:80 failed'],
             'no url' => ['Is it on? Try port 80 = http', 'Is it on? Try port 80 = http'],
             'nothing' => ['', ''],
         ];
@@ -41,6 +52,39 @@ class UrlRedactorTest extends TestCase
     public function test_only_the_host_of_a_url_is_left(string $text, string $expected): void
     {
         $this->assertSame($expected, UrlRedactor::clean($text));
+    }
+
+    public function test_an_error_answer_is_told_by_its_status(): void
+    {
+        $request = new Request('GET', 'http://me:s3cret@nas:80/s3cret?key=s3cret');
+
+        foreach ([401, 503] as $status) {
+            $e = RequestException::create($request, new Response($status, [], '{"key":"s3cret"}', '1.1', 's3cret'));
+
+            $this->assertSame(
+                "The server answered with status {$status} to GET http://nas",
+                UrlRedactor::message($e)
+            );
+        }
+    }
+
+    public function test_a_space_does_not_end_text_that_is_one_url(): void
+    {
+        $this->assertSame('http://nas:80', UrlRedactor::url(' http://nas:80/my s3cret/x?key=my s3cret'));
+        $this->assertSame('http://nas', UrlRedactor::url('http://me:my s3cret@nas/'));
+    }
+
+    public function test_a_header_that_cannot_be_sent_is_left_out(): void
+    {
+        foreach (["Bearer s3cret\n", "s3cret\x01"] as $value) {
+            try {
+                new Request('GET', 'http://nas/', ['Authorization' => $value]);
+                $this->fail('Expected InvalidArgumentException');
+            } catch (InvalidArgumentException $e) {
+                $this->assertStringContainsString('s3cret', $e->getMessage());
+                $this->assertSame('A header has a character that cannot be sent.', UrlRedactor::message($e));
+            }
+        }
     }
 
     public function test_a_url_that_cannot_be_read_is_left_out(): void

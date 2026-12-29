@@ -8,6 +8,7 @@ use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use App\Jobs\UpdateApps;
 use App\SupportedApps;
+use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
 use GuzzleHttp\Exception\RequestException;
 use GuzzleHttp\Handler\MockHandler;
@@ -134,14 +135,53 @@ class OutboundLogTest extends TestCase
         $this->assertLogged('The address is not a valid URL.');
     }
 
-    public function test_live_stats_that_fail(): void
+    public function test_a_request_of_an_app_that_is_refused(): void
     {
-        FailingRequestApp::$answers = [self::certificateError()];
+        FailingRequestApp::$url = 'http://me:s3cret@169.254.10.20:8080/s3cret?key=my s3cret';
+
+        ob_start();
+        $this->testConfig(new Response(200))->assertOk();
+        $this->assertStringStartsWith('Request blocked - ', ob_get_clean());
+
+        $this->assertLogged('http://169.254.10.20:8080');
+    }
+
+    private function liveStats(\Throwable|Response $answer): void
+    {
+        FailingRequestApp::$answers = [$answer];
         $item = Item::factory()->create(['class' => FailingRequestApp::class, 'user_id' => 1]);
 
-        $this->get('/get_stats/' . $item->id)->assertOk()->assertJson(['status' => 'inactive']);
+        $this->get('/get_stats/' . $item->id)->assertOk()->assertDontSee('s3cret');
+    }
 
-        $this->assertLogged('cURL error 60: self-signed certificate for http://nas.test:8080');
+    public function test_live_stats_that_fail(): void
+    {
+        $this->liveStats(self::certificateError());
+
+        $this->assertLogged(
+            RequestException::class . ': cURL error 60: self-signed certificate for http://nas.test:8080'
+        );
+    }
+
+    public function test_live_stats_with_a_wrong_api_key(): void
+    {
+        $this->liveStats(new Response(401, [], '{"error":"no such key: s3cret"}'));
+
+        $this->assertLogged(
+            ClientException::class . ': The server answered with status 401 to GET http://nas.test:8080'
+        );
+    }
+
+    public function test_live_stats_that_cannot_connect(): void
+    {
+        ob_start();
+        $this->liveStats(new ConnectException(
+            'cURL error 7: Connection refused for ' . FailingRequestApp::URL,
+            new Request('GET', FailingRequestApp::URL)
+        ));
+        ob_end_clean();
+
+        $this->assertLogged('Connection failed - cURL error 7: Connection refused for http://nas.test:8080');
     }
 
     private function lookup(string $url, \Throwable|Response ...$answers)

@@ -111,7 +111,7 @@ class SafeUrlFetcher
             // cURL counts in milliseconds, and takes 0 as no limit
             $timeLeft = $end - microtime(true);
             if ($timeLeft < 0.001) {
-                Log::warning('Outbound request took too long.', ['url' => UrlRedactor::clean($current)]);
+                Log::warning('Outbound request took too long.', ['url' => UrlRedactor::url($current)]);
                 return null;
             }
 
@@ -149,7 +149,7 @@ class SafeUrlFetcher
             $current = $location;
         }
 
-        throw new BlockedUrlException('Too many redirects while fetching ' . UrlRedactor::clean($url));
+        throw new BlockedUrlException('Too many redirects while fetching ' . UrlRedactor::url($url));
     }
 
     /**
