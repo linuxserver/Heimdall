@@ -186,7 +186,7 @@ You also need it if visitors use a port other than 80 or 443 that Heimdall only 
 
 In other cases, such as a proxy that connects to Heimdall's own HTTPS port, links work without it. Heimdall then takes the proxy's address for the visitor's, so everyone behind the proxy shares one limit of 30 requests a minute for `/health`.
 
-Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges such as `172.30.0.0/24`. Container and host names do not work, and neither do netmasks such as `/255.255.255.0`.
+Set it to the address Heimdall sees the proxy connect from, as a comma-separated list of IP addresses or ranges such as `172.30.0.0/24`. Container and host names do not work, and neither do netmasks such as `/255.255.255.0`. In `.env`, write the list without spaces or put it in quotes.
 
 - Proxy in a container on the same Docker network: the address of that container, or the range of the network. `docker network inspect <network>` shows both.
 - Proxy on another machine: the address of that machine.

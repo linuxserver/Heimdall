@@ -223,6 +223,43 @@ class ProxyNoticeTest extends TestCase
         $this->assertTellsNothing($this->open('/userselect'));
     }
 
+    public function test_logging_in_with_force_https_stays_on_https(): void
+    {
+        putenv('FORCE_HTTPS=true');
+        $_ENV['FORCE_HTTPS'] = $_SERVER['FORCE_HTTPS'] = 'true';
+        (new AppServiceProvider($this->app))->boot();
+
+        $this->assertAddressAfterLogin('https://localhost/items?a=1');
+    }
+
+    public function test_logging_in_over_plain_http_stays_on_http(): void
+    {
+        $this->assertAddressAfterLogin('http://localhost/items?a=1');
+    }
+
+    private function assertAddressAfterLogin(string $address): void
+    {
+        $this->admin->forceFill(['password' => Hash::make('secret')])->save();
+
+        $this->get('http://localhost/items?a=1')->assertRedirect(route('login'));
+        $this->post('http://localhost/login', ['password' => 'secret'], ['Referer' => route('login')])
+            ->assertRedirect(route('login'));
+        $this->assertAuthenticatedAs($this->admin);
+
+        $this->get('http://localhost/login')->assertRedirect()->assertHeader('Location', $address);
+    }
+
+    /**
+     * The browser would scroll to the password field, past the notice.
+     */
+    public function test_the_login_page_does_not_scroll_past_the_notice(): void
+    {
+        $this->admin->forceFill(['password' => Hash::make('secret')])->save();
+
+        $this->assertStringNotContainsString('autofocus', $this->open('/login')->assertSee(self::NOTICE, false)->getContent());
+        $this->assertStringContainsString('autofocus', $this->get('/login')->assertDontSee(self::NOTICE, false)->getContent());
+    }
+
     public function test_there_is_none_when_the_proxy_uses_https_too(): void
     {
         $this->assertTellsNothing($this->open('/', root: 'https://localhost'));
