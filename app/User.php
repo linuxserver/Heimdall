@@ -144,6 +144,9 @@ class User extends Authenticatable
     {
         session()->migrate(true);
 
+        // Asked for as the user before
+        session()->forget('url.intended');
+
         $this->makeCurrent();
     }
 

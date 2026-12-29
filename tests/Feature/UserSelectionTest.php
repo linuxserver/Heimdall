@@ -202,6 +202,20 @@ class UserSelectionTest extends TestCase
         $this->assertOnDashboardOf($this->open, null, $browser);
     }
 
+    public function test_an_address_asked_for_before_the_choice_is_forgotten(): void
+    {
+        $this->member->forceFill(['public_front' => 1])->save();
+        $browser = [];
+        $this->browse($browser, 'GET', '/userselect/'.$this->admin->id);
+        $this->browse($browser, 'GET', '/settings')->assertRedirect(route('login'));
+
+        $this->browse($browser, 'GET', '/userselect/'.$this->member->id)->assertRedirect(route('dash'));
+        $this->browse($browser, 'POST', '/login', ['password' => self::PASSWORD]);
+        $this->assertAuthenticatedAs($this->member);
+
+        $this->browse($browser, 'GET', '/login')->assertRedirect(route('dash'));
+    }
+
     public function test_a_login_is_only_switched_from_the_list_itself(): void
     {
         $browser = $this->logInWithForm($this->admin);
