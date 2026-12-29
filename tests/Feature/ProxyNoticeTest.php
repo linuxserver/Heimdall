@@ -34,6 +34,10 @@ class ProxyNoticeTest extends TestCase
     {
         parent::setUp();
 
+        // One from the .env file of whoever runs the tests
+        putenv('TRUSTED_PROXIES');
+        unset($_ENV['TRUSTED_PROXIES'], $_SERVER['TRUSTED_PROXIES']);
+
         $this->seed();
         $this->admin = User::find(1);
         $this->withServerVariables(['REMOTE_ADDR' => self::PROXY]);
