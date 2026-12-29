@@ -10,6 +10,7 @@ use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Support\Facades\Hash;
+use Illuminate\Support\Facades\URL;
 use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
@@ -225,9 +226,7 @@ class ProxyNoticeTest extends TestCase
 
     public function test_logging_in_with_force_https_stays_on_https(): void
     {
-        putenv('FORCE_HTTPS=true');
-        $_ENV['FORCE_HTTPS'] = $_SERVER['FORCE_HTTPS'] = 'true';
-        (new AppServiceProvider($this->app))->boot();
+        URL::forceScheme('https');
 
         $this->assertAddressAfterLogin('https://localhost/items?a=1');
     }
@@ -239,7 +238,7 @@ class ProxyNoticeTest extends TestCase
 
     private function assertAddressAfterLogin(string $address): void
     {
-        $this->admin->forceFill(['password' => Hash::make('secret')])->save();
+        $this->setPassword();
 
         $this->get('http://localhost/items?a=1')->assertRedirect(route('login'));
         $this->post('http://localhost/login', ['password' => 'secret'], ['Referer' => route('login')])
@@ -254,10 +253,10 @@ class ProxyNoticeTest extends TestCase
      */
     public function test_the_login_page_does_not_scroll_past_the_notice(): void
     {
-        $this->admin->forceFill(['password' => Hash::make('secret')])->save();
+        $this->setPassword();
 
-        $this->assertStringNotContainsString('autofocus', $this->open('/login')->assertSee(self::NOTICE, false)->getContent());
-        $this->assertStringContainsString('autofocus', $this->get('/login')->assertDontSee(self::NOTICE, false)->getContent());
+        $this->open('/login')->assertSee(self::NOTICE, false)->assertDontSee('autofocus');
+        $this->open('/login', [])->assertDontSee(self::NOTICE, false)->assertSee('autofocus');
     }
 
     public function test_there_is_none_when_the_proxy_uses_https_too(): void
