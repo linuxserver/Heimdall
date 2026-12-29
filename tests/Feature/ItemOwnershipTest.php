@@ -78,10 +78,9 @@ class ItemOwnershipTest extends TestCase
     {
         $this->seed();
 
-        // Attacker is a different logged-in user.
-        $attacker = $this->actAsCurrentUser();
+        // User 1 may edit a shared item (user_id = 0), which stays shared.
+        $this->withSession(['current_user' => User::find(1)]);
 
-        // A shared item (user_id = 0) is visible to every user.
         $item = Item::factory()->create([
             'title' => 'Shared Item',
             'user_id' => 0,
@@ -91,7 +90,7 @@ class ItemOwnershipTest extends TestCase
             'appid' => 'null',
             'title' => 'Shared Item Edited',
             'url' => 'http://example.test',
-            'user_id' => $attacker->id, // crafted mass-assignment attempt
+            'user_id' => 1, // not a field of the form
             'tags' => [0],
         ]);
 

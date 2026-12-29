@@ -34,10 +34,13 @@
         @else
         <base href="{{ url('') }}">
         @endif
+        {{-- A user's own CSS and JavaScript are for their dashboard, not for the login pages. --}}
+        @if(! $auth_page)
         <style id="custom_css">
         /* editable using the 'Settings > Advanced > Custom CSS' option */
         {!! \App\Setting::fetch('custom_css') !!}
         </style>
+        @endif
     </head>
     <body>
         <div id="app"{!! $alt_bg !!}>
@@ -54,7 +57,7 @@
                     @foreach($all_apps as $app)
                     <?php
                     $active = ((bool)$app->pinned === true) ? 'active' : '';
-                    if($app->title == 'app.dashboard') continue;
+                    if(! $app->isChangeable()) continue;
                     ?>
                     <li>{{ $app->title }}<a class="{{ $active }}" data-url="{{ route('items.pintoggle', [$app->id, 'true', $tag ?? 0]) }}" href="#"><i class="fas fa-thumbtack"></i></a></li>
                     
@@ -119,6 +122,12 @@
                         <a id="folder" class="config" href="{{ route('tags.index', []) }}"><i class="fas fa-tag"></i><div class="tooltip left">{{ __('app.apps.tag_list') }}</div></a>
                         <a id="settings" class="config" href="{{ route('settings.index', []) }}"><i class="fas fa-cogs"></i><div class="tooltip left">{{ __('app.dashboard.settings') }}</div></a>
                     </div>
+                    @elseif(! config('app.auth_roles_enable') && Auth::guest())
+                    {{-- A public dashboard: the controls above would lead to the login page, and nothing else does.
+                         Not in roles mode, where that page is turned off. --}}
+                    <div id="config-buttons">
+                        <a id="login" class="config" href="{{ route('login') }}"><i class="fas fa-user"></i><div class="tooltip left">Login</div></a>
+                    </div>
                     @endif
                 </main>
 
@@ -136,7 +145,7 @@
                   width: dimensions.width,
                   height: dimensions.height
                   @if($trianglify_seed <> '')
-                  , seed: '{!! $trianglify_seed !!}'
+                  , seed: @json($trianglify_seed, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE)
                   @endif
                });
                target.style['background-image'] = 'url(' + pattern.png() + ')';
@@ -157,9 +166,11 @@
         @endif
         @yield('scripts')
         
+        @if(! $auth_page)
         <script id="custom_js">
         /* editable using the 'Settings > Advanced > Custom JavaScript' option */
         {!! \App\Setting::fetch('custom_js') !!}
         </script>
+        @endif
     </body>
 </html>

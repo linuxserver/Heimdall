@@ -111,17 +111,14 @@ class AjaxPostEndpointsTest extends TestCase
         $response = $this->post('/appload', ['app' => 'this-app-does-not-exist']);
 
         // For an unknown app the controller returns a genuine 404 JSON
-        // response. appload() is declared to return
-        // JsonResponse|string|null, so the JsonResponse is served as-is
-        // (correct status + JSON body) rather than being coerced through
-        // Response::__toString() into a raw HTTP message served as a 200.
+        // response, not an error served as a 200.
         $response->assertStatus(404);
         $response->assertExactJson(['error' => 'Application not found.']);
     }
 
     /**
      * The edit form's script sends the item's id with appload. Without it
-     * the form is filled from the first item of that app instead.
+     * the form would lose the item's config when its app is chosen again.
      */
     public function test_the_edit_form_sends_its_own_item_id_with_appload(): void
     {
@@ -160,7 +157,11 @@ class AjaxPostEndpointsTest extends TestCase
         $app->name = 'Recording Test Config App';
         $app->sha = 'recording-test-config-sha';
         $app->save();
-        $item = Item::factory()->create(['description' => $config === null ? null : json_encode($config)]);
+        $item = Item::factory()->create([
+            'appid' => $app->appid,
+            'url' => 'http://app.test',
+            'description' => $config === null ? null : json_encode($config),
+        ]);
 
         $response = $this->post('/test_config', ['data' => [
             'type' => $app->appid,

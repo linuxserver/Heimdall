@@ -53,7 +53,7 @@ class ItemRestController extends Controller
         $item = ItemController::storelogic($request);
 
         if ($hasTags) {
-            $item->parents()->sync($this->resolveTags($tags));
+            ItemController::fileUnder($item, $this->resolveTags($tags));
         }
 
         if ($item) {
@@ -67,9 +67,10 @@ class ItemRestController extends Controller
      * Resolve an incoming list of tags into tag ids.
      *
      * Numeric 0 (or "0") maps to the root/default dashboard. Every other entry
-     * is treated as a tag title: an existing tag with that title is reused, and
-     * a missing one is created. The lookup keeps the operation idempotent so
-     * importing many items that share a tag title only ever creates one tag.
+     * is the title of another tag, never that of the root one, which exports
+     * leave out: an existing tag with that title is reused, and a missing one
+     * is created. The lookup keeps the operation idempotent so importing many
+     * items that share a tag title only ever creates one tag.
      *
      * @param  mixed  $tags
      * @return array<int, int>
@@ -95,6 +96,7 @@ class ItemRestController extends Controller
             }
 
             $existing = Item::where('type', '1')
+                ->where('id', '!=', 0)
                 ->where('title', $title)
                 ->first();
 

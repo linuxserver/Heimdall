@@ -11,19 +11,18 @@ use App\User;
 use Barryvdh\LaravelIdeHelper\IdeHelperServiceProvider;
 use Illuminate\Auth\Events\Login;
 use Illuminate\Contracts\Console\Kernel as ConsoleKernel;
-use Illuminate\Support\Arr;
 use Illuminate\Support\Facades\Artisan;
 use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Event;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Facades\Route;
 use Illuminate\Support\Facades\Schema;
 use Illuminate\Support\ServiceProvider;
 use Psr\Container\ContainerExceptionInterface;
 use Psr\Container\NotFoundExceptionInterface;
 use App\Services\CustomFormBuilder;
-use App\Services\LoginAttempts;
+use App\Services\ServerLogin;
 use Spatie\Html\Html;
-use Symfony\Component\HttpFoundation\ServerBag;
 
 class AppServiceProvider extends ServiceProvider
 {
@@ -52,8 +51,12 @@ class AppServiceProvider extends ServiceProvider
             ProcessApps::dispatch();
         }
 
-        $lang = Setting::fetch('language');
-        \App::setLocale($lang);
+        // Keep the default for a stored value that cannot be a language, as
+        // setLocale() throws on some of those and nothing would load.
+        $lang = (string) Setting::fetch('language');
+        if (preg_match('/^[\w-]+$/D', $lang)) {
+            \App::setLocale($lang);
+        }
 
         // AuthenticateSession ends a session whose stored password hash is no
         // longer the user's. The guard stores none for a user without a
@@ -68,28 +71,7 @@ class AppServiceProvider extends ServiceProvider
 
         // User specific settings need to go here as session isn't available at this point in the app
         view()->composer('*', function ($view) {
-            if (! \Auth::check()) {
-                // Symfony parses the Basic header (and Apache's REDIRECT_ copy),
-                // ignoring other schemes and keeping colons in the password. It
-                // would also take a client's own Php-Auth-User/Php-Auth-Pw
-                // headers as the credentials, so those are dropped first.
-                $server = Arr::except(
-                    request()->server->all(),
-                    ['HTTP_PHP_AUTH_USER', 'HTTP_PHP_AUTH_PW']
-                );
-                $auth = (new ServerBag($server))->getHeaders();
-                $basicUser = (string) ($auth['PHP_AUTH_USER'] ?? '');
-                $basicPassword = (string) ($auth['PHP_AUTH_PW'] ?? '');
-                if ($basicUser !== '' && $basicPassword !== '') {
-                    $this->attemptBasicAuth($basicUser, $basicPassword);
-                } elseif (! $this->hasBasicHeader($server) && ! empty($server['REMOTE_USER'])) {
-                    $user = User::where('username', $server['REMOTE_USER'])->first();
-                    if ($user) {
-                        \Auth::login($user, true);
-                        session(['current_user' => $user]);
-                    }
-                }
-            }
+            ServerLogin::attempt(request());
 
             $alt_bg = '';
             $trianglify = 'false';
@@ -98,7 +80,9 @@ class AppServiceProvider extends ServiceProvider
                 $trianglify = 'true';
                 $trianglify_seed = Setting::fetch('trianglify_seed');
             } elseif ($bg_image = Setting::fetch('background_image')) {
-                $alt_bg = ' style="background-image: url(storage/'.$bg_image.')"';
+                // Percent-encoded, the path is a plain address in CSS and HTML alike
+                $path = implode('/', array_map('rawurlencode', explode('/', $bg_image)));
+                $alt_bg = ' style="background-image: url(storage/'.$path.')"';
             }
 
             $allusers = User::all();
@@ -114,7 +98,16 @@ class AppServiceProvider extends ServiceProvider
             // a probe on the published port, a proxy that is not set up
             // yet. adminControlsEnabled() treats that as holding no roles,
             // which fails closed.
-            $view->with('enable_auth_admin_controls', adminControlsEnabled());
+            //
+            // Someone who sees a public dashboard without having logged in
+            // gets no admin controls either, as they all lead to the login
+            // page. That page keeps them: its home button leads back.
+            $auth_page = Route::is('login', 'register', 'password.*');
+            $view->with('auth_page', $auth_page);
+            $view->with(
+                'enable_auth_admin_controls',
+                adminControlsEnabled() && ($auth_page || $current_user?->isOpenToVisitor())
+            );
         });
 
         $this->app['view']->addNamespace('SupportedApps', app_path('SupportedApps'));
@@ -125,63 +118,6 @@ class AppServiceProvider extends ServiceProvider
 
         if (env('APP_URL') != 'http://localhost') {
             \URL::forceRootUrl(env('APP_URL'));
-        }
-    }
-
-    /**
-     * Whether the client sent a Basic Authorization header, readable or not.
-     *
-     * nginx takes $remote_user from that header without checking a password,
-     * and many setups pass it on as REMOTE_USER. So REMOTE_USER only counts as
-     * a login made by the web server when there is no such header.
-     *
-     * A server may also keep the header to itself and pass on PHP_AUTH_USER and
-     * PHP_AUTH_PW, which can be empty without one. PHP_AUTH_USER alone says
-     * nothing: Apache's PHP module fills it in for any login Apache has made.
-     */
-    private function hasBasicHeader(array $server): bool
-    {
-        foreach (['HTTP_AUTHORIZATION', 'REDIRECT_HTTP_AUTHORIZATION'] as $key) {
-            if (preg_match('/^\s*basic\b/i', (string) ($server[$key] ?? ''))) {
-                return true;
-            }
-        }
-
-        return ($server['PHP_AUTH_USER'] ?? '') !== '' && isset($server['PHP_AUTH_PW']);
-    }
-
-    /**
-     * Log in with HTTP Basic credentials, within the LoginAttempts budget.
-     *
-     * The view composer runs for every rendered view, so without a limit any
-     * page would accept unlimited password guesses. The key is the resolved
-     * user, which also covers spellings MySQL treats as equal (trailing
-     * spaces). Anyone can use up a user's Basic attempts for a minute, and
-     * the login form's separate per-user counter just as easily.
-     */
-    private function attemptBasicAuth(string $username, string $password): void
-    {
-        // A page renders several views; try the credentials once per request
-        // so a single wrong guess is not counted once per view.
-        $request = request();
-        if ($request->attributes->get('heimdall.basic_auth_attempted')) {
-            return;
-        }
-        $request->attributes->set('heimdall.basic_auth_attempted', true);
-
-        $user = User::where('username', $username)->first();
-        if (! $user) {
-            return;
-        }
-
-        $throttleKey = 'basic-auth|'.$user->getKey();
-        if (! LoginAttempts::allow($throttleKey)) {
-            return;
-        }
-
-        if (\Auth::attempt(['username' => $username, 'password' => $password], true)) {
-            LoginAttempts::clear($throttleKey);
-            session(['current_user' => \Auth::user()]);
         }
     }
 

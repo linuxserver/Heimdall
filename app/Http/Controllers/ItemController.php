@@ -5,21 +5,27 @@ namespace App\Http\Controllers;
 use App\Application;
 use App\Exceptions\BlockedUrlException;
 use App\Helpers\SafeUrlFetcher;
+use App\Http\Middleware\SecurityHeaders;
 use App\Item;
 use App\Jobs\ProcessApps;
+use App\Services\LiveStatsHtml;
 use App\User;
 use GuzzleHttp\TransferStats;
+use Illuminate\Contracts\Debug\ExceptionHandler;
 use Illuminate\Contracts\View\View;
 use Illuminate\Database\Eloquent\Collection;
+use Illuminate\Http\JsonResponse;
 use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Routing\Redirector;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
 use Illuminate\Support\Facades\Storage;
 use Illuminate\Support\Facades\URL;
 use Illuminate\Validation\ValidationException;
 use Psr\Http\Message\ResponseInterface;
 use Illuminate\Http\Response;
+use Symfony\Component\ErrorHandler\Error\FatalError;
 
 class ItemController extends Controller
 {
@@ -33,14 +39,17 @@ class ItemController extends Controller
         $data["treat_tags_as"] = $treat_tags_as;
 
         // In roles mode, leave out tags that hold no tiles for the visitor.
+        // all_apps is a cursor so that the items are only read when the pin
+        // list is output, which visitors do not get.
         if ($treat_tags_as == 'categories') {
             $data['categories'] = Item::whereHas('children')->withTilesFor($request)
-                ->with('children', fn ($query) => $query->forRoles($request)->pinned()->orderBy('order', 'asc'))
+                ->with('children', fn ($query) => $query->forRoles($request)->openTo($request)
+                    ->pinned()->orderBy('order', 'asc'))
                 ->pinned()->orderBy('order', 'asc')->get();
         } elseif ($treat_tags_as == 'tags') {
             $data['apps'] = Item::with('parents')->where('type', 0)->forRoles($request)
                 ->pinned()->orderBy('order', 'asc')->get();
-            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->get();
+            $data['all_apps'] = Item::where('type', 0)->orderBy('order', 'asc')->cursor();
             $data['taglist'] = Item::taglist()->withTilesFor($request)->orderBy('order', 'asc')->get();
         } else {
             // Type 0 only: old installs can have tags filed under the home tag,
@@ -55,7 +64,7 @@ class ItemController extends Controller
                 $query->where('id', 0);
             })->orWhere(function ($query) {
                 $query->where('type', 1)->whereNot('id', 0);
-            })->orderBy('order', 'asc')->get();
+            })->orderBy('order', 'asc')->cursor();
         }
 
         //$data['all_apps'] = Item::doesntHave('parents')->get();
@@ -64,7 +73,9 @@ class ItemController extends Controller
     }
 
     /**
-     * Set order on the dashboard.
+     * Set order on the dashboard. The list holds every tile on the page. The
+     * ones the visitor may not move keep their order, and the tiles after one
+     * of those count on from it, so they still come after it on the page.
      *
      * @return void
      */
@@ -76,13 +87,16 @@ class ItemController extends Controller
             (array) $request->input('order', []),
             fn ($id) => $id !== null && $id !== ''
         );
-        foreach (array_values($order) as $o => $id) {
+        $o = 0;
+        foreach ($order as $id) {
             $item = Item::find($id);
-            if ($item === null) {
-                continue;
+            if ($item && ! $item->isChangeable()) {
+                $o = max($o, (int)$item->order);
+            } elseif ($item) {
+                $item->order = $o;
+                $item->save();
             }
-            $item->order = $o;
-            $item->save();
+            $o++;
         }
     }
 
@@ -93,7 +107,7 @@ class ItemController extends Controller
      */
     public function pin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = true;
         $item->save();
         $route = route('dash', []);
@@ -108,7 +122,7 @@ class ItemController extends Controller
      */
     public function unpin($id): RedirectResponse
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $item->pinned = false;
         $item->save();
         $route = route('dash', []);
@@ -123,14 +137,12 @@ class ItemController extends Controller
      */
     public function pinToggle(Request $request, $id, $ajax = false, $tag = false)
     {
-        $item = Item::findOrFail($id);
+        $item = Item::findOrFail($id)->changeableOrFail();
         $new = !(((bool)$item->pinned === true));
         $item->pinned = $new;
         $item->save();
 
         if ($ajax) {
-            $item = Item::whereId($tag)->first();
-
             $data['apps'] = new Collection;
 
             if ((int)$tag === 0) {
@@ -140,8 +152,10 @@ class ItemController extends Controller
             }
 
             // The tags under the home tag are the ones decided on above. Any
-            // other tag's page shows the tags filed under it, so keep those.
-            $apps = $item->children()->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
+            // other tag's page shows the tags filed under it, so keep those. A
+            // tag that is gone or in the trash has no tiles, as on the dash.
+            $apps = Item::whereHas('parents', fn ($query) => $query->where('id', (int)$tag))
+                ->when((int)$tag === 0, fn ($query) => $query->where('type', 0))
                 ->forRoles($request)->pinned()->orderBy('order', 'asc')->get();
             $data['apps'] = $data['apps']->merge($apps);
 
@@ -173,17 +187,40 @@ class ItemController extends Controller
     }
 
     /**
+     * The tags the item form offers, as id => title. The home tag comes first,
+     * and is there even when it is in the trash.
+     */
+    private static function tagOptions(): \Illuminate\Support\Collection
+    {
+        $home = Item::withTrashed()->find(0);
+
+        return Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id')
+            ->prepend($home->title ?? __('app.dashboard'), 0);
+    }
+
+    /**
      * Show the form for creating a new resource.
      */
     public function create(): View
     {
         //
         $data['item'] = new \App\Item();
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = '0';
 
         return view('items.create', $data);
+    }
+
+    /**
+     * The item the item form edits. Tags have a form of their own, which saves
+     * other fields, so they are not found here.
+     */
+    private function editable(int $id): Item
+    {
+        $item = Item::findOrFail($id)->changeableOrFail();
+        abort_if((int)$item->type === 1, Response::HTTP_NOT_FOUND);
+
+        return $item;
     }
 
     /**
@@ -191,17 +228,20 @@ class ItemController extends Controller
      */
     public function edit(int $id): View
     {
-        // Get the item
-        $item = Item::find($id);
+        // The form shows the item's stored config
+        $item = $this->editable($id);
         if ($item->appid === null && $item->class !== null) { // old apps won't have an app id so set it
-            $app = Application::where('class', $item->class)->first();
+            // By the class each app has now: a stored one, of the item or of
+            // the app, can have a leading backslash, and an app may have none.
+            $class = ltrim($item->class, '\\');
+            $app = Application::all()->first(fn (Application $app) => $app->class() === $class);
             if ($app) {
                 $item->appid = $app->appid;
             }
         }
+        $item->hidePassword();
         $data['item'] = $item;
-        $data['tags'] = Item::ofType('tag')->orderBy('title', 'asc')->pluck('title', 'id');
-        $data['tags']->prepend(__('app.dashboard'), 0);
+        $data['tags'] = self::tagOptions();
         $data['current_tags'] = $data['item']->tags();
         //$data['current_tags'] = $data['item']->parent;
         //die(print_r($data['current_tags']));
@@ -243,6 +283,7 @@ class ItemController extends Controller
                     $fail('This kind of URL is not allowed.');
                 }
             }],
+            'config.override_url' => 'nullable|string',
             'colour' => 'nullable|hex_color',
             // SVG icons are accepted here because storelogic() sanitizes them.
             'file' => 'image:allow_svg'
@@ -251,9 +292,10 @@ class ItemController extends Controller
 
     /**
      * @param null $id
+     * @param bool $passwordDropped set to true when the stored password could not be kept
      * @throws ValidationException
      */
-    public static function storelogic(Request $request, $id = null): Item
+    public static function storelogic(Request $request, $id = null, bool &$passwordDropped = false): Item
     {
         $application = Application::single($request->input('appid'));
         self::validateItem($request);
@@ -320,22 +362,16 @@ class ItemController extends Controller
             ]);
         }
 
-        $config = Item::checkConfig($request->input('config'));
+        $config = $request->input('config');
 
-        // Don't overwrite the stored password if it wasn't submitted when updating the item
-        if ($id !== null && strpos($config, '"password":null') !== false) {
-            $storedItem = Item::find($id);
-            $storedConfigObject = json_decode($storedItem->getAttribute('description'));
-
-            $configObject = json_decode($config);
-            if ($storedConfigObject && property_exists($storedConfigObject, 'password')) {
-                $configObject->password = $storedConfigObject->password;
-            } else {
-                $configObject->password = null;
-            }
-
-            $config = json_encode($configObject);
+        // The form does not get the stored password, so a blank one keeps it,
+        // unless the item is now for another app or server.
+        if ($id !== null && is_array($config)) {
+            $address = ($config['override_url'] ?? null) ?: $request->input('url');
+            $passwordDropped = ! Item::find($id)->fillPassword($config, $application, $address);
         }
+
+        $config = Item::checkConfig($config);
 
         $request->merge([
             'description' => $config,
@@ -359,16 +395,37 @@ class ItemController extends Controller
             ]);
         }
 
+        // The type is not the request's to choose: a new row is an item, and
+        // an update keeps the type it has
         if ($id === null) {
-            $item = Item::create($request->all());
+            $item = Item::create($request->except(['type']));
         } else {
             $item = Item::find($id);
             // Exclude user_id so an update can never reassign ownership
-            $item->update($request->except(['user_id']));
+            $item->update($request->except(['user_id', 'type']));
         }
 
-        $item->parents()->sync($request->tags);
+        self::fileUnder($item, $request->tags);
+
         return $item;
+    }
+
+    /**
+     * File the item under the tags with these ids, and no others.
+     */
+    public static function fileUnder(Item $item, mixed $ids): void
+    {
+        // Only tags the visitor can see, whichever ids were sent. Those in the
+        // trash count: the form always offers the home tag, even from there.
+        // Anything but a whole number is left out, as the query reads it as 0.
+        $tags = Item::ofType('tag')->withTrashed()->findMany(array_filter(
+            (array)$ids,
+            fn ($id) => filter_var($id, FILTER_VALIDATE_INT) !== false
+        ));
+        // The form does not show which of its tags are in the trash, so the
+        // item stays under those and is there again when they are restored.
+        $trashed = $item->parents()->ofType('tag')->onlyTrashed()->get();
+        $item->parents()->sync($tags->merge($trashed));
     }
 
     /**
@@ -397,7 +454,17 @@ class ItemController extends Controller
      */
     public function update(Request $request, int $id): RedirectResponse
     {
-        self::storelogic($request, $id);
+        $this->editable($id);
+
+        $passwordDropped = false;
+        self::storelogic($request, $id, $passwordDropped);
+
+        if ($passwordDropped) {
+            return redirect(route('items.edit', $id))
+                ->with('success', __('app.alert.success.item_updated'))
+                ->withErrors(['password' => __('app.alert.error.password_again')]);
+        }
+
         $route = route('dash', []);
 
         return redirect($route)
@@ -409,14 +476,10 @@ class ItemController extends Controller
      */
     public function destroy(Request $request, int $id): RedirectResponse
     {
-        //
-        $force = (bool)$request->input('force');
-        if ($force) {
-            Item::withTrashed()
-                ->where('id', $id)
-                ->forceDelete();
+        if ($request->input('force')) {
+            Item::withTrashed()->findOrFail($id)->deletableOrFail()->forceDelete();
         } else {
-            Item::find($id)->delete();
+            Item::findOrFail($id)->deletableOrFail()->delete();
         }
 
         $route = route('items.index', []);
@@ -430,10 +493,7 @@ class ItemController extends Controller
      */
     public function restore(int $id): RedirectResponse
     {
-        //
-        Item::withTrashed()
-            ->where('id', $id)
-            ->restore();
+        Item::withTrashed()->findOrFail($id)->changeableOrFail()->restore();
 
         $route = route('items.index', []);
 
@@ -442,9 +502,10 @@ class ItemController extends Controller
     }
 
     /**
-     * Return details for supported apps
+     * Return details for supported apps. With the id of the item being edited
+     * they include its config, but never its password.
      */
-    public function appload(Request $request): \Illuminate\Http\JsonResponse|string|null
+    public function appload(Request $request): ?\Illuminate\Http\JsonResponse
     {
         $output = [];
         $appid = $request->input('app');
@@ -469,24 +530,25 @@ class ItemController extends Controller
         }
 
         if ((bool)$app->enhanced === true) {
-            $item = $itemId ? Item::find($itemId) : Item::where('appid', $appid)->first();
+            $item = $itemId ? Item::find($itemId) : null;
 
             // An edited item's config belongs to the app it was saved for, so
             // its keys and addresses are not filled in for a different one. An
             // item that lost its class still gets its config back.
-            if ($itemId && $item && $item->class &&
-                $item->appid !== $appid && $item->class !== $app->class
-            ) {
+            if ($item?->class && ! $item->isForApp($app)) {
                 $item = null;
             }
+            // Nor are they filled in for someone who may not change the item.
+            $item = $item?->isChangeable() ? $item : null;
 
-            if ($item) {
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = $item->description;
-            } else {
-                // Ensure the app is installed if not found
-                $output['custom'] = className($appdetails->name) . '.config';
-                $output['appvalue'] = null;
+            $output['custom'] = className($appdetails->name) . '.config';
+            $output['appvalue'] = null;
+
+            $config = json_decode((string) $item?->description);
+            if (is_object($config)) {
+                unset($config->password);
+                // A string, which the form's script parses itself
+                $output['appvalue'] = json_encode($config);
             }
         }
 
@@ -501,34 +563,44 @@ class ItemController extends Controller
             $output['iconview'] = self::appSourceIconUrl($app->icon);
         }
 
-        return json_encode($output);
+        return response()->json($output);
     }
 
     /**
-     * @return void
+     * Run the app's connection test, which prints its result.
      */
-    public function testConfig(Request $request)
+    public function testConfig(Request $request): ?Response
     {
+        $request->validate([
+            'data.url' => 'nullable|string',
+            'data.override_url' => 'nullable|string',
+        ]);
+
         $data = $request->input('data');
         //$url = $data[array_search('url', array_column($data, 'name'))]['value'];
-        $single = Application::single($data['type']);
+        $single = Application::single($data['type'] ?? null);
+        if (! $single || ! class_exists($single->class)) {
+            return response(__('app.alert.error.app_not_installed'));
+        }
         $app = $single->class;
 
-        // If password is not resubmitted fill it from the database when in edit mode
-        if (array_key_exists('password', $data) &&
-            $data['password'] === null &&
-            array_key_exists('id', $data)
+        // If password is not resubmitted fill it from the database when in edit
+        // mode, but only for someone who may change the item, and only to test
+        // the app and server it was entered for. The app is given all of $data,
+        // so both the url and an override have to match.
+        $url = $data['url'] ?? null;
+        $item = Item::find($data['id'] ?? null);
+        if ($item?->isChangeable() &&
+            ! $item->fillPassword($data, $single, $url, $data['override_url'] ?? $url)
         ) {
-            $item = Item::find($data['id']);
-            if ($item) {
-                $itemConfig = $item->getConfig();
-                $data['password'] = $itemConfig->password ?? null;
-            }
+            return response(__('app.alert.error.password_again'));
         }
 
         $app_details = new $app();
         $app_details->config = (object)$data;
         $app_details->test();
+
+        return null;
     }
 
     /**
@@ -617,40 +689,182 @@ class ItemController extends Controller
      * degrade gracefully to an inactive, empty tile instead of a 500. In roles
      * mode an item outside the visitor's roles is treated as missing.
      *
+     * Only a status and cleaned HTML are passed on, whatever the app answers.
+     *
      * @param  int|string  $id
-     * @return \Illuminate\Http\JsonResponse|\Illuminate\Http\Response
      */
-    public function getStats(Request $request, $id)
+    public function getStats(Request $request, $id): JsonResponse
     {
-        $graceful = response()->json(['status' => 'inactive', 'html' => '']);
-
         $item = Item::forRoles($request)->find($id);
         if ($item === null) {
-            return $graceful;
-        }
-
-        // Non-enhanced items (or stale records) have no live-stats class.
-        if (empty($item->class)) {
-            return $graceful;
+            return $this->statsResponse(null);
         }
 
         try {
-            $config = $item->getconfig();
+            return $this->statsResponse($this->liveStats($item), $item);
+        } catch (\Throwable $e) {
+            $this->logStats('error', 'getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
 
-            // Guard against a stale/renamed class string from the remote apps repo.
-            if (! class_exists($item->class)) {
-                return $graceful;
+            return $this->statsResponse(null);
+        }
+    }
+
+    /**
+     * The response for a tile. Without HTML in the app's answer, that is an
+     * inactive, empty tile.
+     *
+     * @param mixed $answer Usually the JSON of getLiveStats(), but an app may
+     *     build its own, or answer with something else
+     * @param Item|null $item To log why its app's answer is of no use
+     */
+    private function statsResponse(mixed $answer, ?Item $item = null): JsonResponse
+    {
+        $json = is_string($answer) ? $answer : json_encode($answer);
+        $stats = json_decode($json, true);
+        $html = $stats['html'] ?? null;
+        $status = $stats['status'] ?? null;
+        $data = ['status' => 'inactive', 'html' => ''];
+        if (is_string($html) || is_numeric($html)) {
+            $data = ['status' => is_string($status) ? $status : 'inactive', 'html' => LiveStatsHtml::clean((string) $html)];
+        } elseif ($item !== null) {
+            $this->logLeftOut($item, match (true) {
+                // False is what json_encode() makes of invalid text
+                $answer === false, is_string($json) && trim($json) === '' => 'the app gave no answer',
+                ! json_validate($json) => 'the answer is not JSON',
+                default => 'the answer has no html',
+            });
+        }
+
+        return new class($data) extends JsonResponse {
+            /** An app that calls flush() has sent them, and a second time is an error */
+            public function sendHeaders(?int $statusCode = null): static
+            {
+                return headers_sent() ? $this : parent::sendHeaders($statusCode);
+            }
+        };
+    }
+
+    /**
+     * Log why something an app gave is not shown, without its content, which
+     * can hold anything. Tiles ask every few seconds, so each reason is logged
+     * once an hour for an item.
+     */
+    private function logLeftOut(Item $item, string $reason): void
+    {
+        $line = 'getStats for item '.$item->id.' ('.$item->class.'): '.$reason;
+        try {
+            // Hashed, as some stores do not take a long key or one with spaces
+            $isNew = Cache::add('live-stats-left-out.'.sha1($line), true, now()->addHour());
+        } catch (\Throwable) {
+            // Without a cache it would be logged every few seconds
+            return;
+        }
+
+        if ($isNew) {
+            $this->logStats('warning', $line);
+        }
+    }
+
+    /**
+     * Log a line about a tile. The tile is still shown when that fails, for
+     * example because the log cannot be written.
+     */
+    private function logStats(string $level, string $line): void
+    {
+        try {
+            Log::log($level, $line);
+        } catch (\Throwable) {
+            // There is nowhere left to report it
+        }
+    }
+
+    /**
+     * What an item's app answers for its tile, or else prints. An empty tile if
+     * it has no live stats.
+     */
+    private function liveStats(Item $item): mixed
+    {
+        // Printed text must not end up in front of the response, and an app's
+        // file and constructor can print as well. Text the app flushes counts
+        // as printed, text it clears does not.
+        $printed = '';
+        $level = ob_get_level();
+        if (! headers_sent()) {
+            // An app that calls flush() sends the headers there are by then
+            header('Content-Type: application/json');
+        }
+        ob_start(function (string $text, int $phase) use (&$printed): string {
+            if (! ($phase & PHP_OUTPUT_HANDLER_CLEAN)) {
+                $printed .= $text;
+            }
+
+            return '';
+        });
+
+        // Tdarr, for one, ends the script when it cannot connect. Nothing below
+        // runs after that, "finally" included.
+        $running = true;
+        register_shutdown_function(function () use (&$running, &$printed, $level, $item) {
+            // One that closed every buffer has sent what it printed already
+            if ($running && (ob_get_level() > $level || ! headers_sent())) {
+                $this->closeBuffers($level);
+                $isJson = json_validate($printed);
+                if (! $isJson) {
+                    $this->logLeftOut($item, 'the app ended the script');
+                }
+                SecurityHeaders::addTo($this->statsResponse($printed, $isJson ? $item : null))->send();
+            }
+        });
+
+        // A fatal error ends it as well. Laravel logs it, and then sends what
+        // this returns before it gets to the function above.
+        app(ExceptionHandler::class)->renderable(function (FatalError $e) use (&$running, $level) {
+            if (! $running) {
+                return null;
+            }
+            $running = false;
+            $this->closeBuffers($level);
+
+            return $this->statsResponse(null);
+        });
+
+        try {
+            // No class, or a stale/renamed one from the remote apps repo.
+            if (! Item::hasLiveStats($item->class)) {
+                return ['html' => ''];
             }
 
             $application = new $item->class;
-            $application->config = $config;
+            $application->config = $item->getconfig();
+            $answer = $application->livestats();
+        } finally {
+            $running = false;
+            $this->closeBuffers($level);
+        }
 
-            // livestats() returns a JSON string; return it verbatim (no re-encoding).
-            return response($application->livestats());
-        } catch (\Throwable $e) {
-            Log::error('getStats failed for item '.$id.' ('.$item->class.'): '.$e->getMessage());
+        if ($answer === null) {
+            return $printed;
+        }
+        if (trim($printed) !== '') {
+            $this->logLeftOut($item, 'the app printed text besides its answer');
+        }
 
-            return $graceful;
+        return $answer;
+    }
+
+    /**
+     * Close the output buffers opened since there were $level of them, also
+     * those an app left open. Each passes its text on to the one around it.
+     */
+    private function closeBuffers(int $level): void
+    {
+        while (ob_get_level() > $level) {
+            ob_end_flush();
+        }
+
+        // An app that closed the first of them printed to the one around it.
+        if (ob_get_length() > 0) {
+            ob_clean();
         }
     }
 

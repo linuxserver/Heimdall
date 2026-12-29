@@ -99,10 +99,12 @@ class BreadcrumbsTest extends TestCase
         $item = Item::factory()->create(['title' => 'Plex', 'pinned' => 1]);
         ItemTag::factory()->create(['item_id' => $item->id, 'tag_id' => $tag->id]);
 
-        $response = $this->get('tag/media');
+        foreach (['tag/media', 'tags/media'] as $page) {
+            $response = $this->get($page);
 
-        $response->assertStatus(200);
-        $response->assertSeeInOrder([$this->homeLink(), $this->current('Media', 'tag')], false);
+            $response->assertStatus(200);
+            $response->assertSeeInOrder([$this->homeLink(), $this->current('Media', 'tag')], false);
+        }
     }
 
     public function test_editing_an_item_shows_the_item_list_and_the_item_title(): void

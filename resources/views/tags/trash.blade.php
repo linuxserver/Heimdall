@@ -27,15 +27,19 @@
                                 <td>{{ $app->title }}</td>
                                 <td>{{ __('app.url') }}</td>
                                 <td class="text-center">
+                                        @if($app->isChangeable())
                                         {{ html()->form('POST', route('tags.restore', $app->id))->style('display:inline')->open() }}
                                         <button type="submit" title="{{ __('app.restore') }} {{ $app->title }}"><i class="fas fa-undo"></i></button>
                                         {{ html()->form()->close() }}
+                                        @endif
                                 </td>
                                 <td class="text-center">
+                                        @if($app->isDeletable())
                                         {{ html()->form('DELETE', route('tags.destroy', $app->id))->style('display:inline')->open() }}
                                         <input type="hidden" name="force" value="1" />
                                         <button type="submit"><i class="fa fa-trash-alt"></i></button>
                                         {{ html()->form()->close() }}
+                                        @endif
                                 </td>
                             </tr>
                         @endforeach

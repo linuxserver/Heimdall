@@ -4,6 +4,7 @@ namespace App\Http\Controllers;
 
 use App\Item;
 use App\Search;
+use App\Services\ServerLogin;
 use App\Setting;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\JsonResponse;
@@ -24,6 +25,10 @@ class SearchController extends Controller
 
         // Sanitize the query to prevent XSS
         $query = htmlspecialchars($query, ENT_QUOTES, 'UTF-8'); 
+
+        // The providers depend on whether the visitor has logged in, and this
+        // can be the first address they open.
+        ServerLogin::attempt($request);
 
         $provider = Search::providerDetails($requestprovider);
 
@@ -51,7 +56,10 @@ class SearchController extends Controller
      */
     public function items(Request $request): JsonResponse
     {
-        $items = Item::where('type', 0)->forRoles($request)->with('parents')->orderBy('order', 'asc')->get();
+        // An unpinned item can be under a tag that does not open for the visitor
+        $items = Item::where('type', 0)->forRoles($request)
+            ->with('parents', fn ($query) => $query->openTo($request))
+            ->orderBy('order', 'asc')->get();
 
         $items = $items->map(function (Item $app) {
             return [
