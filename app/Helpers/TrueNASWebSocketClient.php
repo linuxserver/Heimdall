@@ -75,7 +75,7 @@ class TrueNASWebSocketClient
         $context = new Context($streamContext);
 
         try {
-            $this->client = new Client($this->url);
+            $this->client = new Client($this->url, null, app(GuardedStreamFactory::class));
             $this->client->setTimeout(15);
             $this->client->setContext($context);
 

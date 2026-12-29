@@ -2,16 +2,23 @@
 
 namespace Tests\Feature;
 
+use App\Helpers\HostResolver;
 use App\Setting;
 use App\SupportedApps;
 use App\User;
+use GuzzleHttp\Cookie\CookieJar;
 use GuzzleHttp\Exception\ClientException;
 use GuzzleHttp\Exception\ConnectException;
+use GuzzleHttp\Exception\TooManyRedirectsException;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
+use GuzzleHttp\Promise\Create;
 use GuzzleHttp\Psr7\Request;
 use GuzzleHttp\Psr7\Response;
 use Illuminate\Foundation\Testing\RefreshDatabase;
+use PHPUnit\Framework\Attributes\DataProvider;
+use Psr\Http\Message\ResponseInterface;
+use Tests\Feature\Concerns\RunsServers;
 use Tests\TestCase;
 
 /**
@@ -20,6 +27,7 @@ use Tests\TestCase;
 class AppRequestsTest extends TestCase
 {
     use RefreshDatabase;
+    use RunsServers;
 
     private SupportedApps $heimdallApp;
 
@@ -42,6 +50,463 @@ class AppRequestsTest extends TestCase
             }
         };
     }
+
+    protected function tearDown(): void
+    {
+        putenv('http_proxy');
+        putenv('no_proxy');
+
+        parent::tearDown();
+    }
+
+    /**
+     * Pretend that these hosts have these addresses.
+     */
+    private function hosts(array $hosts): void
+    {
+        $this->app->instance(HostResolver::class, new class ($hosts) extends HostResolver {
+            public function __construct(private array $hosts)
+            {
+            }
+
+            public function resolve(string $host): array
+            {
+                return $this->hosts[$host] ?? parent::resolve($host);
+            }
+        });
+    }
+
+    private function sent(?ResponseInterface $response): array
+    {
+        $this->assertNotNull($response, (string) $this->heimdallApp->error());
+
+        return json_decode((string) $response->getBody(), true);
+    }
+
+    // ---- Addresses -------------------------------------------------------
+
+    public static function localHosts(): array
+    {
+        return [
+            'loopback' => ['127.0.0.1'],
+            'short form' => ['127.1'],
+            'name' => ['localhost'],
+        ];
+    }
+
+    #[DataProvider('localHosts')]
+    public function test_an_app_on_this_machine_is_reached(string $host): void
+    {
+        $response = $this->heimdallApp->execute(self::httpUrl('/echo', $host));
+
+        $this->assertStringStartsWith("{$host}:", $this->sent($response)['host']);
+    }
+
+    public static function allowedHosts(): array
+    {
+        return [
+            ['http://192.168.1.10:8080/'],
+            ['http://10.0.0.5/'],
+            ['http://172.17.0.2/'],
+            ['http://[fd00::5]:8080/'],
+            ['http://100.100.10.20/'],
+            ['http://sonarr:8989/'],
+            ['http://my_nas.local/'],
+            ['https://example.com/'],
+        ];
+    }
+
+    #[DataProvider('allowedHosts')]
+    public function test_local_addresses_and_names_are_allowed_without_a_lookup(string $url): void
+    {
+        $this->mock(HostResolver::class)
+            ->shouldReceive('resolve')->andReturnUsing(function (string $host) {
+                $this->assertMatchesRegularExpression('/^[\d.]+$|:/', $host, 'a name was looked up');
+
+                return [$host];
+            });
+        $mock = new MockHandler([new Response(200, [], 'ok')]);
+
+        $response = $this->heimdallApp->execute($url, ['handler' => HandlerStack::create($mock)]);
+
+        $this->assertSame('ok', (string) $response->getBody());
+        $this->assertSame($url, (string) $mock->getLastRequest()->getUri());
+    }
+
+    public static function refusedHosts(): array
+    {
+        return [
+            'metadata' => ['169.254.169.254'],
+            'one number' => ['2852039166'],
+            'hexadecimal' => ['0xa9fea9fe'],
+            'two parts' => ['169.16689662'],
+            'link-local' => ['169.254.1.1'],
+            'ipv6' => ['[fe80::1]'],
+            'ipv6 metadata' => ['[fd00:ec2::254]'],
+            'ipv4-mapped' => ['[::ffff:169.254.169.254]'],
+            'nat64' => ['[64:ff9b::a9fe:a9fe]'],
+        ];
+    }
+
+    #[DataProvider('refusedHosts')]
+    public function test_link_local_addresses_are_refused(string $host): void
+    {
+        $mock = new MockHandler([new Response(200, [], 'credentials')]);
+
+        $response = $this->heimdallApp->execute("http://{$host}/latest", ['handler' => HandlerStack::create($mock)]);
+
+        $this->assertNull($response);
+        $this->assertCount(1, $mock, 'no request should have been sent');
+        $this->assertSame(
+            'Request blocked - Apps cannot use link-local or cloud metadata addresses.',
+            $this->heimdallApp->error()
+        );
+    }
+
+    #[DataProvider('refusedHosts')]
+    public function test_a_redirect_to_a_link_local_address_is_refused(string $host): void
+    {
+        $mock = new MockHandler([
+            new Response(302, ['Location' => "http://{$host}/latest"]),
+            new Response(200, [], 'credentials'),
+        ]);
+
+        $response = $this->heimdallApp->execute('http://192.168.1.10/', [], ['handler' => HandlerStack::create($mock)]);
+
+        $this->assertNull($response);
+        $this->assertCount(1, $mock, 'the redirect should not have been followed');
+        $this->assertStringStartsWith('Request blocked - ', $this->heimdallApp->error());
+    }
+
+    public function test_the_address_of_a_name_is_checked_once_connected(): void
+    {
+        $mock = new MockHandler([new Response(200)]);
+        $this->heimdallApp->execute('http://nas.test/', ['handler' => HandlerStack::create($mock)]);
+        $check = $mock->getLastOptions()['curl'][CURLOPT_PREREQFUNCTION];
+
+        $curl = curl_init();
+        foreach (['169.254.169.254', 'fe80::1', 'fd00:ec2::254'] as $ip) {
+            $this->assertSame(CURL_PREREQFUNC_ABORT, $check($curl, $ip, '192.168.1.2', 80, 50000), $ip);
+        }
+        foreach (['192.168.1.10', '127.0.0.1', '::1', 'fd00::5', '8.8.8.8'] as $ip) {
+            $this->assertSame(CURL_PREREQFUNC_OK, $check($curl, $ip, '192.168.1.2', 80, 50000), $ip);
+        }
+    }
+
+    public function test_nothing_is_sent_when_the_connected_address_is_refused(): void
+    {
+        // The name has a public address when it is looked up, but cURL ends up
+        // at the web server on this machine.
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['nas.test' => ['93.184.216.34']]);
+        $port = parse_url(self::httpUrl('/'), PHP_URL_PORT);
+        $sink = tempnam(sys_get_temp_dir(), 'sink');
+
+        $response = $this->heimdallApp->execute(self::httpUrl('/echo', 'nas.test'), [
+            'curl' => [CURLOPT_RESOLVE => ["nas.test:{$port}:127.0.0.1"]],
+            'sink' => $sink,
+        ]);
+
+        $this->assertNull($response);
+        $this->assertStringStartsWith('Request blocked - BLOCK_INTERNAL_APP_REQUESTS', $this->heimdallApp->error());
+        $this->assertSame('', file_get_contents($sink));
+        unlink($sink);
+    }
+
+    /**
+     * A handler that connects to $address, unless the request says which
+     * addresses to use.
+     */
+    private function connectsTo(string $address, array &$used): \Closure
+    {
+        return function (Request $request, array $options) use ($address, &$used) {
+            foreach ($options['curl'][CURLOPT_RESOLVE] ?? [] as $entry) {
+                $address = trim(explode(',', explode(':', $entry, 3)[2])[0], '[]');
+            }
+            $used[] = $address;
+            $check = $options['curl'][CURLOPT_PREREQFUNCTION];
+
+            return $check(curl_init(), $address, '192.168.1.2', 80, 50000) === CURL_PREREQFUNC_OK
+                ? Create::promiseFor(new Response(200, [], (string) $request->getBody()))
+                : Create::rejectionFor(new ConnectException('Aborted', $request));
+        };
+    }
+
+    public function test_a_name_with_a_link_local_address_is_reached_at_its_other_one(): void
+    {
+        $this->hosts(['nas.local' => ['fe80::1', '192.168.1.10', 'fd00::5']]);
+        $used = [];
+        $attrs = ['handler' => $this->connectsTo('fe80::1', $used), 'body' => 'all of it'];
+
+        $response = $this->heimdallApp->execute('http://nas.local/', $attrs, null, 'POST');
+
+        $this->assertSame('all of it', (string) $response?->getBody());
+        $this->assertSame(['fe80::1', '192.168.1.10'], $used);
+    }
+
+    public function test_a_name_with_only_link_local_addresses_is_refused(): void
+    {
+        $this->hosts(['nas.local' => ['fe80::1', '169.254.10.20']]);
+        $used = [];
+
+        $this->assertNull(
+            $this->heimdallApp->execute('http://nas.local/', ['handler' => $this->connectsTo('fe80::1', $used)])
+        );
+        $this->assertStringStartsWith('Request blocked - ', $this->heimdallApp->error());
+        $this->assertSame(['fe80::1'], $used);
+    }
+
+    public function test_the_other_address_of_a_name_is_checked_once_connected_too(): void
+    {
+        // The app sends each request for this name to a link-local address
+        $this->hosts(['nas.local' => ['192.168.1.10']]);
+        $used = [];
+
+        $this->assertNull($this->heimdallApp->execute('http://nas.local/', [
+            'handler' => $this->connectsTo('fe80::1', $used),
+            'curl' => [CURLOPT_RESOLVE => ['nas.local:80:169.254.169.254']],
+        ]));
+        $this->assertSame(['169.254.169.254', '169.254.169.254'], $used);
+    }
+
+    public function test_a_streamed_answer_comes_from_an_address_that_is_allowed(): void
+    {
+        $this->hosts(['nas.local' => ['169.254.10.20', '127.0.0.1']]);
+
+        $response = $this->heimdallApp->execute(self::httpUrl('/echo', 'nas.local'), ['stream' => true]);
+
+        $this->assertStringStartsWith('nas.local:', $this->sent($response)['host']);
+    }
+
+    // ---- BLOCK_INTERNAL_APP_REQUESTS --------------------------------------
+
+    public function test_private_addresses_are_only_refused_when_asked_for(): void
+    {
+        $this->assertFalse(config('app.block_internal_app_requests'));
+        $this->assertNotNull($this->heimdallApp->execute(self::httpUrl('/echo')));
+
+        config(['app.block_internal_app_requests' => true]);
+        foreach (['127.0.0.1', '127.1', 'localhost'] as $host) {
+            $this->assertNull($this->heimdallApp->execute(self::httpUrl('/echo', $host)), $host);
+            $this->assertStringStartsWith('Request blocked - BLOCK_INTERNAL_APP_REQUESTS', $this->heimdallApp->error());
+        }
+    }
+
+    public function test_the_setting_leaves_public_hosts_alone(): void
+    {
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['public.test' => ['93.184.216.34', '2606:4700::1'], 'both.test' => ['93.184.216.34', '10.0.0.5']]);
+        $mock = new MockHandler([
+            new Response(200, [], 'ok'),
+            new Response(302, ['Location' => 'http://both.test/']),
+            new Response(200, [], 'internal'),
+        ]);
+        $attrs = ['handler' => HandlerStack::create($mock)];
+
+        $this->assertSame('ok', (string) $this->heimdallApp->execute('https://public.test/', $attrs)->getBody());
+        // What was checked is what cURL uses
+        $this->assertSame(
+            ['public.test:443:93.184.216.34,[2606:4700::1]'],
+            $mock->getLastOptions()['curl'][CURLOPT_RESOLVE]
+        );
+
+        $this->assertNull($this->heimdallApp->execute('https://public.test/', $attrs));
+        $this->assertCount(1, $mock, 'the redirect should not have been followed');
+    }
+
+    public function test_the_setting_does_not_depend_on_that_for_lookups(): void
+    {
+        config(['app.allow_internal_requests' => true, 'app.block_internal_app_requests' => true]);
+        $this->assertNull($this->heimdallApp->execute(self::httpUrl('/echo')));
+
+        config(['app.allow_internal_requests' => false, 'app.block_internal_app_requests' => false]);
+        $this->assertNotNull($this->heimdallApp->execute(self::httpUrl('/echo')));
+    }
+
+    // ---- What apps rely on ------------------------------------------------
+
+    public function test_a_redirect_after_a_post_is_followed_with_a_get_and_the_cookies(): void
+    {
+        $jar = new CookieJar();
+
+        $sent = $this->sent($this->heimdallApp->execute(self::httpUrl('/redirect?to=/echo'), [
+            'body' => 'password=x',
+            'cookies' => $jar,
+            'auth' => ['user', 'pass'],
+        ], null, 'POST'));
+
+        $this->assertSame('GET', $sent['method']);
+        $this->assertSame('', $sent['body']);
+        $this->assertSame(['session' => 'abc'], $sent['cookies']);
+        $this->assertSame('Basic ' . base64_encode('user:pass'), $sent['authorization']);
+        $this->assertCount(1, $jar);
+    }
+
+    public function test_a_temporary_redirect_repeats_the_post(): void
+    {
+        $sent = $this->sent($this->heimdallApp->execute(self::httpUrl('/redirect?status=307&to=/echo'), [
+            'body' => 'password=x',
+        ], null, 'POST'));
+
+        $this->assertSame('POST', $sent['method']);
+        $this->assertSame('password=x', $sent['body']);
+    }
+
+    public function test_credentials_are_not_sent_to_another_host(): void
+    {
+        $other = urlencode(self::httpUrl('/echo', 'localhost'));
+
+        foreach ([['auth' => ['user', 'pass']], ['headers' => ['Authorization' => 'Bearer x']]] as $attrs) {
+            $sent = $this->sent($this->heimdallApp->execute(self::httpUrl('/redirect?to=' . $other), $attrs));
+
+            $this->assertStringStartsWith('localhost:', $sent['host']);
+            $this->assertNull($sent['authorization']);
+        }
+    }
+
+    public function test_an_app_may_handle_redirects_itself(): void
+    {
+        $url = self::httpUrl('/redirect?to=/echo');
+
+        $response = $this->heimdallApp->execute($url, ['allow_redirects' => false]);
+        $this->assertSame(302, $response->getStatusCode());
+        $this->assertSame('/echo', $response->getHeaderLine('Location'));
+
+        $seen = null;
+        $this->heimdallApp->execute($url, ['allow_redirects' => ['on_redirect' => function ($request, $response, $uri) use (&$seen) {
+            $seen = (string) $uri;
+        }]]);
+        $this->assertSame(self::httpUrl('/echo'), $seen);
+
+        $this->expectException(TooManyRedirectsException::class);
+        $this->heimdallApp->execute(self::httpUrl('/redirect?to=' . urlencode('/redirect?to=/echo')), [
+            'allow_redirects' => ['max' => 1],
+        ]);
+    }
+
+    public function test_an_apps_own_handler_is_used_and_left_as_it_is(): void
+    {
+        $mock = new MockHandler([new Response(200), new Response(200)]);
+        $stack = HandlerStack::create($mock);
+        $before = (string) $stack;
+
+        $this->heimdallApp->execute('http://nas.test/', [], ['handler' => $stack]);
+        $this->heimdallApp->execute('http://nas.test/', ['handler' => $stack]);
+
+        $this->assertCount(0, $mock);
+        $this->assertSame($before, (string) $stack);
+    }
+
+    public function test_a_handler_without_a_stack_is_checked_as_well(): void
+    {
+        $asked = [];
+        $handler = function (Request $request) use (&$asked) {
+            $asked[] = $request->getUri()->getHost();
+
+            return Create::promiseFor(new Response(200));
+        };
+
+        $this->assertNotNull($this->heimdallApp->execute('http://nas.test/', [], ['handler' => $handler]));
+        $this->assertNull($this->heimdallApp->execute('http://169.254.169.254/', [], ['handler' => $handler]));
+        $this->assertSame(['nas.test'], $asked);
+    }
+
+    public function test_an_apps_own_curl_options_are_kept(): void
+    {
+        $called = false;
+        $port = parse_url(self::httpUrl('/'), PHP_URL_PORT);
+
+        $sent = $this->sent($this->heimdallApp->execute(self::httpUrl('/echo', 'nas.test'), ['curl' => [
+            CURLOPT_RESOLVE => ["nas.test:{$port}:127.0.0.1"],
+            CURLOPT_PREREQFUNCTION => function () use (&$called) {
+                $called = true;
+
+                return CURL_PREREQFUNC_OK;
+            },
+        ]]));
+
+        $this->assertStringStartsWith('nas.test:', $sent['host']);
+        $this->assertTrue($called);
+    }
+
+    public function test_an_answer_can_be_streamed(): void
+    {
+        $response = $this->heimdallApp->execute(self::httpUrl('/endless-page'), ['stream' => true]);
+        $this->assertSame('<title>', $response->getBody()->read(7));
+        $response->getBody()->close();
+
+        $this->hosts(['nas.test' => ['127.0.0.1'], 'metadata.test' => ['169.254.169.254']]);
+        $url = self::httpUrl('/redirect?to=/echo', 'nas.test');
+        $this->assertStringStartsWith('nas.test:', $this->sent($this->heimdallApp->execute($url, ['stream' => true]))['host']);
+
+        $this->assertNull($this->heimdallApp->execute('http://metadata.test/', ['stream' => true]));
+        $this->assertStringStartsWith('Request blocked - ', $this->heimdallApp->error());
+    }
+
+    public function test_a_streamed_answer_comes_from_the_host_in_the_certificate(): void
+    {
+        $this->hosts(['nas.test' => ['192.168.1.10']]);
+        $mock = new MockHandler([new Response(200)]);
+
+        $this->heimdallApp->execute('https://nas.test:8443/x', ['stream' => true, 'handler' => HandlerStack::create($mock)]);
+
+        $this->assertSame('https://192.168.1.10:8443/x', (string) $mock->getLastRequest()->getUri());
+        $this->assertSame('nas.test:8443', $mock->getLastRequest()->getHeaderLine('Host'));
+        $this->assertSame('nas.test', $mock->getLastOptions()['stream_context']['ssl']['peer_name']);
+    }
+
+    public function test_an_answer_can_be_written_to_a_file(): void
+    {
+        $sink = tempnam(sys_get_temp_dir(), 'sink');
+
+        $this->heimdallApp->execute(self::httpUrl('/bytes?n=100000'), ['sink' => $sink]);
+
+        $this->assertGreaterThanOrEqual(100000, filesize($sink));
+        unlink($sink);
+    }
+
+    public function test_a_proxy_from_the_environment_is_used(): void
+    {
+        // The web server also answers requests meant for a proxy
+        putenv('http_proxy=' . self::httpUrl(''));
+
+        // Only the proxy knows this host
+        $sent = $this->sent($this->heimdallApp->execute('http://only-the-proxy-knows.invalid/echo'));
+        $this->assertSame('only-the-proxy-knows.invalid', $sent['host']);
+
+        // The address of the proxy itself may be private
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['public.test' => ['93.184.216.34'], 'metadata.test' => ['169.254.169.254']]);
+        $this->assertSame('public.test', $this->sent($this->heimdallApp->execute('http://public.test/echo'))['host']);
+
+        config(['app.block_internal_app_requests' => false]);
+        $this->assertNull($this->heimdallApp->execute('http://metadata.test/echo'));
+        $this->assertStringStartsWith('Request blocked - ', $this->heimdallApp->error());
+    }
+
+    public function test_an_app_may_choose_whether_a_proxy_is_used(): void
+    {
+        config(['app.block_internal_app_requests' => true]);
+        $this->hosts(['public.test' => ['93.184.216.34']]);
+        $port = parse_url(self::httpUrl('/'), PHP_URL_PORT);
+        $request = fn (array $attrs) => $this->heimdallApp->execute(self::httpUrl('/echo', 'public.test'), $attrs + [
+            // Without a proxy the request ends up on this machine as well
+            'curl' => [CURLOPT_RESOLVE => ["public.test:{$port}:127.0.0.1"]],
+        ]);
+
+        $this->assertNotNull($request(['proxy' => self::httpUrl('')]));
+        $this->assertNotNull($request(['proxy' => ['http' => self::httpUrl('')]]));
+        $this->assertNull($request([]));
+        $this->assertNull($request(['proxy' => ['http' => self::httpUrl(''), 'no' => ['public.test']]]));
+
+        putenv('http_proxy=' . self::httpUrl(''));
+        $this->assertNotNull($request([]));
+        $this->assertNull($request(['proxy' => '']));
+        putenv('no_proxy=other.test,public.test');
+        $this->assertNull($request([]));
+    }
+
+    // ---- Timeouts and errors ----------------------------------------------
 
     private function optionsUsed(array $attrs, ?array $vars): array
     {

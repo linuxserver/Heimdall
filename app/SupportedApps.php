@@ -2,6 +2,8 @@
 
 namespace App;
 
+use App\Exceptions\BlockedUrlException;
+use App\Helpers\AppRequestGuard;
 use App\Helpers\UrlRedactor;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -65,7 +67,8 @@ abstract class SupportedApps
 
     /**
      * Send a request for the app. Null when it failed; $this->error then says
-     * why.
+     * why. Redirects are followed as Guzzle does, and each one is checked by
+     * AppRequestGuard.
      *
      * @param $url
      * @param array $attrs
@@ -90,11 +93,15 @@ abstract class SupportedApps
         }
 
         $client = new Client($vars);
+        $attrs['handler'] = app(AppRequestGuard::class)->protect($attrs['handler'] ?? $client->getConfig('handler'));
 
         $method = ($overridemethod === null || $overridemethod === false) ? $this->method : $overridemethod;
 
         try {
             return $client->request($method, $url, $attrs);
+        } catch (BlockedUrlException $e) {
+            Log::warning('App request blocked.', ['app' => $this::class, 'reason' => $e->getMessage()]);
+            $this->error = 'Request blocked - '.$e->getMessage();
         } catch (ConnectException $e) {
             $this->error = 'Connection failed - '.UrlRedactor::message($e);
             Log::error($this->error);

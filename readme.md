@@ -220,6 +220,22 @@ If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimd
 - Enabling internal IP requests may expose your application to SSRF risks if your Heimdall instance is accessible from the internet. Ensure your instance is properly secured and not publicly accessible.
 - Use this feature only if you trust the internal network and understand the security implications.
 
+## Block Internal App Requests
+
+`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of cloud providers are always refused, also when a redirect leads there.
+
+If all your Enhanced apps are on public addresses, you can refuse the private ones for apps as well:
+
+```env
+BLOCK_INTERNAL_APP_REQUESTS=true
+```
+
+Apps on your network then no longer show live stats, and testing their configuration says that the request was blocked.
+
+**Apps with their own HTTP code are not covered**, neither by this setting nor by the check for link-local addresses. At the time of writing these are Netdata, Monit, Tdarr, Diaspora and OpenClaw.
+
+When Heimdall uses a proxy (`HTTPS_PROXY` and the like), the proxy decides which address a name has. Heimdall can then only check the addresses it finds for that name itself.
+
 ## Running offline
 The apps list is hosted on github, you have a couple of options if you want to run without a connection to the outside world:
 1) Clone the repository and host it yourself, look at the .github actions file to see how to generate the apps list.

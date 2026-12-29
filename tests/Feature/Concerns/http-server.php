@@ -17,6 +17,23 @@ $send = function (int $bytes): void {
 };
 
 switch ($path) {
+    case '/echo':
+        // What the client sent, so a test can look at it
+        header('Content-Type: application/json');
+        echo json_encode([
+            'method' => $_SERVER['REQUEST_METHOD'],
+            'host' => $_SERVER['HTTP_HOST'],
+            'body' => file_get_contents('php://input'),
+            'cookies' => $_COOKIE,
+            'authorization' => $_SERVER['HTTP_AUTHORIZATION'] ?? null,
+        ]);
+        break;
+
+    case '/redirect':
+        setcookie('session', 'abc');
+        header('Location: ' . $_GET['to'], true, (int) ($_GET['status'] ?? 302));
+        break;
+
     case '/endless-page':
         echo '<title>Long page</title>';
         $send(PHP_INT_MAX);

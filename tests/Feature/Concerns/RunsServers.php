@@ -26,6 +26,16 @@ trait RunsServers
     }
 
     /**
+     * The address of websocket-server.php.
+     */
+    private static function webSocketUrl(string $host = '127.0.0.1'): string
+    {
+        $port = self::serverPort('websocket', fn (int $port) => [__DIR__ . '/websocket-server.php', (string) $port]);
+
+        return "http://{$host}:{$port}";
+    }
+
+    /**
      * @param callable(int): string[] $arguments PHP's own, for a port
      */
     private static function serverPort(string $name, callable $arguments): int

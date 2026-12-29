@@ -80,4 +80,65 @@ class IpAddressTest extends TestCase
     {
         $this->assertTrue(IpAddress::isPublic($ip), $ip);
     }
+
+    public static function linkLocalAddresses(): array
+    {
+        return [
+            'metadata' => ['169.254.169.254'],
+            'first' => ['169.254.0.0'],
+            'last' => ['169.254.255.255'],
+            'ipv6' => ['fe80::1'],
+            'ipv6 last' => ['febf:ffff::1'],
+            'ipv6 with an interface' => ['fe80::1%eth0'],
+            'ipv6 metadata' => ['fd00:ec2::254'],
+            'ipv6 metadata in full' => ['FD00:0EC2:0:0:0:0:0:0254'],
+            'ipv4-mapped' => ['::ffff:169.254.169.254'],
+            'ipv4-mapped hex form' => ['::ffff:a9fe:a9fe'],
+            'ipv4-compatible' => ['::a9fe:a9fe'],
+            'ipv4-compatible dotted' => ['::169.254.169.254'],
+            'ipv4-translated' => ['::ffff:0:a9fe:a9fe'],
+            'ipv4-translated dotted' => ['::ffff:0:169.254.169.254'],
+            'nat64' => ['64:ff9b::a9fe:a9fe'],
+            'nat64 dotted' => ['64:ff9b::169.254.169.254'],
+            'local nat64' => ['64:ff9b:1::a9fe:a9fe'],
+            'local nat64 of 48 bits' => ['64:ff9b:1:a9fe:a9:fe00::'],
+            '6to4' => ['2002:a9fe:a9fe::1'],
+            'teredo client' => ['2001:0:102:304::5601:5601'],
+            'teredo server' => ['2001:0:a9fe:a9fe::1'],
+        ];
+    }
+
+    #[DataProvider('linkLocalAddresses')]
+    public function test_link_local_addresses(string $ip): void
+    {
+        $this->assertTrue(IpAddress::isLinkLocal($ip), $ip);
+    }
+
+    public static function otherAddresses(): array
+    {
+        return [
+            ['127.0.0.1'],
+            ['10.0.0.1'],
+            ['172.17.0.2'],
+            ['192.168.1.10'],
+            ['169.253.255.255'],
+            ['169.255.0.0'],
+            ['100.100.10.20'],
+            ['8.8.8.8'],
+            ['::1'],
+            ['fd00::1'],
+            ['fd00:ec2::253'],
+            ['fec0::1'],
+            ['2606:4700:4700::1111'],
+            ['::ffff:192.168.1.10'],
+            ['64:ff9b::808:808'],
+            ['2002:c0a8:10a::1'],
+        ];
+    }
+
+    #[DataProvider('otherAddresses')]
+    public function test_other_addresses_are_not_link_local(string $ip): void
+    {
+        $this->assertFalse(IpAddress::isLinkLocal($ip), $ip);
+    }
 }

@@ -30,6 +30,12 @@ class IpAddress
     ];
 
     /**
+     * Link-local addresses, which include the metadata service of most clouds,
+     * and the one of AWS that is not link-local.
+     */
+    private const LINK_LOCAL = ['169.254.0.0/16', 'fe80::/10', 'fd00:ec2::254'];
+
+    /**
      * True when the address is neither private (RFC 1918, ULA) nor reserved
      * (loopback, link-local, unspecified, ...). IPv4-mapped IPv6 addresses
      * are checked as their embedded IPv4 address.
@@ -46,6 +52,24 @@ class IpAddress
 
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
             && ! IpUtils::checkIp($ip, self::NOT_PUBLIC);
+    }
+
+    /**
+     * True for a link-local address and for that of a cloud's metadata
+     * service, also when an IPv6 address stands for one.
+     */
+    public static function isLinkLocal(string $ip): bool
+    {
+        // A link-local address may name its network interface (fe80::1%eth0)
+        $ip = self::normalize(explode('%', $ip, 2)[0]);
+
+        foreach ([$ip, ...self::embeddedIpv4($ip)] as $address) {
+            if (IpUtils::checkIp($address, self::LINK_LOCAL)) {
+                return true;
+            }
+        }
+
+        return false;
     }
 
     /**
@@ -66,5 +90,33 @@ class IpAddress
         $packed = @inet_pton($ip);
 
         return $packed === false ? '' : inet_ntop($packed);
+    }
+
+    /**
+     * The IPv4 addresses an IPv6 address may stand for.
+     *
+     * @return string[]
+     */
+    private static function embeddedIpv4(string $ip): array
+    {
+        if (filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_IPV6) === false) {
+            return [];
+        }
+
+        $packed = inet_pton($ip);
+        $last = substr($packed, 12);
+
+        return array_map(inet_ntop(...), match (true) {
+            // IPv4-compatible, IPv4-mapped, IPv4-translated and NAT64
+            IpUtils::checkIp($ip, ['::/96', '::ffff:0:0/96', '::ffff:0:0:0/96', self::NAT64]) => [$last],
+            // A prefix of 48 bits leaves out byte 8 (RFC 6052); one of 96 bits
+            // may be used within it as well
+            IpUtils::checkIp($ip, '64:ff9b:1::/48') => [substr($packed, 6, 2) . substr($packed, 9, 2), $last],
+            // 6to4
+            IpUtils::checkIp($ip, '2002::/16') => [substr($packed, 2, 4)],
+            // Teredo: the server, and the client with all bits inverted
+            IpUtils::checkIp($ip, '2001::/32') => [substr($packed, 4, 4), ~$last],
+            default => [],
+        });
     }
 }
