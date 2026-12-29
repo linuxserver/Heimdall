@@ -59,7 +59,7 @@ class RemoteUserLoginTest extends TestCase
         $this->getAsRemoteUser($server);
 
         $this->assertAuthenticatedAs(User::find(1));
-        $this->assertSame(1, session('current_user')->id);
+        $this->assertSame(1, session('current_user_id'));
     }
 
     public function test_an_unknown_remote_user_is_not_logged_in(): void

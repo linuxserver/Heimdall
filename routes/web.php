@@ -12,6 +12,7 @@ use App\Http\Controllers\SearchController;
 use App\Http\Controllers\SettingsController;
 use App\Http\Controllers\TagController;
 use App\Http\Controllers\UserController;
+use App\Http\Middleware\RolesModeOff;
 use Illuminate\Support\Facades\Auth;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -29,20 +30,18 @@ use Illuminate\Support\Facades\Route;
 |
 */
 
-if (config('app.url') !== 'http://localhost') {
-    URL::forceRootUrl(config('app.url'));
-}
-
 /**
- * Open to anyone: logging in, picking a user, search and app metadata.
+ * Open to anyone: logging in, picking a user and app metadata.
  */
-Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
-// These two log out whatever login there is, so an ended session may use them.
-// If it had to log in first, it would return to user.select and be logged out again.
-Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select')
-    ->withoutMiddleware(AuthenticateSession::class);
-Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
-    ->withoutMiddleware(AuthenticateSession::class);
+Route::middleware(RolesModeOff::class)->group(function () {
+    Route::get('/userselect', [UserController::class, 'selectUser'])->name('user.select');
+    // For a visitor without a login. Switching away from one takes the form on the list.
+    Route::get('/userselect/{user}', [LoginController::class, 'setUser'])->name('user.set');
+    Route::post('/userselect/{user}', [UserController::class, 'switchUser'])->name('user.switch');
+    // An ended session may use its link to log in again.
+    Route::get('/autologin/{uuid}', [LoginController::class, 'autologin'])->name('user.autologin')
+        ->withoutMiddleware(AuthenticateSession::class);
+});
 
 Route::get('single/{appid}', function ($appid) {
     // Not response()->json(), which sends {} instead of null for an unknown app
@@ -57,10 +56,7 @@ Route::get('titlecolour', function (Request $request) {
     return '';
 })->name('titlecolour');
 
-Route::get('/search', [SearchController::class,'index'])->name('search');
-Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete');
-
-Auth::routes(['register' => false]);
+Auth::routes(['register' => false, 'reset' => false]);
 
 Route::get('/home', [HomeController::class,'index'])->name('home');
 
@@ -77,6 +73,9 @@ Route::middleware('allowed')->group(function () {
     Route::get('/', [ItemController::class,'dash'])->name('dash');
     Route::get('get_stats/{id}', [ItemController::class,'getStats'])->name('get_stats');
     Route::get('/search/items', [SearchController::class,'items'])->name('search.items');
+    Route::get('/search', [SearchController::class,'index'])->name('search');
+    Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete')
+        ->middleware('throttle:autocomplete');
 
     // Everything that reads or changes items, tags, users or settings.
     Route::middleware('admin')->group(function () {
@@ -95,7 +94,7 @@ Route::middleware('allowed')->group(function () {
         /**
          * Item Routes
          */
-        Route::middleware(['throttle:10,1'])->group(function () {
+        Route::middleware(['throttle:websitelookup'])->group(function () {
             Route::get('/items/websitelookup/{url}', [ItemController::class, 'websitelookup'])->name('lookup');
         });
 

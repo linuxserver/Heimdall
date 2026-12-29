@@ -5,20 +5,18 @@ namespace Tests\Feature;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Auth;
-use Illuminate\Support\Facades\Cookie;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Testing\TestResponse;
 use PHPUnit\Framework\Attributes\DataProvider;
+use Tests\Feature\Concerns\InteractsWithBrowsers;
 use Tests\TestCase;
 
 /**
  * Changing a user's password ends that user's logins everywhere except in the
  * session that made the change.
- *
- * Each "browser" is an array of the cookies it holds; see browse().
  */
 class PasswordChangeSessionsTest extends TestCase
 {
+    use InteractsWithBrowsers;
     use RefreshDatabase;
 
     private const PASSWORD = 'S3cretPass!';
@@ -32,31 +30,6 @@ class PasswordChangeSessionsTest extends TestCase
         parent::setUp();
 
         $this->seed();
-    }
-
-    /**
-     * Send a request with only the given browser's cookies, and store the ones
-     * it gets back. The test client reuses the application, so what the last
-     * request left in memory is cleared first.
-     */
-    private function browse(array &$browser, string $method, string $uri, array $data = [], array $server = []): TestResponse
-    {
-        session()->flush();
-        Auth::forgetGuards();
-        Cookie::flushQueuedCookies();
-        $this->defaultCookies = $browser;
-
-        $response = $this->call($method, $uri, $data, $this->prepareCookiesForRequest(), [], $server);
-
-        foreach ($response->headers->getCookies() as $cookie) {
-            if ($cookie->isCleared()) {
-                unset($browser[$cookie->getName()]);
-            } else {
-                $browser[$cookie->getName()] = $response->getCookie($cookie->getName())->getValue();
-            }
-        }
-
-        return $response;
     }
 
     private function assertLoggedIn(array &$browser): void
@@ -79,16 +52,6 @@ class PasswordChangeSessionsTest extends TestCase
         ])->save();
     }
 
-    private function logInWithForm(User $user, string $password = self::PASSWORD): array
-    {
-        $browser = [];
-        $this->browse($browser, 'GET', '/userselect/'.$user->id);
-        $this->browse($browser, 'POST', '/login', ['password' => $password]);
-        $this->assertAuthenticatedAs($user);
-
-        return $browser;
-    }
-
     private function changeThroughForm(array &$browser, User $user, array $data = []): void
     {
         $this->browse($browser, 'PATCH', '/users/'.$user->id, $data + [
@@ -106,23 +69,6 @@ class PasswordChangeSessionsTest extends TestCase
             'password_confirmation' => self::NEW_PASSWORD,
         ]);
         $this->assertTrue(Hash::check(self::NEW_PASSWORD, $user->fresh()->password));
-    }
-
-    private function onlyCookie(array $browser, string $name): array
-    {
-        $this->assertArrayHasKey($name, $browser);
-
-        return [$name => $browser[$name]];
-    }
-
-    private function onlyRememberCookie(array $browser): array
-    {
-        return $this->onlyCookie($browser, Auth::guard()->getRecallerName());
-    }
-
-    private function onlySessionCookie(array $browser): array
-    {
-        return $this->onlyCookie($browser, config('session.cookie'));
     }
 
     public function test_changing_your_own_password_ends_your_other_sessions(): void
@@ -308,7 +254,8 @@ class PasswordChangeSessionsTest extends TestCase
 
         $this->changePassword($own, $user);
 
-        // Not sent to log in first, only to be logged out by this page afterwards
+        // Not sent to log in first, as whose password it asks for depends on the choice
+        $this->browse($other, 'GET', '/userselect')->assertRedirect(route('user.select'));
         $this->browse($other, 'GET', '/userselect')->assertOk()->assertSee($member->username);
         $this->assertSentToLogin($other);
         $this->browse($other, 'GET', '/userselect/'.$member->id)->assertRedirect(route('dash'));

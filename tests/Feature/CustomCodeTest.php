@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Hash;
-use Illuminate\Support\Facades\Route;
 use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\Feature\Concerns\InteractsWithSettings;
@@ -55,22 +54,16 @@ class CustomCodeTest extends TestCase
         return ['custom_js' => ['custom_js'], 'custom_css' => ['custom_css']];
     }
 
-    public function test_the_auth_pages_leave_custom_code_out(): void
+    public function test_the_login_page_leaves_custom_code_out(): void
     {
         $user = User::find(1);
         $user->forceFill(['password' => Hash::make('secret')])->save();
         $this->saveCustomCode($user);
 
-        foreach (['login', 'password.request'] as $name) {
-            if (! Route::has($name)) {
-                continue;
-            }
+        $response = $this->get(route('login'))->assertOk();
 
-            $response = $this->get(route($name))->assertOk();
-
-            foreach (self::SAVED as $key => $value) {
-                $response->assertDontSee($value, false)->assertDontSee('id="'.$key.'"', false);
-            }
+        foreach (self::SAVED as $key => $value) {
+            $response->assertDontSee($value, false)->assertDontSee('id="'.$key.'"', false);
         }
     }
 

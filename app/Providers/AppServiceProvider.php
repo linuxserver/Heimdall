@@ -42,7 +42,6 @@ class AppServiceProvider extends ServiceProvider
         // Check the link itself; the Docker image doesn't ship storage/app/public/.gitignore.
         if (! file_exists(public_path('storage'))) {
             Artisan::call('storage:link');
-            \Session::put('current_user', null);
         }
 
         $applications = Application::all();
@@ -102,7 +101,7 @@ class AppServiceProvider extends ServiceProvider
             // Someone who sees a public dashboard without having logged in
             // gets no admin controls either, as they all lead to the login
             // page. That page keeps them: its home button leads back.
-            $auth_page = Route::is('login', 'register', 'password.*');
+            $auth_page = Route::is('login');
             $view->with('auth_page', $auth_page);
             $view->with(
                 'enable_auth_admin_controls',
@@ -116,8 +115,8 @@ class AppServiceProvider extends ServiceProvider
             \URL::forceScheme('https');
         }
 
-        if (env('APP_URL') != 'http://localhost') {
-            \URL::forceRootUrl(env('APP_URL'));
+        if (config('app.url') !== 'http://localhost') {
+            \URL::forceRootUrl(config('app.url'));
         }
     }
 

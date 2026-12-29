@@ -115,6 +115,7 @@ return array (
   'breadcrumb.edit' => 'Edit',
   'breadcrumb.trash' => 'Trash',
   'user.user_list' => 'Users',
+  'user.log_out' => 'Log out',
   'user.add_user' => 'Add user',
   'user.username' => 'Username',
   'user.avatar' => 'Avatar',

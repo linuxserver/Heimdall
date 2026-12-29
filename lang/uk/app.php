@@ -105,6 +105,7 @@ return array (
   'breadcrumb.edit' => 'Редагувати',
   'breadcrumb.trash' => 'Кошик',
   'user.user_list' => 'Користувачі',
+  'user.log_out' => 'Вийти',
   'user.add_user' => 'Додати користувача',
   'user.username' => 'Ім\'я користувача',
   'user.avatar' => 'Аватар',

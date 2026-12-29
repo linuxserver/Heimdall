@@ -147,7 +147,7 @@ class AppSourceTlsTest extends TestCase
         $user = User::factory()->create();
         $user->public_front = ! $inSession;
         $user->save();
-        session(['current_user' => $inSession ? $user : null]);
+        session(['current_user_id' => $inSession ? $user->id : null]);
         $this->assertTrue($user->is(User::currentUser()));
 
         return $user;

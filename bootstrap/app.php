@@ -4,6 +4,7 @@ use App\Http\Middleware\SecurityHeaders;
 use Illuminate\Foundation\Application;
 use Illuminate\Foundation\Configuration\Exceptions;
 use Illuminate\Foundation\Configuration\Middleware;
+use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
 
 $app = Application::configure(basePath: dirname(__DIR__))
@@ -18,7 +19,12 @@ $app = Application::configure(basePath: dirname(__DIR__))
         health: '/up',
     )
     ->withMiddleware(function (Middleware $middleware) {
-        $middleware->redirectGuestsTo(fn () => route('login'));
+        // Whose password the login page asks for depends on the user picked, so
+        // an ended session that opens or uses the user list gets the list, now
+        // as a guest. Roles mode does not have it.
+        $middleware->redirectGuestsTo(fn (Request $request) => route(
+            $request->routeIs('user.*', 'logout') && ! config('app.auth_roles_enable') ? 'user.select' : 'login'
+        ));
 
         // First, so that it also sees what the others answer with.
         $middleware->prepend(SecurityHeaders::class);
@@ -31,6 +37,11 @@ $app = Application::configure(basePath: dirname(__DIR__))
 
         $middleware->trustHosts();
         $middleware->replace(\Illuminate\Http\Middleware\TrustHosts::class, \App\Http\Middleware\TrustHosts::class);
+
+        // A session ended by one request is not brought back by another.
+        $middleware->web(replace: [
+            \Illuminate\Session\Middleware\StartSession::class => \App\Http\Middleware\StartSession::class,
+        ]);
 
         // Changing a password ends that user's other sessions.
         $middleware->authenticateSessions();

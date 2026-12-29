@@ -105,6 +105,7 @@ return array (
   'breadcrumb.edit' => '編集',
   'breadcrumb.trash' => 'ゴミ箱',
   'user.user_list' => 'ユーザー一覧',
+  'user.log_out' => 'ログアウト',
   'user.add_user' => 'ユーザーを追加',
   'user.username' => 'ユーザー名',
   'user.avatar' => 'アバター',

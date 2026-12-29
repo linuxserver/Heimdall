@@ -4,7 +4,6 @@ namespace App\Http\Controllers;
 
 use App\Item;
 use App\Search;
-use App\Services\ServerLogin;
 use App\Setting;
 use Illuminate\Contracts\Foundation\Application;
 use Illuminate\Http\JsonResponse;
@@ -16,19 +15,21 @@ use Illuminate\Support\Facades\Http;
 class SearchController extends Controller
 {
     /**
+     * The longest query to ask a provider suggestions for, in characters.
+     */
+    private const AUTOCOMPLETE_MAX_LENGTH = 200;
+
+    /**
      * @return Application|RedirectResponse|Redirector|mixed|void
      */
     public function index(Request $request)
     {
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
+        $query = is_string($query) ? $query : '';
 
         // Sanitize the query to prevent XSS
         $query = htmlspecialchars($query, ENT_QUOTES, 'UTF-8'); 
-
-        // The providers depend on whether the visitor has logged in, and this
-        // can be the first address they open.
-        ServerLogin::attempt($request);
 
         $provider = Search::providerDetails($requestprovider);
 
@@ -37,7 +38,7 @@ class SearchController extends Controller
         }
 
         // If the query is empty, redirect to the provider's base URL
-        if (!$query || trim($query) === '') {
+        if (trim($query) === '') {
             return redirect($provider->url);
         }
 
@@ -111,7 +112,7 @@ class SearchController extends Controller
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
 
-        if (!$query || trim($query) === '') {
+        if (!is_string($query) || trim($query) === '' || mb_strlen($query) > self::AUTOCOMPLETE_MAX_LENGTH) {
             return response()->json([]);
         }
 
