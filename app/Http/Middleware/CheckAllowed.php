@@ -49,6 +49,8 @@ class CheckAllowed
         // everything in roles mode, which has no user list to ask with.
         if (config('app.auth_roles_enable') || $request->routeIs('search', 'search.autocomplete')) {
             Auth::user()->makeCurrent();
+            // Unless that user has just been deleted: this would repeat forever
+            throw_unless(User::currentUser()->is(Auth::user()), AuthenticationException::class);
 
             return $this->handle($request, $next);
         }

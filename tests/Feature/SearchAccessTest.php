@@ -128,6 +128,23 @@ class SearchAccessTest extends TestCase
             ->assertOk()->assertExactJson(['heimdall docker']);
     }
 
+    /**
+     * Another request can delete the user after this one has found the login.
+     */
+    #[DataProvider('modes')]
+    public function test_a_login_whose_user_is_deleted_meanwhile_has_to_log_in(bool $roles): void
+    {
+        $this->protectUser(false);
+        $member = User::factory()->create(['password' => bcrypt('secret')]);
+        if ($roles) {
+            $this->enableRolesMode();
+        }
+        $this->actingAs($member);
+        User::whereKey($member->id)->delete();
+
+        $this->get($roles ? '/' : self::SEARCH)->assertRedirect(route('login'));
+    }
+
     public function test_typing_without_a_break_for_a_minute_stays_within_the_limit(): void
     {
         // The dashboard waits 300 ms for the next letter before it asks
