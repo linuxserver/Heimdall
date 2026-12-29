@@ -18,10 +18,11 @@ return Application::configure(basePath: dirname(__DIR__))
     )
     ->withMiddleware(function (Middleware $middleware) {
         // Whose password the login page asks for depends on the user picked, so
-        // an ended session that opens the user list gets the list, now as a guest.
-        $middleware->redirectGuestsTo(
-            fn (Request $request) => route($request->routeIs('user.select') ? 'user.select' : 'login')
-        );
+        // an ended session that opens or uses the user list gets the list, now
+        // as a guest. Roles mode does not have it.
+        $middleware->redirectGuestsTo(fn (Request $request) => route(
+            $request->routeIs('user.*', 'logout') && ! config('app.auth_roles_enable') ? 'user.select' : 'login'
+        ));
 
         $middleware->append(\Illuminate\Foundation\Http\Middleware\CheckForMaintenanceMode::class);
 

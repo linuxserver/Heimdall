@@ -235,6 +235,41 @@ class UserSelectionTest extends TestCase
         $this->browse($browser, 'GET', '/login')->assertRedirect(route('dash'));
     }
 
+    public static function requestsFromTheList(): array
+    {
+        return [
+            'user list' => ['GET', '/userselect'],
+            'pick a user' => ['GET', '/userselect/{open}'],
+            'switch user' => ['POST', '/userselect/{open}'],
+            'log out' => ['POST', '/logout'],
+        ];
+    }
+
+    /**
+     * The login page would ask for the password of the default user.
+     */
+    #[DataProvider('requestsFromTheList')]
+    public function test_a_session_that_has_ended_gets_the_list(string $method, string $uri): void
+    {
+        $browser = $this->logInWithForm($this->member);
+        $this->member->forceFill(['password' => Hash::make('changed elsewhere')])->save();
+
+        $this->browse($browser, $method, str_replace('{open}', $this->open->id, $uri))
+            ->assertRedirect(route('user.select'));
+
+        $this->browse($browser, 'GET', '/userselect')->assertOk();
+        $this->assertGuest();
+    }
+
+    public function test_a_session_that_has_ended_is_not_sent_to_the_list_in_roles_mode(): void
+    {
+        $browser = $this->logInWithForm($this->member);
+        $this->member->forceFill(['password' => Hash::make('changed elsewhere')])->save();
+        $this->enableRolesMode();
+
+        $this->browse($browser, 'POST', '/logout')->assertRedirect(route('login'));
+    }
+
     public function test_a_login_is_only_switched_from_the_list_itself(): void
     {
         $browser = $this->logInWithForm($this->admin);
