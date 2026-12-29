@@ -205,13 +205,14 @@ class SafeUrlFetcherTest extends TestCase
     }
 
     /**
-     * cURL ends a request with an entry it cannot read before it connects.
+     * cURL ends a request with an entry it cannot read before it connects. The
+     * proxy, which does not exist, keeps the request on this machine.
      */
     public function test_curl_accepts_a_url_with_an_ipv6_address(): void
     {
         $curl = curl_init('https://[2606:4700:4700::1111]:8443/');
         curl_setopt_array($curl, $this->optionsUsed('https://[2606:4700:4700::1111]:8443/')['curl'] + [
-            CURLOPT_TIMEOUT_MS => 50,
+            CURLOPT_PROXY => 'http://127.0.0.1:1',
             CURLOPT_RETURNTRANSFER => true,
         ]);
         curl_exec($curl);
