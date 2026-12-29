@@ -95,7 +95,8 @@ class UrlRedactor
 
     private static function isHost(string $host): bool
     {
-        // What follows the URL in the text, such as a bracket, may be part of it
-        return preg_match('~^(\[[0-9a-f:.%]+\]|[^:\[\]]+)(:\d*)?[\'),.;]*$~i', $host) === 1;
+        // What follows the URL in the text, such as a bracket, may be part of it.
+        // No name has a "%", but encoded user info does.
+        return preg_match('~^(\[[0-9a-f:.%]+\]|[^:%\[\]]+)(:\d*)?[\'),.;]*$~i', $host) === 1;
     }
 }

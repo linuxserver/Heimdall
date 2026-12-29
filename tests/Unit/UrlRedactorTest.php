@@ -34,6 +34,7 @@ class UrlRedactorTest extends TestCase
             'password with a slash' => ['http://me:s3/cret@nas/', 'http://...'],
             'password with a question mark' => ['http://me:s3?cret@nas/', 'http://...'],
             'password with an at sign' => ['http://me:s3@cret@nas/', 'http://nas'],
+            'encoded user info' => ['http://me%3As3cret%40nas/', 'http://...'],
             'ipv6' => ['http://[fd00::1]:80/s3cret', 'http://[fd00::1]:80'],
             'two' => ['"http://a/s3cret", http://b/s3cret', '"http://a", http://b'],
             'apostrophe' => ["`GET http://nas/it's3cret?p=it's3cret` failed", '`GET http://nas` failed'],
