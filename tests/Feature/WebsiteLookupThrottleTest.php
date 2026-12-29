@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Http\Middleware\TrustProxies;
 use App\User;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
@@ -18,6 +19,9 @@ class WebsiteLookupThrottleTest extends TestCase
     protected function setUp(): void
     {
         parent::setUp();
+
+        // The client then has the address it names in X-Forwarded-For
+        TrustProxies::at('172.17.0.1');
 
         $this->seed();
     }
