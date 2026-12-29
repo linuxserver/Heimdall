@@ -69,7 +69,8 @@ abstract class SupportedApps
      *
      * @param $url
      * @param array $attrs
-     * @param array|bool|null $overridevars
+     * @param array|bool|null $overridevars Guzzle client options replacing the
+     *     defaults, except for the timeouts it leaves out
      * @param string|bool|null $overridemethod
      * @return ResponseInterface|null
      * @throws GuzzleException
@@ -80,12 +81,8 @@ abstract class SupportedApps
         $overridevars = null,
         $overridemethod = null
     ): ?ResponseInterface {
-        $vars = ($overridevars === null || $overridevars === false) ?
-         [
-            'http_errors' => false,
-            'timeout' => 15,
-            'connect_timeout' => 15,
-        ] : $overridevars;
+        $vars = is_array($overridevars) ? $overridevars : ['http_errors' => false];
+        $vars += ['timeout' => 15, 'connect_timeout' => 15];
 
         // Check global setting to skip TLS verification (useful for self-signed certificates)
         if (Setting::fetch('skip_tls_verification')) {
