@@ -38,7 +38,7 @@ class SearchController extends Controller
         }
 
         // If the query is empty, redirect to the provider's base URL
-        if (!$query || trim($query) === '') {
+        if (trim($query) === '') {
             return redirect($provider->url);
         }
 

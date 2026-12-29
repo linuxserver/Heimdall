@@ -145,6 +145,12 @@ class SearchAccessTest extends TestCase
         $this->get($roles ? '/' : self::SEARCH)->assertRedirect(route('login'));
     }
 
+    public function test_a_search_for_zero_is_a_search(): void
+    {
+        $this->get('/search?provider=google&q=0')->assertRedirect('https://www.google.com/search?q=0');
+        $this->get('/search?provider=google&q=+')->assertRedirect('https://www.google.com/search');
+    }
+
     public function test_typing_without_a_break_for_a_minute_stays_within_the_limit(): void
     {
         // The dashboard waits 300 ms for the next letter before it asks
