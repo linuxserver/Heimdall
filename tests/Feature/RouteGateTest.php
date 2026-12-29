@@ -34,10 +34,6 @@ class RouteGateTest extends TestCase
         'GET|HEAD login' => [],
         'POST login' => [],
         'POST logout' => [],
-        'GET|HEAD password/reset' => [],
-        'POST password/email' => [],
-        'GET|HEAD password/reset/{token}' => [],
-        'POST password/reset' => [],
         'GET|HEAD home' => [],
 
         // Search providers and app metadata, no stored items.

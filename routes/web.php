@@ -58,7 +58,7 @@ Route::get('titlecolour', function (Request $request) {
 Route::get('/search', [SearchController::class,'index'])->name('search');
 Route::get('/search/autocomplete', [SearchController::class,'autocomplete'])->name('search.autocomplete');
 
-Auth::routes(['register' => false]);
+Auth::routes(['register' => false, 'reset' => false]);
 
 Route::get('/home', [HomeController::class,'index'])->name('home');
 
