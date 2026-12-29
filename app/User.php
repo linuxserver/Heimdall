@@ -134,6 +134,20 @@ class User extends Authenticatable
     }
 
     /**
+     * Go to this user's dashboard because the visitor picked them.
+     *
+     * The session goes on under a new id. A request still running, such as one
+     * for live stats, would otherwise save it as it was before, with the user
+     * or even the login the visitor has just left.
+     */
+    public function switchTo(): void
+    {
+        session()->migrate(true);
+
+        $this->makeCurrent();
+    }
+
+    /**
      * The user whose dashboard this visitor sees: the one held in the session,
      * or the guest default. A visitor need not be logged in as them; see
      * isOpenToVisitor().

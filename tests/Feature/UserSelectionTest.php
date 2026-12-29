@@ -170,6 +170,38 @@ class UserSelectionTest extends TestCase
         $this->assertOnDashboardOf($this->member, $this->member, $browser);
     }
 
+    /**
+     * Ways to pick the user "open", as [method, whether there is a login].
+     */
+    public static function waysToPick(): array
+    {
+        return [
+            'leaving a login' => ['POST', true],
+            'without a login' => ['GET', false],
+        ];
+    }
+
+    #[DataProvider('waysToPick')]
+    public function test_a_request_still_running_does_not_undo_the_choice(string $method, bool $login): void
+    {
+        $browser = [];
+        if ($login) {
+            $browser = $this->logInWithForm($this->admin);
+        } else {
+            $this->browse($browser, 'GET', '/userselect/'.$this->member->id);
+        }
+        $sessions = session()->getHandler();
+        $id = $browser[config('session.cookie')];
+        $before = $sessions->read($id);
+        $this->assertNotEmpty($before);
+
+        $this->browse($browser, $method, '/userselect/'.$this->open->id)->assertRedirect(route('dash'));
+        // The other request ends, and saves the session as it was at its start
+        $sessions->write($id, $before);
+
+        $this->assertOnDashboardOf($this->open, null, $browser);
+    }
+
     public function test_a_login_is_only_switched_from_the_list_itself(): void
     {
         $browser = $this->logInWithForm($this->admin);

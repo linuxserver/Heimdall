@@ -51,7 +51,7 @@ class UserController extends Controller
             Auth::logoutCurrentDevice();
         }
 
-        $user->makeCurrent();
+        $user->switchTo();
 
         // A login that comes with every request is made now. The next page
         // would make it halfway, with the picked user's items already loaded.
