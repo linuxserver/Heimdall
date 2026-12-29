@@ -14,10 +14,13 @@ use Tests\Feature\Concerns\InteractsWithRoles;
 use Tests\TestCase;
 
 /**
- * Routes that change items, tags or settings take POST with a CSRF token,
- * so another site cannot trigger them with a link or an image tag in a
- * logged-in visitor's browser. The pages that call them submit forms or
- * post from JavaScript.
+ * Routes that change items, tags or settings, or end a login, take POST with
+ * a CSRF token, so another site cannot trigger them with a link or an image
+ * tag in a logged-in visitor's browser. The pages that call them submit forms
+ * or post from JavaScript.
+ *
+ * Two links do change something: userselect/{user} picks a user for a visitor
+ * without a login, and a valid autologin link logs its user in.
  */
 class StateChangingRoutesTest extends TestCase
 {
@@ -218,5 +221,42 @@ class StateChangingRoutesTest extends TestCase
 
         $response->assertSee('data-url="'.route('items.pintoggle', [$this->item->id, 'true', 0]).'"', false);
         $response->assertDontSee('href="'.route('items.pintoggle', [$this->item->id]).'"', false);
+    }
+
+    /**
+     * Logins
+     */
+
+    public static function linksThatKeepTheLogin(): array
+    {
+        return [
+            'user list' => ['userselect', 200],
+            'pick another user' => ['userselect/{other}', 302],
+            'unknown autologin link' => ['autologin/unknown', 302],
+        ];
+    }
+
+    #[DataProvider('linksThatKeepTheLogin')]
+    public function test_a_get_does_not_end_a_login(string $uri, int $status): void
+    {
+        $user = User::find(1);
+        $user->forceFill(['password' => bcrypt('secret'), 'remember_token' => 'token'])->save();
+        $this->actingAs($user);
+
+        $this->get(str_replace('{other}', User::factory()->create()->id, $uri))->assertStatus($status);
+
+        $this->assertAuthenticatedAs($user);
+        $this->assertSame('token', $user->fresh()->remember_token);
+        $this->assertSame(1, User::currentUser()->id);
+    }
+
+    public function test_switching_user_without_a_token_is_refused(): void
+    {
+        $user = User::find(1);
+        $this->actingAs($user)->checkCsrfTokens();
+
+        $this->post('userselect/'.User::factory()->create()->id)->assertStatus(419);
+
+        $this->assertAuthenticatedAs($user);
     }
 }

@@ -12,6 +12,8 @@ use JsonSerializable;
 use Symfony\Component\HttpFoundation\Response as SymfonyResponse;
 use Symfony\Component\HttpFoundation\ResponseHeaderBag;
 
+use function is_array;
+
 class Response extends SymfonyResponse
 {
     use ResponseTrait, Macroable {
@@ -23,13 +25,12 @@ class Response extends SymfonyResponse
      *
      * @param  mixed  $content
      * @param  int  $status
-     * @param  array  $headers
      *
      * @throws \InvalidArgumentException
      */
     public function __construct($content = '', $status = 200, array $headers = [])
     {
-        if (method_exists($this, 'setHeaders')) {
+        if (method_exists($this, 'setHeaders') || property_exists(SymfonyResponse::class, 'writingHeaders')) {
             parent::__construct('', $status, new ResponseHeaderBag($headers));
         } else {
             $this->headers = new ResponseHeaderBag($headers);
@@ -52,7 +53,6 @@ class Response extends SymfonyResponse
     /**
      * Set the content on the response.
      *
-     * @param  mixed  $content
      * @return $this
      *
      * @throws \InvalidArgumentException

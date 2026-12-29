@@ -11,11 +11,12 @@
 
 namespace Symfony\Component\Console\DependencyInjection;
 
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputInterface;
 use Symfony\Component\Console\Input\RawInputInterface;
 use Symfony\Component\Console\Output\OutputInterface;
 use Symfony\Component\DependencyInjection\Attribute\Autowire;
-use Symfony\Component\DependencyInjection\Attribute\AutowireCallable;
+use Symfony\Component\DependencyInjection\Attribute\AutowireInline;
 use Symfony\Component\DependencyInjection\Attribute\Target;
 use Symfony\Component\DependencyInjection\ChildDefinition;
 use Symfony\Component\DependencyInjection\Compiler\CompilerPassInterface;
@@ -66,6 +67,17 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
             $commandTags = $container->getDefinition($id)->getTag('console.command');
             $manualArguments = [];
 
+            // the class-level name prefixes the names declared on methods, as in AddConsoleCommandPass
+            $prefix = null;
+            foreach ($commandTags as $commandTag) {
+                if ('__invoke' === ($commandTag['method'] ?? '__invoke')) {
+                    $prefix = $commandTag['command'] ?? null;
+                    break;
+                }
+            }
+            $prefix ??= ($r->getAttributes(AsCommand::class)[0] ?? null)?->newInstance()->name;
+            $prefix = explode('|', ltrim($prefix ?? '', '|'))[0];
+
             // Validate and collect explicit per-arguments service references
             foreach ($tags as $attributes) {
                 if (!isset($attributes['argument']) && !isset($attributes['id'])) {
@@ -82,12 +94,6 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
             }
 
             foreach ($commandTags as $commandTag) {
-                $commandName = $commandTag['command'] ?? null;
-
-                if (!$commandName) {
-                    continue;
-                }
-
                 $methodName = $commandTag['method'] ?? '__invoke';
 
                 if (!$r->hasMethod($methodName)) {
@@ -95,6 +101,22 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
                 }
 
                 $method = $r->getMethod($methodName);
+                $attribute = $method->getAttributes(AsCommand::class)[0] ?? null;
+                if ('__invoke' === $methodName) {
+                    $attribute ??= $method->getDeclaringClass()->getAttributes(AsCommand::class)[0] ?? null;
+                }
+
+                // Command::run() resolves aliases and abbreviations before ServiceValueResolver looks up the locator.
+                $commandName = explode('|', ltrim($commandTag['command'] ?? $attribute?->newInstance()->name ?? '', '|'))[0];
+
+                if (!$commandName) {
+                    continue;
+                }
+
+                if ('__invoke' !== $methodName && '' !== $prefix) {
+                    $commandName = $prefix.':'.$commandName;
+                }
+
                 $arguments = [];
                 $erroredIds = 0;
 
@@ -127,7 +149,7 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
                         $arguments[$p->name] = $bindingValue;
 
                         continue;
-                    } elseif (!$autowire || (!($autowireAttributes = $p->getAttributes(Autowire::class, \ReflectionAttribute::IS_INSTANCEOF)) && (!$type || '\\' !== $target[0]))) {
+                    } elseif (!$autowire || (!($autowireAttributes = $p->getAttributes(Autowire::class, \ReflectionAttribute::IS_INSTANCEOF)) && (!$type || !\in_array($target[0], ['\\', '('], true)))) {
                         continue;
                     } elseif (!$autowireAttributes && is_subclass_of($type, \UnitEnum::class)) {
                         // Do not attempt to register enum typed arguments if not already present in bindings
@@ -145,7 +167,7 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
                         $attribute = $autowireAttributes[0]->newInstance();
                         $value = $parameterBag->resolveValue($attribute->value);
 
-                        if ($attribute instanceof AutowireCallable) {
+                        if ($attribute instanceof AutowireInline) {
                             $arguments[$p->name] = $attribute->buildDefinition($value, $type, $p);
                         } elseif ($value instanceof Reference) {
                             $arguments[$p->name] = $type ? new TypedReference($value, $type, $invalidBehavior, $p->name) : new Reference($value, $invalidBehavior);
@@ -159,7 +181,9 @@ final class RegisterCommandArgumentLocatorsPass implements CompilerPassInterface
                         continue;
                     }
 
-                    if ($type && !$p->isOptional() && !$p->allowsNull() && !class_exists($type) && !interface_exists($type, false)) {
+                    $types = $type ? array_diff(preg_split('/[()|&]++/', $type, -1, \PREG_SPLIT_NO_EMPTY), ['int', 'string', 'array', 'bool', 'float', 'iterable', 'object', 'callable', 'null']) : [];
+
+                    if ($types && !$p->isOptional() && !$p->allowsNull() && $types !== array_filter($types, static fn ($t) => class_exists($t) || interface_exists($t, false))) {
                         $message = \sprintf('Cannot determine command argument for "%s::%s()": the $%s argument is type-hinted with the non-existent class or interface: "%s".', $class, $method->name, $p->name, $type);
 
                         // See if the type-hint lives in the same namespace as the command

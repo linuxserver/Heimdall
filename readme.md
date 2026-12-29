@@ -241,6 +241,8 @@ Restart the container and the Enhanced apps should now be able to access your lo
 
 By default, Heimdall blocks requests to private or reserved IP addresses to mitigate potential security risks such as Server-Side Request Forgery (SSRF). This applies to every URL a user supplies that Heimdall fetches server-side: the website lookup used by the add-item form and icon URLs. The check runs on the initial URL and again on every redirect it returns, so a public address cannot bounce the request to an internal one. You can enable access to internal IPs by setting the `ALLOW_INTERNAL_REQUESTS` environment variable in your `.env` file.
 
+The certificate of an `https` address is checked for these requests. It is not when `ALLOW_INTERNAL_REQUESTS` is `true`, or when *Skip TLS Verification* is on in the settings.
+
 ### Steps to Enable Internal IP Requests
 1. Open your `.env` file located in the root directory of your Heimdall installation.
 2. Add the following line:
@@ -260,11 +262,27 @@ By default, Heimdall blocks requests to private or reserved IP addresses to miti
    ```
 
 ### Default Behavior
-If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error.
+If the `ALLOW_INTERNAL_REQUESTS` variable is not set or is set to `false`, Heimdall will block requests to private or reserved IP addresses and return a `403 Forbidden` error. Addresses in `100.64.0.0/10`, which Tailscale uses, are not blocked, except for the metadata address of Alibaba Cloud (`100.100.100.200`).
 
 ### Important Notes
 - Enabling internal IP requests may expose your application to SSRF risks if your Heimdall instance is accessible from the internet. Ensure your instance is properly secured and not publicly accessible.
 - Use this feature only if you trust the internal network and understand the security implications.
+
+## Block Internal App Requests
+
+`ALLOW_INTERNAL_REQUESTS` is not about Enhanced apps. Those usually run on your own network, so by default they can use private, LAN, loopback and Docker addresses. Link-local addresses (`169.254.0.0/16`, `fe80::/10`) and the metadata addresses of the large cloud providers, such as `fd00:ec2::254` and `100.100.100.200`, are always refused, also when a redirect leads there. With rootless Podman, `host.containers.internal` can be a link-local address (`169.254.1.2`): use the LAN address of the host for apps that run on it.
+
+If all your Enhanced apps are on public addresses, you can refuse the private ones for apps as well:
+
+```env
+BLOCK_INTERNAL_APP_REQUESTS=true
+```
+
+Apps on your network then no longer show live stats, and testing their configuration says that the request was blocked.
+
+A few apps have HTTP code of their own, which these checks do not cover.
+
+When Heimdall uses a proxy (`HTTPS_PROXY` and the like), the proxy decides which address a name has. Heimdall can then only check the addresses it finds for that name itself. With `BLOCK_INTERNAL_APP_REQUESTS=true` it refuses a name it finds no address for.
 
 ## Running offline
 The apps list is hosted on github, you have a couple of options if you want to run without a connection to the outside world:

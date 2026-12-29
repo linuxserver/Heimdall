@@ -61,9 +61,7 @@ final class AdjacentTextMerger
         $node = $fromNode;
         while ($node !== null) {
             if ($node instanceof Text) {
-                if ($first === null) {
-                    $first = $node;
-                }
+                $first ??= $node;
 
                 $last = $node;
             } else {

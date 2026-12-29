@@ -12,6 +12,10 @@ use Illuminate\Database\Schema\MySqlSchemaState;
 use Illuminate\Filesystem\Filesystem;
 use Illuminate\Support\Str;
 use PDO;
+use RuntimeException;
+
+use function call_user_func;
+use function is_null;
 
 class MySqlConnection extends Connection
 {
@@ -90,7 +94,7 @@ class MySqlConnection extends Connection
      */
     protected function setWorkload($workload)
     {
-        $this->run("set workload = '{$workload}'", [], function ($query) {
+        $this->run("set workload = '{$workload}'", [], function ($query): bool {
             if ($this->pretending()) {
                 return true;
             }
@@ -123,7 +127,6 @@ class MySqlConnection extends Connection
     /**
      * Determine if the given database exception was caused by a unique constraint violation.
      *
-     * @param  \Exception  $exception
      * @return bool
      */
     protected function isUniqueConstraintError(Exception $exception)
@@ -134,7 +137,6 @@ class MySqlConnection extends Connection
     /**
      * Extract the index that caused a unique constraint violation.
      *
-     * @param  Exception  $exception
      * @return array{index: string|null, columns: list<string>}
      */
     protected function parseUniqueConstraintViolation(Exception $exception): array
@@ -180,14 +182,62 @@ class MySqlConnection extends Connection
 
     /**
      * Get the server version for the connection.
-     *
-     * @return string
      */
     public function getServerVersion(): string
     {
         return str_contains($version = parent::getServerVersion(), 'MariaDB')
             ? Str::between($version, '5.5.5-', '-MariaDB')
             : $version;
+    }
+
+    /**
+     * Get the ID of the last committed transaction.
+     *
+     * @return string
+     *
+     * @throws \RuntimeException
+     */
+    public function getLastCommitId()
+    {
+        $gtid = $this->usingWritePdo(fn () => $this->selectOne('select @@log_bin as log_bin, @@global.gtid_mode as mode, @@global.gtid_executed as executed'));
+
+        if (! $gtid->log_bin || $gtid->mode !== 'ON') {
+            throw new RuntimeException("The MySQL configuration 'log_bin = ON' and 'gtid_mode = ON' are required to retrieve the last commit ID.");
+        }
+
+        return $gtid->executed;
+    }
+
+    /**
+     * Calculate the commit ID for a set of commit IDs that includes all of them.
+     *
+     * @param  string[]  $values
+     * @return string
+     *
+     * @throws \RuntimeException
+     */
+    public function mergeCommitIds(array $values)
+    {
+        if ($values === []) {
+            throw new RuntimeException("The list of commit IDs can't be empty.");
+        }
+
+        // Normalize the joined GTID sets with gtid_subtract to keep the result as small as possible...
+        return $this->scalar("select gtid_subtract(?, '')", [implode(',', $values)]);
+    }
+
+    /**
+     * Determine if the given commit ID has been applied.
+     *
+     * @return bool
+     */
+    public function hasCommitId(string $value, int $wait = 0)
+    {
+        if ($wait <= 0) {
+            return (bool) $this->scalar('select gtid_subset(?, @@global.gtid_executed)', [$value]);
+        }
+
+        return (int) $this->scalar('select wait_for_executed_gtid_set(?, ?)', [$value, $wait]) === 0;
     }
 
     /**
@@ -227,8 +277,6 @@ class MySqlConnection extends Connection
     /**
      * Get the schema state for the connection.
      *
-     * @param  \Illuminate\Filesystem\Filesystem|null  $files
-     * @param  callable|null  $processFactory
      * @return \Illuminate\Database\Schema\MySqlSchemaState
      */
     public function getSchemaState(?Filesystem $files = null, ?callable $processFactory = null)

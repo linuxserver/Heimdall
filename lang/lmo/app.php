@@ -191,6 +191,7 @@ return [
     'breadcrumb.trash' => 'Rud',
 
     'user.user_list' => 'Utent',
+    'user.log_out' => 'Va foeura',
 
     'user.add_user' => 'Sgionta utent',
 

@@ -18,7 +18,6 @@ use WebSocket\Configuration;
 use WebSocket\Exception\CloseException;
 use WebSocket\Trait\{
     ConfigurationTrait,
-    OpcodeTrait,
     StringableTrait
 };
 
@@ -29,7 +28,6 @@ use WebSocket\Trait\{
 class FrameHandler implements LoggerAwareInterface, Stringable
 {
     use ConfigurationTrait;
-    use OpcodeTrait;
     use StringableTrait;
 
     private const SCOPE = 'frame-handler';
@@ -75,9 +73,7 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         $rsv3 = (bool)($byte1 & 0b00010000);
 
         // Parse opcode
-        $opcodeInt = $byte1 & 0b00001111;
-        $opcodeInts = array_flip(self::$opcodes);
-        $opcode = array_key_exists($opcodeInt, $opcodeInts) ? $opcodeInts[$opcodeInt] : strval($opcodeInt);
+        $opcode = $byte1 & 0b00001111;
 
         // Masking bit
         $masked = (bool)($byte2 & 0b10000000);
@@ -90,9 +86,11 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         if ($payloadLength > 125) {
             if ($payloadLength === 126) {
                 $data = $this->read(2); // 126: Payload length is a 16-bit unsigned int
+                /** @var int $payloadLength */
                 $payloadLength = current($this->unpack('n', $data));
             } else {
                 $data = $this->read(8); // 127: Payload length is a 64-bit unsigned int
+                /** @var int $payloadLength */
                 $payloadLength = current($this->unpack('J', $data));
             }
         }
@@ -100,6 +98,10 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         // Get masking key.
         if ($masked) {
             $maskingKey = $this->read(4);
+        }
+
+        if (!$this->canAssignMemory($payloadLength)) {
+            throw new RuntimeException("Can not read frame of {$payloadLength} bytes, would exhaust memory ");
         }
 
         // Get the actual payload, if any (might not be for e.g. close frames).
@@ -144,7 +146,7 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         $byte1 |= $frame->getRsv1() ? 0b01000000 : 0b00000000; // RSV1 bit.
         $byte1 |= $frame->getRsv2() ? 0b00100000 : 0b00000000; // RSV2 bit.
         $byte1 |= $frame->getRsv3() ? 0b00010000 : 0b00000000; // RSV3 bit.
-        $byte1 |= self::$opcodes[$frame->getOpcode()]; // Set opcode.
+        $byte1 |= $frame->getOpcode(); // Set opcode.
         $data .= pack('C', $byte1);
 
         $byte2 = $this->pushMasked ? 0b10000000 : 0b00000000; // Masking bit marker.
@@ -201,7 +203,7 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         $read = 0;
         while ($read < $length) {
             /** @var int<1, max> $readLength */
-            $readLength = $length - $read;
+            $readLength = min($length - $read, 8192);
             $got = $this->stream->read($readLength);
             if (empty($got)) {
                 throw new RuntimeException('Empty read; connection dead?');
@@ -232,5 +234,12 @@ class FrameHandler implements LoggerAwareInterface, Stringable
         /** @var array<int> $result */
         $result = unpack($format, $string);
         return $result;
+    }
+
+    private function canAssignMemory(int $bytes): bool
+    {
+        $limit = ini_parse_quantity(ini_get('memory_limit'));
+        $usage = memory_get_usage(true);
+        return $limit < 0 || ($limit - $usage) >= $bytes;
     }
 }

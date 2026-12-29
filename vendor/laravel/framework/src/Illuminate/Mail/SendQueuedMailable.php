@@ -15,9 +15,13 @@ use Illuminate\Queue\Attributes\FailOnTimeout;
 use Illuminate\Queue\Attributes\MaxExceptions;
 use Illuminate\Queue\Attributes\Queue as QueueAttribute;
 use Illuminate\Queue\Attributes\ReadsQueueAttributes;
+use Illuminate\Queue\Attributes\RetryFor;
 use Illuminate\Queue\Attributes\Timeout;
 use Illuminate\Queue\Attributes\Tries;
 use Illuminate\Queue\InteractsWithQueue;
+use Illuminate\Support\Carbon;
+
+use function is_null;
 
 class SendQueuedMailable
 {
@@ -79,8 +83,6 @@ class SendQueuedMailable
 
     /**
      * Create a new job instance.
-     *
-     * @param  \Illuminate\Contracts\Mail\Mailable  $mailable
      */
     public function __construct(MailableContract $mailable)
     {
@@ -106,7 +108,6 @@ class SendQueuedMailable
     /**
      * Handle the queued job.
      *
-     * @param  \Illuminate\Contracts\Mail\Factory  $factory
      * @return void
      */
     public function handle(MailFactory $factory)
@@ -138,7 +139,9 @@ class SendQueuedMailable
     public function retryUntil()
     {
         if (! method_exists($this->mailable, 'retryUntil') && ! isset($this->mailable->retryUntil)) {
-            return;
+            $retryFor = $this->getAttributeValue($this->mailable, RetryFor::class);
+
+            return is_null($retryFor) ? null : Carbon::now()->addSeconds($retryFor);
         }
 
         return $this->mailable->retryUntil ?? $this->mailable->retryUntil();
@@ -164,13 +167,11 @@ class SendQueuedMailable
      */
     public function displayName()
     {
-        return get_class($this->mailable);
+        return $this->mailable::class;
     }
 
     /**
      * Prepare the instance for cloning.
-     *
-     * @return void
      */
     public function __clone()
     {

@@ -4,6 +4,7 @@ namespace Illuminate\Support;
 
 use ArrayAccess;
 use ArrayIterator;
+use Collator;
 use Illuminate\Contracts\Support\CanBeEscapedWhenCastToString;
 use Illuminate\Support\Traits\EnumeratesValues;
 use Illuminate\Support\Traits\Macroable;
@@ -12,6 +13,20 @@ use InvalidArgumentException;
 use SortDirection;
 use stdClass;
 use Traversable;
+
+use function array_key_exists;
+use function array_slice;
+use function count;
+use function func_get_args;
+use function func_num_args;
+use function in_array;
+use function is_array;
+use function is_bool;
+use function is_callable;
+use function is_float;
+use function is_null;
+use function is_object;
+use function is_string;
 
 /**
  * @template TKey of array-key
@@ -137,7 +152,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
         $floats = [];
 
-        $collection->each(function ($value) use ($counts, &$floats) {
+        $collection->each(function ($value) use ($counts, &$floats): void {
             if (is_float($value)) {
                 $floats[$key = (string) $value] = $value;
             } else {
@@ -151,7 +166,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
         $highestValue = $sorted->last();
 
-        return $sorted->filter(fn ($value) => $value == $highestValue)
+        return $sorted->filter(fn ($value): bool => $value == $highestValue)
             ->sort()->keys()->map(fn ($key) => is_string($key) ? $floats[$key] ?? $key : $key)->all();
     }
 
@@ -226,7 +241,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
     public function containsStrict($key, $value = null)
     {
         if (func_num_args() === 2) {
-            return $this->contains(fn ($item) => data_get($item, $key) === $value);
+            return $this->contains(fn ($item): bool => data_get($item, $key) === $value);
         }
 
         if ($this->useAsCallable($key)) {
@@ -360,15 +375,16 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
     {
         $items = $this->map($this->valueRetriever($callback));
 
-        $uniqueItems = $items->unique(null, $strict);
+        $uniqueItems = array_values($items->unique(null, $strict)->all());
+        $index = 0;
 
         $compare = $this->duplicateComparator($strict);
 
         $duplicates = $this->newInstance();
 
         foreach ($items as $key => $value) {
-            if ($uniqueItems->isNotEmpty() && $compare($value, $uniqueItems->first())) {
-                $uniqueItems->shift();
+            if (array_key_exists($index, $uniqueItems) && $compare($value, $uniqueItems[$index])) {
+                $index++;
             } else {
                 $duplicates[$key] = $value;
             }
@@ -399,10 +415,10 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
     protected function duplicateComparator($strict)
     {
         if ($strict) {
-            return fn ($a, $b) => $a === $b;
+            return fn ($a, $b): bool => $a === $b;
         }
 
-        return fn ($a, $b) => $a == $b;
+        return fn ($a, $b): bool => $a == $b;
     }
 
     /**
@@ -743,7 +759,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      * Determine if the collection contains exactly one item. If a callback is provided, determine if exactly one item matches the condition.
      *
      * @param  (callable(TValue, TKey): bool)|null  $callback
-     * @return bool
      *
      * @deprecated 12.49.0 Use the `hasSole()` method instead.
      */
@@ -756,7 +771,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      * Determine if the collection contains multiple items.
      *
      * @param  (callable(TValue, TKey): bool)|null  $callback
-     * @return bool
      *
      * @deprecated 12.50.0 Use the `hasMany()` method instead.
      */
@@ -866,9 +880,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
 
             $value = reset($pair);
 
-            if (! isset($dictionary[$key])) {
-                $dictionary[$key] = [];
-            }
+            $dictionary[$key] ??= [];
 
             $dictionary[$key][] = $value;
         }
@@ -921,7 +933,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
     /**
      * Multiply the items in the collection by the multiplier.
      *
-     * @param  int  $multiplier
      * @return static
      */
     public function multiply(int $multiplier)
@@ -1177,7 +1188,7 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
             return Arr::random($this->items);
         }
 
-        if (is_callable($number)) {
+        if ($this->useAsCallable($number)) {
             return $this->newInstance(Arr::random($this->items, $number($this), $preserveKeys));
         }
 
@@ -1492,7 +1503,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      * @param  (callable(TValue, TKey): bool)|string|null  $key
      * @param  mixed  $operator
      * @param  mixed  $value
-     * @return bool
      */
     public function hasSole($key = null, $operator = null, $value = null): bool
     {
@@ -1651,7 +1661,10 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
     {
         $items = $this->items;
 
-        uasort($items, function ($a, $b) use ($comparisons, $options) {
+        $php86 = version_compare(PHP_VERSION, '8.6.0', '>=');
+        $sortLocaleString = $php86 === true ? 5 : SORT_LOCALE_STRING;
+
+        uasort($items, function ($a, $b) use ($comparisons, $options, $php86, $sortLocaleString) {
             foreach ($comparisons as $comparison) {
                 $comparison = Arr::wrap($comparison);
 
@@ -1683,7 +1696,9 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
                             SORT_NUMERIC => (float) $values[0] <=> (float) $values[1],
                             SORT_STRING => strcmp($values[0], $values[1]),
                             SORT_NATURAL => strnatcmp((string) $values[0], (string) $values[1]),
-                            SORT_LOCALE_STRING => strcoll($values[0], $values[1]),
+                            $sortLocaleString => $php86 === true
+                                ? Collator::create('')->compare($values[0], $values[1])
+                                : strcoll($values[0], $values[1]),
                             default => $values[0] <=> $values[1],
                         };
                     }
@@ -1872,6 +1887,20 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
             return $this->newInstance(array_unique($this->items, SORT_REGULAR));
         }
 
+        if ($key === null && $strict === true) {
+            $canUseFastPath = true;
+            foreach ($this->items as $item) {
+                if (! is_string($item)) {
+                    $canUseFastPath = false;
+                    break;
+                }
+            }
+
+            if ($canUseFastPath) {
+                return new static(array_unique($this->items, SORT_STRING));
+            }
+        }
+
         $callback = $this->valueRetriever($key);
 
         $exists = [];
@@ -1987,7 +2016,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      * Determine if an item exists at an offset.
      *
      * @param  TKey  $offset
-     * @return bool
      */
     public function offsetExists($offset): bool
     {
@@ -2010,7 +2038,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      *
      * @param  TKey|null  $offset
      * @param  TValue  $value
-     * @return void
      */
     public function offsetSet($offset, $value): void
     {
@@ -2025,7 +2052,6 @@ class Collection implements ArrayAccess, CanBeEscapedWhenCastToString, Enumerabl
      * Unset the item at a given offset.
      *
      * @param  TKey  $offset
-     * @return void
      */
     public function offsetUnset($offset): void
     {

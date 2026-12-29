@@ -20,17 +20,28 @@
         "egulias/email-validator": "^2.1.10|^3|^4",
         "psr/event-dispatcher": "^1",
         "psr/log": "^1|^2|^3",
+        "symfony/deprecation-contracts": "^2.5|^3",
         "symfony/event-dispatcher": "^7.4|^8.0",
-        "symfony/mime": "^7.4|^8.0",
+        "symfony/mime": "^8.2",
         "symfony/service-contracts": "^2.5|^3"
     },
     "require-dev": {
-        "symfony/console": "^7.4|^8.0",
+        "symfony/clock": "^7.4|^8.0",
+        "symfony/config": "^8.2",
+        "symfony/console": "^8.2",
+        "symfony/dependency-injection": "^8.2",
         "symfony/http-client": "^7.4|^8.0",
+        "symfony/http-kernel": "^7.4|^8.0",
         "symfony/messenger": "^7.4|^8.0",
-        "symfony/twig-bridge": "^7.4|^8.0"
+        "symfony/process": "^7.4|^8.0",
+        "symfony/rate-limiter": "^7.4|^8.0",
+        "symfony/twig-bridge": "^7.4|^8.0",
+        "symfony/webhook": "^8.2"
     },
     "conflict": {
+        "symfony/config": "<8.2",
+        "symfony/console": "<8.2",
+        "symfony/dependency-injection": "<8.2",
         "symfony/http-client-contracts": "<2.5"
     },
     "autoload": {

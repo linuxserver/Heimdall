@@ -7,8 +7,8 @@ namespace GuzzleHttp\Promise;
 /**
  * A promise that has been rejected.
  *
- * Thenning off of this promise will invoke the onRejected callback
- * immediately and ignore other callbacks.
+ * Thenning off of this promise queues the onRejected callback on the task queue
+ * and ignores other callbacks.
  *
  * @final
  */
@@ -43,12 +43,14 @@ class RejectedPromise implements PromiseInterface
         $reason = $this->reason;
         $p = new Promise([$queue, 'run']);
         $queue->add(static function () use ($p, $reason, $onRejected): void {
-            if (State::isPending($p)) {
-                try {
+            try {
+                if (State::isPending($p)) {
                     // Return a resolved promise if onRejected does not throw.
                     $p->resolve($onRejected($reason));
-                } catch (\Throwable $e) {
-                    // onRejected threw, so return a rejected promise.
+                }
+            } catch (\Throwable $e) {
+                // onRejected threw, so return a rejected promise.
+                if (State::isPending($p)) {
                     $p->reject($e);
                 }
             }

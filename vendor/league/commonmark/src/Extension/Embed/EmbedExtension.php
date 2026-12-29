@@ -21,12 +21,15 @@ use Nette\Schema\Expect;
 
 final class EmbedExtension implements ConfigurableExtensionInterface
 {
+    private const DEFAULT_MAX_EMBEDS = 20;
+
     public function configureSchema(ConfigurationBuilderInterface $builder): void
     {
         $builder->addSchema('embed', Expect::structure([
             'adapter' => Expect::type(EmbedAdapterInterface::class),
             'allowed_domains' => Expect::arrayOf('string')->default([]),
             'fallback' => Expect::anyOf('link', 'remove')->default('link'),
+            'max_embeds' => Expect::anyOf(Expect::int()->min(0), Expect::null())->default(self::DEFAULT_MAX_EMBEDS),
         ]));
     }
 
@@ -34,6 +37,12 @@ final class EmbedExtension implements ConfigurableExtensionInterface
     {
         $adapter = $environment->getConfiguration()->get('embed.adapter');
         \assert($adapter instanceof EmbedAdapterInterface);
+
+        // Applied before the domain filter wraps the adapter, so that only allowed embeds count towards the limit
+        $maxEmbeds = $environment->getConfiguration()->get('embed.max_embeds');
+        if ($maxEmbeds !== null) {
+            $adapter = new LimitingAdapter($adapter, $maxEmbeds);
+        }
 
         $allowedDomains = $environment->getConfiguration()->get('embed.allowed_domains');
         if ($allowedDomains !== []) {

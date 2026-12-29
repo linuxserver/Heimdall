@@ -169,7 +169,9 @@ class PublicFrontTest extends TestCase
 
         foreach (['folders', 'categories'] as $mode) {
             $this->flushSession();
-            $this->open('/', $mode);
+            Setting::where('key', 'treat_tags_as')->update(['value' => $mode]);
+            // The page is all theirs, not a mix with that of the public user
+            $this->get('/')->assertOk()->assertSee('id="taglist"', false)->assertDontSee('Jellyfin');
             $this->assertAuthenticatedAs($other);
             Auth::logout();
         }
@@ -288,8 +290,7 @@ class PublicFrontTest extends TestCase
         $this->unpinned->update(['pinned' => 1, 'class' => $this->installAppClass(PublicFrontTestSearchApp::class, 'PublicFrontTestSearchApp')]);
         $search = route('search', ['provider' => $this->unpinned->id, 'q' => 'q']);
 
-        $this->get($search)->assertNotFound();
-        $this->get(route('search', ['provider' => 'google', 'q' => 'q']))->assertRedirect();
+        $this->get($search)->assertRedirect(route('login'));
 
         $this->actingAs($this->user)->get($search)->assertOk()->assertSee('results');
     }

@@ -124,6 +124,7 @@ return [
     'breadcrumb.trash' => '回收站',
 
     'user.user_list' => '用户',
+    'user.log_out' => '退出登录',
     'user.add_user' => '增加用户',
     'user.username' => '用户名',
     'user.avatar' => '头像',

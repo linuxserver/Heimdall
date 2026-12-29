@@ -19,6 +19,7 @@ use Carbon\Exceptions\InvalidCastException;
 use Carbon\Exceptions\InvalidIntervalException;
 use Carbon\Exceptions\InvalidPeriodDateException;
 use Carbon\Exceptions\InvalidPeriodParameterException;
+use Carbon\Exceptions\LocalSettingSafetyException;
 use Carbon\Exceptions\NotACarbonClassException;
 use Carbon\Exceptions\NotAPeriodException;
 use Carbon\Exceptions\PeriodFilterSafetyException;
@@ -560,6 +561,12 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
      */
     protected static function addMissingParts(string $source, string $target): string
     {
+        // A date never needs more than a few dozen characters; a longer target would only
+        // build a pattern PCRE refuses to compile, emitting a warning on the way.
+        if (\strlen($target) > 255) {
+            return $target;
+        }
+
         $pattern = '/'.preg_replace('/\d+/', '[0-9]+', preg_quote($target, '/')).'$/';
 
         $result = preg_replace($pattern, $target, $source, 1, $count);
@@ -1616,11 +1623,15 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
     {
         if (!method_exists($className, 'instance')) {
             if (is_a($className, DatePeriod::class, true)) {
+                $end = $this->getEndDate();
+
                 return new $className(
                     $this->rawDate($this->getStartDate()),
                     $this->getDateInterval(),
-                    $this->getEndDate() ? $this->rawDate($this->getIncludedEndDate()) : $this->getRecurrences(),
-                    $this->isStartExcluded() ? DatePeriod::EXCLUDE_START_DATE : 0,
+                    $end ? $this->rawDate($this->getIncludedEndDate()) : $this->getRecurrences(),
+                    ($this->isStartExcluded() ? DatePeriod::EXCLUDE_START_DATE : 0) |
+                    // Since PHP 8.2, DatePeriod can include this end date instead of stopping before it
+                    ($end && \defined('DatePeriod::INCLUDE_END_DATE') ? DatePeriod::INCLUDE_END_DATE : 0),
                 );
             }
 
@@ -2378,6 +2389,13 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
 
     public function __unserialize(array $data): void
     {
+        // Setters return a modified copy once an immutable period is constructed,
+        // so the flag is only restored after the values are set on the current instance.
+        // Filtered before anything else so the parent::__unserialize() fallback also gets safe data.
+        $data = LocalSettingSafetyException::filter($data, static::class);
+        $constructed = $this->constructed;
+        $this->constructed = false;
+
         try {
             $values = array_combine(
                 array_map(
@@ -2386,6 +2404,10 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
                 ),
                 $data,
             );
+
+            if (\is_bool($values['constructed'] ?? null)) {
+                $constructed = $values['constructed'];
+            }
 
             if (isset($values['dateClass'])) {
                 NotACarbonClassException::expectCarbonInterface($values['dateClass']);
@@ -2434,7 +2456,7 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
                     'start' => 'startDate',
                     'interval' => $this->setDateInterval(...),
                     'end' => 'endDate',
-                    'key' => null,
+                    'key', 'constructed' => null,
                     'include_start_date' => function (bool $included): void {
                         $this->excludeStartDate(!$included);
                     },
@@ -2448,7 +2470,7 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
                     continue;
                 }
 
-                if (\is_callable($property)) {
+                if ($property instanceof Closure) {
                     $property($value);
 
                     continue;
@@ -2484,6 +2506,8 @@ class CarbonPeriod extends DatePeriodBase implements Countable, JsonSerializable
 
             parent::__unserialize($data);
             // @codeCoverageIgnoreEnd
+        } finally {
+            $this->constructed = $constructed;
         }
     }
 

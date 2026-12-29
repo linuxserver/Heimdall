@@ -13,20 +13,25 @@ namespace Symfony\Component\HttpKernel\Controller\ArgumentResolver;
 
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpKernel\Attribute\MapQueryParameter;
+use Symfony\Component\HttpKernel\Controller\SourceValueResolverInterface;
 use Symfony\Component\HttpKernel\Controller\ValueResolverInterface;
 use Symfony\Component\HttpKernel\ControllerMetadata\ArgumentMetadata;
 use Symfony\Component\HttpKernel\Exception\HttpException;
+use Symfony\Component\HttpKernel\Exception\NearMissValueResolverException;
 use Symfony\Component\Uid\AbstractUid;
 
 /**
  * Resolve arguments of type: array, string, int, float, bool, \BackedEnum from query parameters.
+ *
+ * Arguments of any other class type are staged in the request attributes so that a type-aware
+ * resolver further down the chain can convert them.
  *
  * @author Ruud Kamphuis <ruud@ticketswap.com>
  * @author Nicolas Grekas <p@tchwork.com>
  * @author Mateusz Anders <anders_mateusz@outlook.com>
  * @author Ionut Enache <i.ovidiuenache@yahoo.com>
  */
-final class QueryParameterValueResolver implements ValueResolverInterface
+final class QueryParameterValueResolver implements ValueResolverInterface, SourceValueResolverInterface
 {
     public function resolve(Request $request, ArgumentMetadata $argument): array
     {
@@ -80,6 +85,24 @@ final class QueryParameterValueResolver implements ValueResolverInterface
             $type = 'uid';
         }
 
+        if (null === $uidType
+            && null !== $type
+            && !$argument->isVariadic()
+            && !\in_array($type, ['array', 'string', 'int', 'float', 'bool'], true)
+            && !is_subclass_of($type, \BackedEnum::class)
+            && (class_exists($type) || interface_exists($type))
+        ) {
+            if (\is_array($value)) {
+                throw HttpException::fromStatusCode($validationFailedCode, \sprintf('Invalid query parameter "%s".', $name));
+            }
+
+            // Stage the raw value under the argument name so that a resolver able to build this type,
+            // such as DateTimeValueResolver or EntityValueResolver, picks it up from the attributes.
+            $request->attributes->set($argument->getName(), $value);
+
+            throw new NearMissValueResolverException(\sprintf('#[MapQueryParameter] cannot build controller argument "$%s" of type "%s" by itself; no resolver converted the staged value.', $argument->getName(), $type));
+        }
+
         $enumType = null;
         $filter = match ($type) {
             'array' => \FILTER_DEFAULT,
@@ -98,7 +121,11 @@ final class QueryParameterValueResolver implements ValueResolverInterface
         $value = filter_var($value, $attribute->filter ?? $filter, $options);
 
         if (null !== $enumType && null !== $value) {
-            $enumFrom = static function ($value) use ($type) {
+            $enumFrom = static function ($value) use ($type, $enumType) {
+                if ('int' === $enumType && \is_string($value)) {
+                    $value = filter_var($value, \FILTER_VALIDATE_INT, \FILTER_NULL_ON_FAILURE);
+                }
+
                 if (!\is_string($value) && !\is_int($value)) {
                     return null;
                 }
@@ -113,8 +140,20 @@ final class QueryParameterValueResolver implements ValueResolverInterface
             $value = \is_array($value) ? array_map($enumFrom, $value) : $enumFrom($value);
         }
 
-        if (null !== $uidType) {
-            $value = \is_array($value) ? array_map([$uidType, 'fromString'], $value) : $uidType::fromString($value);
+        if (null !== $uidType && null !== $value) {
+            $uidFrom = static function ($value) use ($uidType) {
+                if (!\is_string($value)) {
+                    return null;
+                }
+
+                try {
+                    return $uidType::fromString($value);
+                } catch (\InvalidArgumentException) {
+                    return null;
+                }
+            };
+
+            $value = \is_array($value) ? array_map($uidFrom, $value) : $uidFrom($value);
         }
 
         if (null === $value && !($attribute->flags & \FILTER_NULL_ON_FAILURE)) {

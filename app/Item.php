@@ -155,8 +155,7 @@ class Item extends Model
     /**
      * Whether the visitor may know of this item or tag, as in
      * scopeShownToVisitor(), for the pages a visitor can open. The home tag is
-     * the dashboard itself. The web server's login is only taken on when a
-     * page is output, so views ask this instead of the controller.
+     * the dashboard itself.
      */
     public function isShownToVisitor(): bool
     {
@@ -549,6 +548,17 @@ class Item extends Model
         }
 
         return false;
+    }
+
+    /**
+     * Whether the saved config has a password. Looks at what is in the database,
+     * so it still tells after the password was blanked on this instance.
+     */
+    public function hasStoredPassword(): bool
+    {
+        $config = json_decode((string) $this->getRawOriginal('description'));
+
+        return ($config->password ?? '') !== '';
     }
 
     /**

@@ -17,12 +17,14 @@ use League\CommonMark\Event\DocumentParsedEvent;
 use League\CommonMark\Event\DocumentPreRenderEvent;
 use League\CommonMark\Extension\CommonMark\Node\Block\Heading;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
+use League\CommonMark\Extension\CommonMark\Node\Inline\Link;
 use League\CommonMark\Extension\HeadingPermalink\HeadingPermalink;
 use League\CommonMark\Extension\TableOfContents\Node\TableOfContents;
 use League\CommonMark\Extension\TableOfContents\Node\TableOfContentsPlaceholder;
 use League\CommonMark\Extension\TableOfContents\Node\TableOfContentsReference;
 use League\CommonMark\Node\Block\Document;
 use League\CommonMark\Node\NodeIterator;
+use League\CommonMark\Node\StringContainerInterface;
 use League\Config\ConfigurationAwareInterface;
 use League\Config\ConfigurationInterface;
 use League\Config\Exception\InvalidConfigurationException;
@@ -32,6 +34,11 @@ final class TableOfContentsBuilder implements ConfigurationAwareInterface
     public const POSITION_TOP             = 'top';
     public const POSITION_BEFORE_HEADINGS = 'before-headings';
     public const POSITION_PLACEHOLDER     = 'placeholder';
+
+    /**
+     * Copies averaging more than this many bytes per entry are charged for their size instead
+     */
+    private const BYTES_PER_ENTRY = 500;
 
     /** @psalm-readonly-allow-private-mutation */
     private ConfigurationInterface $config;
@@ -94,7 +101,7 @@ final class TableOfContentsBuilder implements ConfigurationAwareInterface
     {
         $maxEntries = $this->config->get('table_of_contents/max_placeholder_entries');
         \assert(\is_int($maxEntries) || $maxEntries === null);
-        $perCopy  = $maxEntries === null ? 0 : self::countEntries($toc);
+        $perCopy  = $maxEntries === null ? 0 : self::getCostPerCopy($toc);
         $cache    = new TableOfContentsRenderCache();
         $entries  = 0;
         $anchored = false;
@@ -140,16 +147,24 @@ final class TableOfContentsBuilder implements ConfigurationAwareInterface
         }
     }
 
-    private static function countEntries(TableOfContents $toc): int
+    /**
+     * Counts the entries, unless they're so long that counting them wouldn't bound the size of the output
+     */
+    private static function getCostPerCopy(TableOfContents $toc): int
     {
-        $count = 0;
-        foreach ($toc->iterator(NodeIterator::FLAG_BLOCKS_ONLY) as $node) {
+        $entries = 0;
+        $bytes   = 0;
+        foreach ($toc->iterator() as $node) {
             if ($node instanceof ListItem) {
-                $count++;
+                $entries++;
+            } elseif ($node instanceof Link) {
+                $bytes += \strlen($node->getUrl());
+            } elseif ($node instanceof StringContainerInterface) {
+                $bytes += \strlen($node->getLiteral());
             }
         }
 
-        return $count;
+        return \max($entries, (int) \ceil($bytes / self::BYTES_PER_ENTRY));
     }
 
     public function setConfiguration(ConfigurationInterface $configuration): void

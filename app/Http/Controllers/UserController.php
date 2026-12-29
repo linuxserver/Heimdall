@@ -34,10 +34,25 @@ class UserController extends Controller
 
     public function selectUser(): \Illuminate\View\View
     {
-        Auth::logout();
         $data['users'] = User::all();
 
         return view('userselect', $data);
+    }
+
+    /**
+     * Leave the login there is for the dashboard of the user picked on the
+     * list. Picking the user of that login keeps it.
+     */
+    public function switchUser(User $user): RedirectResponse
+    {
+        if (! $user->is(Auth::user())) {
+            // Their other devices stay logged in
+            Auth::logoutCurrentDevice();
+        }
+
+        $user->switchTo();
+
+        return redirect()->route('dash');
     }
 
     /**

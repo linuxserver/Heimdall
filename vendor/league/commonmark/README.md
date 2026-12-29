@@ -84,6 +84,7 @@ See the [Extensions documentation](https://commonmark.thephpleague.com/customiza
 - [CakePHP 3](https://github.com/gourmet/common-mark)
 - [Drupal](https://www.drupal.org/project/markdown)
 - [Laravel 4+](https://github.com/GrahamCampbell/Laravel-Markdown)
+- [Nette and Latte](https://github.com/nks-hub/nette-markdown)
 - [Sculpin](https://github.com/bcremer/sculpin-commonmark-bundle)
 - [Symfony 2 & 3](https://github.com/webuni/commonmark-bundle)
 - [Symfony 4](https://github.com/avensome/commonmark-bundle)
@@ -106,6 +107,7 @@ Custom parsers/renderers can be bundled into extensions which extend CommonMark.
  - [Marker Extension](https://github.com/noah1400/commonmark-marker-extension) - Adds support of highlighted text (`<mark>` HTML tag).
  - [Pygments Highlighter extension](https://github.com/DanielEScherzer/commonmark-ext-pygments-highlighter) - Adds support for highlighting code with the Pygments library.
  - [LatexRenderer extension](https://github.com/samwilson/commonmark-latex) - For rendering Markdown to LaTeX.
+ - [Phactorial Math extension](https://github.com/One-Learning-Community/phactorial/tree/main/packages/commonmark) - Renders math written in GitHub's syntax as SVG or MathML on the server. No JavaScript needed.
 
 Others can be found on [Packagist under the `commonmark-extension` package type](https://packagist.org/packages/league/commonmark?type=commonmark-extension).
 
@@ -129,11 +131,9 @@ When a new **major** version is released (e.g. `1.6` -> `2.0`), the previous one
 
 (This policy may change in the future and exceptions may be made on a case-by-case basis.)
 
-**Professional support, including notification of new releases and security updates, is available through a [Tidelift Subscription](https://tidelift.com/subscription/pkg/packagist-league-commonmark?utm_source=packagist-league-commonmark&utm_medium=referral&utm_campaign=readme).**
-
 ## 👷‍♀️ Contributing
 
-To report a security vulnerability, please use the [Tidelift security contact](https://tidelift.com/security). Tidelift will coordinate the fix and disclosure with us.
+To report a security vulnerability, please see our [security policy](.github/SECURITY.md).
 
 If you encounter a bug in the spec, please report it to the [CommonMark] project.  Any resulting fix will eventually be implemented in this project as well.
 
@@ -178,7 +178,6 @@ And a huge thanks to all of our amazing contributors:
 
 We'd also like to extend our sincere thanks the following sponsors who support ongoing development of this project:
 
- - [Tidelift](https://tidelift.com/subscription/pkg/packagist-league-commonmark?utm_source=packagist-league-commonmark&utm_medium=referral&utm_campaign=readme) for offering support to both the maintainers and end-users through their [professional support](https://tidelift.com/subscription/pkg/packagist-league-commonmark?utm_source=packagist-league-commonmark&utm_medium=referral&utm_campaign=readme) program
  - [Blackfire](https://www.blackfire.io/) for providing an Open-Source Profiler subscription
  - [JetBrains](https://www.jetbrains.com/) for supporting this project with complimentary [PhpStorm](https://www.jetbrains.com/phpstorm/) licenses
  - [Anthropic](https://www.anthropic.com/) for providing complimentary access to Claude Max through their [Open Source Program](https://claude.com/contact-sales/claude-for-oss)
@@ -196,18 +195,6 @@ This project is primarily maintained by [Colin O'Dell][@colinodell].  Members of
 ## 🗺️  Who Uses It?
 
 This project is used by [Drupal](https://www.drupal.org/project/markdown), [Laravel Framework](https://laravel.com/), [Cachet](https://cachethq.io/), [Firefly III](https://firefly-iii.org/), [Neos](https://www.neos.io/), [Daux.io](https://daux.io/), and [more](https://packagist.org/packages/league/commonmark/dependents)!
-
----
-
-<div align="center">
-	<b>
-		<a href="https://tidelift.com/subscription/pkg/packagist-league-commonmark?utm_source=packagist-league-commonmark&utm_medium=referral&utm_campaign=readme">Get professional support for league/commonmark with a Tidelift subscription</a>
-	</b>
-	<br>
-	<sub>
-		Tidelift helps make open source sustainable for maintainers while giving companies<br>assurances about security, maintenance, and licensing for their dependencies.
-	</sub>
-</div>
 
 [CommonMark]: http://commonmark.org/
 [CommonMark spec]: http://spec.commonmark.org/

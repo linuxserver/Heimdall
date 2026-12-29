@@ -50,12 +50,13 @@ class HeaderUtils
 
         $quotedSeparators = preg_quote($separators, '/');
 
-        preg_match_all('
+        // a partial result would miss the values at the end of the header
+        if (false === preg_match_all('
             /
                 (?!\s)
                     (?:
                         # quoted-string
-                        "(?:[^"\\\\]|\\\\.)*(?:"|\\\\|$)
+                        "(?:[^"\\\\]++|\\\\.)*+(?:"|\\\\|$)
                     |
                         # token
                         [^"\s'.$quotedSeparators.']++
@@ -69,7 +70,9 @@ class HeaderUtils
                 \s*
                 (?<separator>['.$quotedSeparators.'])
                 \s*
-            /x', trim($header), $matches, \PREG_SET_ORDER);
+            /x', trim($header), $matches, \PREG_SET_ORDER)) {
+            return [];
+        }
 
         return self::groupParts($matches, $separators);
     }
@@ -176,7 +179,7 @@ class HeaderUtils
         }
 
         // filenameFallback is not ASCII.
-        if (!preg_match('/^[\x20-\x7e]*$/', $filenameFallback)) {
+        if (!preg_match('/^[\x20-\x7e]*$/D', $filenameFallback)) {
             throw new \InvalidArgumentException('The filename fallback must only contain ASCII characters.');
         }
 
@@ -204,8 +207,17 @@ class HeaderUtils
     public static function parseQuery(string $query, bool $ignoreBrackets = false, string $separator = '&'): array
     {
         $q = [];
+        $glue = '&';
+
+        if ('&' === $separator && '&' !== $separators = \ini_get('arg_separator.input')) {
+            // PHP splits a query string on every character of arg_separator.input
+            $glue = $separator = $separators[0];
+            $query = strtr($query, $separators, str_repeat($separator, \strlen($separators)));
+        }
 
         foreach (explode($separator, $query) as $v) {
+            $isEmpty = '' === $v;
+
             if (false !== $i = strpos($v, "\0")) {
                 $v = substr($v, 0, $i);
             }
@@ -230,8 +242,12 @@ class HeaderUtils
                 continue;
             }
 
+            // Preserve literal ampersands when a different separator is used.
+            $v = str_replace('&', '%26', $v);
+
             if (false === $i = strpos($k, '[')) {
-                $q[] = bin2hex($k).$v;
+                // PHP counts a pair for max_input_vars even when it declares no parameter
+                $q[] = '' === $k.$v && !$isEmpty ? '=' : bin2hex($k).$v;
             } else {
                 $q[] = bin2hex(substr($k, 0, $i)).rawurlencode(substr($k, $i)).$v;
             }
@@ -241,7 +257,7 @@ class HeaderUtils
             return $q;
         }
 
-        @parse_str(implode('&', $q), $q);
+        @parse_str(implode($glue, $q), $q);
 
         $query = [];
 

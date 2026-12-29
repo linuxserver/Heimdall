@@ -73,7 +73,7 @@ final class CookiePlugin implements Plugin
                     }
 
                     // Restrict setting cookie from another domain
-                    if (!preg_match("/\.{$cookie->getDomain()}$/", '.'.$request->getUri()->getHost())) {
+                    if (!$this->isDomainAllowed((string) $cookie->getDomain(), $request->getUri()->getHost())) {
                         continue;
                     }
 
@@ -135,7 +135,10 @@ final class CookiePlugin implements Plugin
                     break;
 
                 case 'domain':
-                    $domain = $value;
+                    // a domain without a value is ignored, the cookie then belongs to the host of the request
+                    if ('' !== ltrim((string) $value, '.')) {
+                        $domain = $value;
+                    }
 
                     break;
 
@@ -157,6 +160,36 @@ final class CookiePlugin implements Plugin
         }
 
         return new Cookie($name, $cookieValue, $maxAge, $domain, $path, $secure, $httpOnly, $expires);
+    }
+
+    /**
+     * Whether the host may set a cookie for this domain, which is the case for the host itself and its parent domains.
+     *
+     * Top level domains are rejected. Public suffixes that contain a dot, such as "co.uk", are not recognised, as that
+     * needs the public suffix list.
+     *
+     * @see https://www.rfc-editor.org/rfc/rfc6265#section-5.3
+     *
+     * @param string $cookieDomain Domain as normalized by the Cookie, in lower case and without leading dot
+     */
+    private function isDomainAllowed(string $cookieDomain, string $host): bool
+    {
+        $host = strtolower($host);
+        if ($cookieDomain === $host) {
+            return true;
+        }
+
+        // an IP address has no parent domains
+        if (false !== filter_var(trim($host, '[]'), \FILTER_VALIDATE_IP)) {
+            return false;
+        }
+
+        // without a dot, this is a top level domain
+        if (false === strpos(rtrim($cookieDomain, '.'), '.')) {
+            return false;
+        }
+
+        return substr($host, -strlen('.'.$cookieDomain)) === '.'.$cookieDomain;
     }
 
     /**

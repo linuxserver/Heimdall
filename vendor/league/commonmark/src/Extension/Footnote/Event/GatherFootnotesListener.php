@@ -19,6 +19,7 @@ use League\CommonMark\Extension\Footnote\Node\Footnote;
 use League\CommonMark\Extension\Footnote\Node\FootnoteBackref;
 use League\CommonMark\Extension\Footnote\Node\FootnoteContainer;
 use League\CommonMark\Node\Block\Document;
+use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\NodeIterator;
 use League\CommonMark\Reference\Reference;
 use League\Config\ConfigurationAwareInterface;
@@ -75,11 +76,6 @@ final class GatherFootnotesListener implements ConfigurationAwareInterface
                 // Footnote call is missing, append footnote at the end
                 $footnotes[\PHP_INT_MAX] = $node;
             }
-
-            $key = '#' . $this->config->get('footnote/footnote_id_prefix') . $node->getReference()->getDestination();
-            if (isset($backrefs[$key])) {
-                $this->createBackrefs($node, $backrefs[$key]);
-            }
         }
 
         foreach ($discarded as $duplicate) {
@@ -96,6 +92,14 @@ final class GatherFootnotesListener implements ConfigurationAwareInterface
         \ksort($footnotes);
         foreach ($footnotes as $footnote) {
             $container->appendChild($footnote);
+        }
+
+        // Where backrefs go depends on a footnote's last child, so nested footnotes must have been moved out first
+        foreach ($definitions as $node) {
+            $key = '#' . $this->config->get('footnote/footnote_id_prefix') . $node->getReference()->getDestination();
+            if (isset($backrefs[$key])) {
+                $this->createBackrefs($node, $backrefs[$key]);
+            }
         }
     }
 
@@ -115,10 +119,10 @@ final class GatherFootnotesListener implements ConfigurationAwareInterface
      */
     private function createBackrefs(Footnote $node, array $backrefs): void
     {
-        // Backrefs should be added to the child paragraph
+        // Backrefs go at the end of the footnote's last paragraph. When the footnote ends with another block,
+        // such as a list or a code block, they go after that block instead, as in cmark-gfm.
         $target = $node->lastChild();
-        if ($target === null) {
-            // This should never happen, but you never know
+        if (! $target instanceof Paragraph) {
             $target = $node;
         }
 

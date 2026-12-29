@@ -1,7 +1,7 @@
 <?php
 $treat_tags_as = \App\Setting::fetch('treat_tags_as');
 ?>
-{{-- The web server's login can change the user, and this setting with it, after the dash has read its items. --}}
+{{-- Only the pages that show the tag bar have its tags. --}}
 @if( $treat_tags_as == 'tags' && isset($taglist))
     @php($taglist = $taglist->filter->isShownToVisitor())
     @if($taglist->first())

@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Επεξεργασία',
   'breadcrumb.trash' => 'Κάδος',
   'user.user_list' => 'Χρήστες',
+  'user.log_out' => 'Αποσύνδεση',
   'user.add_user' => 'Προσθήκη χρήστη',
   'user.username' => 'Όνομα χρήστη',
   'user.avatar' => 'Εικόνα χρήστη',

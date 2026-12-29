@@ -1,5 +1,55 @@
 # Change Log
 
+## 2.8.1 - 2026-12-28
+
+- Port security fixes of 2.7.5 to 2.8.1 (see below)
+
+
+## 2.8.0 - 2026-12-22
+
+- Drop support for PHP < 8.1.
+- Drop support for Symfony < 5.4.
+- Drop support for `psr/http-message` version 1.
+- Fix `QueryDefaultsPlugin` rewriting the existing query string: names such as `a.b` were turned into `a_b`, repeated
+  names were collapsed and a name was not recognised as present when it contained a dot, a space or brackets.
+- Fix `RedirectPlugin` resolving relative `Location` headers: `.` and `..` segments are now removed as RFC 3986
+  describes, also at the end of the path, above the root and in absolute paths, and a location with only a fragment
+  keeps the query of the original request.
+
+## 2.7.5 - 2026-12-28
+
+- [RedirectPlugin Security] (GHSA-rgp7-38fv-5m7h): When following a redirect to a different origin, `RedirectPlugin` no
+  longer sends the `Authorization`, `Proxy-Authorization` and `Cookie` headers and the user info of the URI
+  (`https://user:password@example.com`), regardless of the `preserve_header` option. The credentials are kept when host
+  and port stay the same, and the scheme either stays the same or is upgraded from HTTP to HTTPS on the default ports.
+  They are also kept when the new `redirect_target` option names the target specifically, see below.
+
+  In many practical cases, the plugins add the confidential headers. On a redirect, they will be re-added as the
+  RedirectPlugin restarts the plugin chain. For this use case, RedirectPlugin now supports the `redirect_target` option
+  to limit where redirections may lead to. The same origin is always allowed. Set the option to an empty array to allow
+  nothing else, or to a pattern for the scheme, host and port such as `https://*.example.com`, or an array of those. Any
+  other target throws a `DisallowedRedirectionException`.
+
+  Targets that match a pattern with a specific host, such as `https://example.com` or `https://*.example.com`, also
+  receive the credentials, as far as `preserve_header` keeps them. The credentials are removed if only a generic pattern
+  matches, such as `*`, `https://*` or `https://*.com`, or `*://example.com` when redirecting from HTTPS to HTTP.
+
+  If you set `preserve_header=true` on the RedirectPlugin, make sure to either restrict the `redirect_target`, or change
+  `preserve_header` to an allowlist of headers that are not confidential.
+
+  Deprecated not setting the `redirect_target` option. The default is `*` to allow all redirections, and will change to
+  an empty array in version 3, to only allow the same origin.
+
+- [CookiePlugin Security] (GHSA-c864-42vw-6fh2): `CookiePlugin` no longer allows a server to set cookies for other domains. The
+  `Domain` attribute of a cookie must be the host of the request or a parent domain of it, and may not be a top level
+  domain. A `Domain` attribute without a value is ignored.
+
+## 2.7.4 - 2026-12-12
+
+- Fix `spl_object_hash` deprecation on PHP 8.6.
+- Fix `RedirectPlugin` reporting a circular redirection when a new request reuses the identifier of a finished one,
+  and stop keeping the URLs of finished redirect chains in memory.
+
 ## 2.7.3 - 2025-11-29
 
 - Allow installation with Symfony 8.

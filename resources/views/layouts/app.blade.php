@@ -93,10 +93,15 @@
                                     <li>{{ $error }}</li>
                                 @endforeach
                             </ul>
+                            {{-- One about a password asks for an action. With a button to close it, it does not fade. --}}
+                            @if($errors->has('password'))
+                            <button type="button" class="message-close" aria-label="{{ __('app.buttons.cancel') }}"><i class="fas fa-times"></i></button>
+                            @endif
                         </div>
                     </div>
                     @endif
-                    @if(!($allusers->count() <= 1 || config('app.auth_roles_enable')))
+                    {{-- The user list is also where to log out, so the only user needs it too. --}}
+                    @if(!config('app.auth_roles_enable') && ($allusers->count() > 1 || \App\Services\ServerLogin::canLogOut(request())))
                     <div id="switchuser">
                         @if($current_user->avatar)
                         <img class="user-img" src="{{ asset('/storage/'.$current_user->avatar) }}" />
@@ -104,7 +109,7 @@
                         <img class="user-img" src="{{ asset('/img/heimdall-icon-small.png') }}" />
                         @endif
                         {{ $current_user->username }}
-                        <a class="btn" href="{{ route('user.select') }}">Switch User</a>
+                        <a class="btn" href="{{ route('user.select') }}">{{ $allusers->count() > 1 ? 'Switch User' : __('app.user.user_list') }}</a>
                     </div>
                     @endif
                     @yield('content')
@@ -135,7 +140,7 @@
             </div>
             @include('partials.quicklauncher')
         </div>
-        <script src="{{ asset('js/jquery.min.js') }}"></script>
+        <script src="{{ Vite::asset('node_modules/jquery/dist/jquery.min.js') }}"></script>
         @vite('resources/assets/js/index.js')
         @if($trianglify == 'true')
         <script src="{{ asset('js/trianglify.js') }}"></script>

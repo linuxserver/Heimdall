@@ -123,6 +123,7 @@ return [
     'apps.show_deleted' => 'Mostrando Aplicativos Apagados',
 
     'user.user_list' => 'Comercial',
+    'user.log_out' => 'Sair',
     'user.add_user' => 'Adicionar usuários',
     'user.username' => 'Nome de usuário',
     'user.avatar' => 'Avatar',

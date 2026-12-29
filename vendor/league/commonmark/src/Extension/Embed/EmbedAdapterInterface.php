@@ -15,6 +15,8 @@ namespace League\CommonMark\Extension\Embed;
 
 /**
  * Interface for a service which updates the embed code(s) for the given array of embeds
+ *
+ * Embeds which can't be fetched should be left without an embed code, so that the configured fallback is used for them.
  */
 interface EmbedAdapterInterface
 {

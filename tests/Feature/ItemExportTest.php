@@ -3,6 +3,7 @@
 namespace Tests\Feature;
 
 use App\Item;
+use App\User;
 use Database\Seeders\UsersSeeder;
 use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Support\Facades\Date;
@@ -26,6 +27,20 @@ class ItemExportTest extends TestCase
         $response = $this->get('api/item');
 
         $response->assertJsonCount(0);
+    }
+
+    public function test_the_export_dialog_has_its_error_messages(): void
+    {
+        $this->get(route('settings.index'))
+            ->assertSee('data-error="The export failed and no file was saved.', false)
+            ->assertSee('data-error-session="You are no longer logged in,', false);
+    }
+
+    public function test_an_ended_session_is_refused_instead_of_sent_to_the_login_page(): void
+    {
+        User::find(1)->update(['password' => bcrypt('a password')]);
+
+        $this->getJson('api/item')->assertUnauthorized();
     }
 
     public function test_returns_exactly_the_defined_fields(): void

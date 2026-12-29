@@ -58,7 +58,7 @@ class IconUrlSsrfTest extends TestCase
         $response->assertSessionHasNoErrors();
         $item = Item::where('title', 'Icon Item')->firstOrFail();
         $this->assertStringStartsWith('icons/', $item->icon);
-        Storage::disk('public')->assertExists($item->icon);
+        $this->assertSame(base64_decode(self::PNG), Storage::disk('public')->get($item->icon));
     }
 
     public static function blockedIconUrls(): array
@@ -117,6 +117,28 @@ class IconUrlSsrfTest extends TestCase
 
         $this->post('/items', $this->itemPayload(['icon' => 'http://93.184.216.34/favicon.png']))
             ->assertSessionHasErrors('file');
+    }
+
+    public function test_an_icon_over_the_limit_is_rejected(): void
+    {
+        $this->seed();
+        $icon = str_pad(base64_decode(self::PNG), SafeUrlFetcher::MAX_ICON_BYTES + 1, 'a');
+        $this->bindFetcher(new MockHandler([new Response(200, [], $icon)]));
+
+        $this->post('/items', $this->itemPayload(['icon' => 'http://93.184.216.34/favicon.png']))
+            ->assertSessionHasErrors(['file' => 'Icon URL is not allowed: The file is larger than 5 MB.']);
+        $this->assertDatabaseMissing('items', ['title' => 'Icon Item']);
+    }
+
+    public function test_an_address_that_guzzle_cannot_read_is_rejected(): void
+    {
+        $this->seed();
+        $this->bindFetcher($mock = new MockHandler([new Response(200)]));
+
+        // Not UTF-8
+        $this->post('/items', $this->itemPayload(['icon' => "http://93.184.216.34/\xff.png"]))
+            ->assertSessionHasErrors(['file' => 'Icon could not be downloaded from the given URL.']);
+        $this->assertCount(1, $mock);
     }
 
     public function test_failed_download_is_rejected(): void

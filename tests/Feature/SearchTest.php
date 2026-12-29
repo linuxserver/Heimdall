@@ -24,6 +24,13 @@ class SearchTest extends TestCase
     use InstallsAppClasses;
     use RefreshDatabase;
 
+    protected function setUp(): void
+    {
+        parent::setUp();
+
+        $this->seed();
+    }
+
     public function test_search_page_redirects_correctly(): void
     {
         $provider = 'google'; // Example provider

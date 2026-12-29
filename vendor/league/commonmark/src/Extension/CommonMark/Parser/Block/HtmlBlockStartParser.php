@@ -56,7 +56,8 @@ final class HtmlBlockStartParser implements BlockStartParserInterface
             return false;
         }
 
-        // Even lazy ones
-        return ! $parserState->getActiveBlockParser()->canHaveLazyContinuationLines();
+        // Even lazy ones. Other blocks that accept lazy continuation lines, such as tables, are not paragraphs, so
+        // they can be interrupted.
+        return ! ($parserState->getActiveBlockParser()->getBlock() instanceof Paragraph);
     }
 }

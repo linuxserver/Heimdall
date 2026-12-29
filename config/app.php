@@ -12,6 +12,8 @@ return [
 
     'allow_internal_requests' => env('ALLOW_INTERNAL_REQUESTS', false),
 
+    'block_internal_app_requests' => (bool) env('BLOCK_INTERNAL_APP_REQUESTS', false),
+
     'aliases' => Facade::defaultAliases()->merge([
         'EnhancedApps' => App\EnhancedApps::class,
         'Form' => App\Facades\Form::class,

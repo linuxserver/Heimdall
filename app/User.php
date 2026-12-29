@@ -66,7 +66,7 @@ class User extends Authenticatable
      * @var array
      */
     protected $hidden = [
-        'password', 'remember_token',
+        'password', 'remember_token', 'autologin',
     ];
 
     /**
@@ -122,27 +122,62 @@ class User extends Authenticatable
     }
 
     /**
+     * Make this the user whose dashboard the visitor sees. This does not log
+     * them in; see isOpenToVisitor().
+     */
+    public function makeCurrent(): void
+    {
+        // The key of v2.8.9 and earlier. They fail on an id there, and without
+        // it take the default user.
+        session()->forget('current_user');
+        session(['current_user_id' => $this->getKey()]);
+    }
+
+    /**
+     * Go to this user's dashboard because the visitor picked them.
+     *
+     * The session goes on under a new id. A request still running, such as one
+     * for live stats, would otherwise save it as it was before, with the user
+     * or even the login the visitor has just left.
+     */
+    public function switchTo(): void
+    {
+        session()->migrate(true);
+
+        // Asked for as the user before
+        session()->forget('url.intended');
+
+        $this->makeCurrent();
+    }
+
+    /**
      * The user whose dashboard this visitor sees: the one held in the session,
      * or the guest default. A visitor need not be logged in as them; see
      * isOpenToVisitor().
      *
-     * The session's copy is as old as the session, so only its id is used and
-     * the row is read again, once per request: a page asks for this user with
-     * every item query and setting. A user deleted since then counts as none.
+     * The session holds the user's id, and the row is read once per request: a
+     * page asks for this user with every item query and setting. A user deleted
+     * since then counts as none.
      */
     public static function currentUser()
     {
-        $stored = session('current_user');
+        // v2.8.9 and earlier hold a copy of the user under this key. When it is
+        // there, one of them wrote it last, so it replaces the id.
+        $copy = session('current_user');
+        if ($copy instanceof self) {
+            $copy->makeCurrent();
+        }
+        $id = session('current_user_id');
 
         $loaded = request()->attributes->get(self::CURRENT_USER);
-        if ($loaded?->is($stored)) {
+        if ($loaded && $loaded->getKey() === $id) {
             return $loaded;
         }
 
-        $user = $stored ? self::find($stored->getKey()) : null;
+        $user = $id ? self::find($id) : null;
         $user ??= self::where('public_front', true)->first() ?? self::first();
 
-        session(['current_user' => $user]);
+        $user?->makeCurrent();
         request()->attributes->set(self::CURRENT_USER, $user);
 
         return $user;

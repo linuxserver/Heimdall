@@ -3,61 +3,23 @@
 namespace Tests\Unit;
 
 use App\Exceptions\BlockedUrlException;
+use App\Helpers\HostResolver;
 use App\Helpers\SafeUrlFetcher;
+use App\Setting;
+use App\User;
 use GuzzleHttp\Handler\MockHandler;
 use GuzzleHttp\HandlerStack;
 use GuzzleHttp\Psr7\Response;
-use PHPUnit\Framework\Attributes\DataProvider;
+use Illuminate\Foundation\Testing\RefreshDatabase;
 use Tests\TestCase;
 
 class SafeUrlFetcherTest extends TestCase
 {
+    use RefreshDatabase;
+
     private function fetcher(MockHandler $mock): SafeUrlFetcher
     {
         return new SafeUrlFetcher(HandlerStack::create($mock));
-    }
-
-    public static function privateAddresses(): array
-    {
-        return [
-            'loopback' => ['127.0.0.1'],
-            'loopback high' => ['127.255.255.254'],
-            'rfc1918 10/8' => ['10.0.0.1'],
-            'rfc1918 172.16/12' => ['172.16.5.5'],
-            'rfc1918 192.168/16' => ['192.168.1.10'],
-            'link-local metadata' => ['169.254.169.254'],
-            'unspecified' => ['0.0.0.0'],
-            'ipv6 loopback' => ['::1'],
-            'ipv6 unspecified' => ['::'],
-            'ipv6 link-local' => ['fe80::1'],
-            'ipv6 ula' => ['fd00::1'],
-            'ipv4-mapped loopback' => ['::ffff:127.0.0.1'],
-            'ipv4-mapped rfc1918' => ['::ffff:192.168.0.1'],
-            'ipv4-mapped hex form' => ['::ffff:7f00:1'],
-            'not an ip' => ['localhost'],
-        ];
-    }
-
-    #[DataProvider('privateAddresses')]
-    public function test_private_and_reserved_addresses_are_not_public(string $ip): void
-    {
-        $this->assertFalse(SafeUrlFetcher::isPublicIp($ip), $ip);
-    }
-
-    public static function publicAddresses(): array
-    {
-        return [
-            ['8.8.8.8'],
-            ['93.184.216.34'],
-            ['2606:4700:4700::1111'],
-            ['::ffff:8.8.8.8'],
-        ];
-    }
-
-    #[DataProvider('publicAddresses')]
-    public function test_public_addresses_are_public(string $ip): void
-    {
-        $this->assertTrue(SafeUrlFetcher::isPublicIp($ip), $ip);
     }
 
     public function test_rejects_non_http_schemes(): void
@@ -82,7 +44,7 @@ class SafeUrlFetcherTest extends TestCase
     {
         $resolved = $this->fetcher(new MockHandler())->assertAllowed('https://93.184.216.34:8443/x');
 
-        $this->assertSame(['host' => '93.184.216.34', 'port' => 8443, 'ip' => '93.184.216.34'], $resolved);
+        $this->assertSame(['host' => '93.184.216.34', 'port' => 8443, 'ips' => ['93.184.216.34']], $resolved);
     }
 
     public function test_allow_internal_requests_skips_the_address_check(): void
@@ -91,7 +53,7 @@ class SafeUrlFetcherTest extends TestCase
 
         $resolved = $this->fetcher(new MockHandler())->assertAllowed('http://192.168.1.10:8080/favicon.png');
 
-        $this->assertSame(['host' => '192.168.1.10', 'port' => 8080, 'ip' => null], $resolved);
+        $this->assertSame(['host' => '192.168.1.10', 'port' => 8080, 'ips' => []], $resolved);
     }
 
     public function test_fetches_a_public_url(): void
@@ -166,7 +128,22 @@ class SafeUrlFetcherTest extends TestCase
         $mock = new MockHandler($responses);
 
         $this->expectException(BlockedUrlException::class);
-        $this->fetcher($mock)->fetch('http://93.184.216.34/');
+        $this->expectExceptionMessageMatches('~ fetching http://93\.184\.216\.34$~');
+        $this->fetcher($mock)->fetch('http://93.184.216.34/?key=my s3cret');
+    }
+
+    public function test_a_redirect_that_is_not_a_url_is_refused(): void
+    {
+        foreach (['http://93.184.216.34:port/', 'http:///', 'http://a@b[c/'] as $location) {
+            $mock = new MockHandler([new Response(302, ['Location' => $location]), new Response(200)]);
+
+            try {
+                $this->fetcher($mock)->fetch('http://93.184.216.34/');
+                $this->fail("Followed {$location}");
+            } catch (BlockedUrlException) {
+                $this->assertCount(1, $mock, $location);
+            }
+        }
     }
 
     public function test_redirect_without_location_is_returned_as_is(): void
@@ -176,5 +153,111 @@ class SafeUrlFetcherTest extends TestCase
         $response = $this->fetcher($mock)->fetch('http://93.184.216.34/');
 
         $this->assertSame(302, $response->getStatusCode());
+    }
+
+    /**
+     * The options a page was requested with.
+     */
+    private function optionsUsed(string $url = 'http://93.184.216.34/'): array
+    {
+        $mock = new MockHandler([new Response(200)]);
+        $this->fetcher($mock)->fetch($url);
+
+        return $mock->getLastOptions();
+    }
+
+    public function test_the_certificate_is_checked_unless_a_setting_says_otherwise(): void
+    {
+        $this->seed();
+        $this->assertTrue($this->optionsUsed()['verify']);
+
+        config(['app.allow_internal_requests' => true]);
+        $this->assertFalse($this->optionsUsed()['verify']);
+
+        config(['app.allow_internal_requests' => false]);
+        User::find(1)->settings()->save(
+            Setting::where('key', 'skip_tls_verification')->first(),
+            ['uservalue' => '1']
+        );
+        $this->assertFalse($this->optionsUsed()['verify']);
+    }
+
+    public function test_the_checked_address_is_the_one_connected_to(): void
+    {
+        $this->everyHostIsAt('93.184.216.34');
+        $this->assertSame(
+            ['example.com:8443:93.184.216.34'],
+            $this->optionsUsed('https://example.com:8443/')['curl'][CURLOPT_RESOLVE]
+        );
+
+        $this->everyHostIsAt('2606:4700:4700::1111');
+        $this->assertSame(
+            ['example.com:80:[2606:4700:4700::1111]'],
+            $this->optionsUsed('http://example.com/')['curl'][CURLOPT_RESOLVE]
+        );
+
+        // This machine may have only one of IPv4 and IPv6
+        $this->everyHostIsAt('93.184.216.34', '2606:4700:4700::1111');
+        $this->assertSame(
+            ['example.com:80:93.184.216.34,[2606:4700:4700::1111]'],
+            $this->optionsUsed('http://example.com/')['curl'][CURLOPT_RESOLVE]
+        );
+    }
+
+    /**
+     * cURL ends a request with an entry it cannot read before it connects. The
+     * proxy, which does not exist, keeps the request on this machine.
+     */
+    public function test_curl_accepts_a_url_with_an_ipv6_address(): void
+    {
+        $curl = curl_init('https://[2606:4700:4700::1111]:8443/');
+        curl_setopt_array($curl, $this->optionsUsed('https://[2606:4700:4700::1111]:8443/')['curl'] + [
+            CURLOPT_PROXY => 'http://127.0.0.1:1',
+            CURLOPT_RETURNTRANSFER => true,
+        ]);
+        curl_exec($curl);
+
+        // CURLE_SETOPT_OPTION_SYNTAX, which PHP has no name for
+        $this->assertNotSame(49, curl_errno($curl), curl_error($curl));
+    }
+
+    /**
+     * Pretend that every host has these addresses.
+     */
+    private function everyHostIsAt(string ...$ips): void
+    {
+        $this->mock(HostResolver::class)->shouldReceive('resolve')->andReturn($ips);
+    }
+
+    public function test_a_host_is_refused_when_one_of_its_addresses_is_private(): void
+    {
+        $this->everyHostIsAt('93.184.216.34', 'fd00::1');
+
+        $this->expectException(BlockedUrlException::class);
+        $this->fetcher(new MockHandler())->assertAllowed('http://example.com/');
+    }
+
+    public function test_a_tailscale_host_can_be_looked_up(): void
+    {
+        $this->everyHostIsAt('100.100.10.20');
+
+        $this->assertSame(
+            ['100.100.10.20'],
+            $this->fetcher(new MockHandler())->assertAllowed('http://nas.example.ts.net/')['ips']
+        );
+    }
+
+    public function test_the_address_a_dns64_server_adds_counts_as_the_ipv4_one_in_it(): void
+    {
+        $this->everyHostIsAt('93.184.216.34', '64:ff9b::5db8:d822');
+        $fetcher = $this->fetcher(new MockHandler());
+        $this->assertSame(
+            ['93.184.216.34', '64:ff9b::5db8:d822'],
+            $fetcher->assertAllowed('http://example.com/')['ips']
+        );
+
+        $this->everyHostIsAt('64:ff9b::7f00:1');
+        $this->expectException(BlockedUrlException::class);
+        $fetcher->assertAllowed('http://example.com/');
     }
 }
