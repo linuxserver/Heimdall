@@ -26,23 +26,31 @@ const reloadWhenRefused = (jqXHR) => {
 $.when($.ready).then(() => {
   const base = (document.querySelector("base") || {}).href;
 
-  const itemID = $("form[data-item-id]").data("item-id");
+  const itemForm = $("form[data-item-id]");
+  const itemID = itemForm.data("item-id");
+  const passwordNote = itemForm.data("password-note");
   const fakePassword = "*****";
+  const getPasswordField = () => $('input[name="config[password]"]').first();
 
-  // If in edit mode and password field is present, fill it with stars
-  if (itemID) {
-    const passwordField = $('input[name="config[password]"]').first();
-
-    if (passwordField.length > 0) {
-      passwordField.attr("value", fakePassword);
-    }
+  // Stars stand for the stored password of an item. Not after a refused save, as
+  // they would hide that a new password was typed: that is still in the field
+  // or, when the server did not send it back, has to be entered again.
+  if (passwordNote) {
+    getPasswordField()
+      .not("[type=hidden]")
+      .filter((index, field) => field.value === "")
+      .after($('<small class="help"></small>').text(passwordNote));
+  } else if (itemForm.is("[data-password-stored]")) {
+    getPasswordField().attr("value", fakePassword);
   }
 
-  if ($(".message-container").length) {
-    setTimeout(() => {
-      $(".message-container").fadeOut();
-    }, 3500);
-  }
+  $(".message-container")
+    .on("click", ".message-close", (e) => {
+      $(e.delegateTarget).remove();
+    })
+    .not(":has(.message-close)")
+    .delay(3500)
+    .fadeOut();
 
   function readURL(input) {
     if (input.files && input.files[0]) {
@@ -343,18 +351,13 @@ $.when($.ready).then(() => {
     })
     .on("click", "#test_config", (e) => {
       e.preventDefault();
-      let apiurl = $("#create input[name=url]").val();
-
-      const overrideUrl = $(
-        '#sapconfig input[name="config[override_url]"]'
-      ).val();
-
-      if (typeof overrideUrl === "string" && overrideUrl !== "") {
-        apiurl = overrideUrl;
-      }
+      // Saving trims what is typed, so an override of only spaces is none
+      const overrideUrl = (
+        $('#sapconfig input[name="config[override_url]"]').val() || ""
+      ).trim();
 
       const data = {};
-      data.url = apiurl;
+      data.url = overrideUrl || $("#create input[name=url]").val();
       $(".config-item").each(function () {
         const config = $(this).data("config");
         // For checkboxes, use checked state instead of value attribute
@@ -365,7 +368,7 @@ $.when($.ready).then(() => {
         }
       });
 
-      data.id = $("form[data-item-id]").data("item-id");
+      data.id = itemID;
 
       if (data.password && data.password === fakePassword) {
         data.password = "";
@@ -405,11 +408,9 @@ $.when($.ready).then(() => {
     }).fail(reloadWhenRefused);
   });
   $("#itemform").on("submit", () => {
-    const passwordField = $('input[name="config[password]"]').first();
-    if (passwordField.length > 0) {
-      if (passwordField.attr("value") === fakePassword) {
-        passwordField.attr("value", "");
-      }
+    const passwordField = getPasswordField();
+    if (passwordField.val() === fakePassword) {
+      passwordField.val("");
     }
   });
 });

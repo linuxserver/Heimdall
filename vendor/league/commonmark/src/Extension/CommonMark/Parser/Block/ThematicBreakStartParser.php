@@ -17,7 +17,6 @@ use League\CommonMark\Parser\Block\BlockStart;
 use League\CommonMark\Parser\Block\BlockStartParserInterface;
 use League\CommonMark\Parser\Cursor;
 use League\CommonMark\Parser\MarkdownParserStateInterface;
-use League\CommonMark\Util\RegexHelper;
 
 final class ThematicBreakStartParser implements BlockStartParserInterface
 {
@@ -27,8 +26,16 @@ final class ThematicBreakStartParser implements BlockStartParserInterface
             return BlockStart::none();
         }
 
-        $match = RegexHelper::matchAt(RegexHelper::REGEX_THEMATIC_BREAK, $cursor->getLine(), $cursor->getNextNonSpacePosition());
-        if ($match === null) {
+        $marker = $cursor->getNextNonSpaceCharacter();
+        if ($marker !== '*' && $marker !== '-' && $marker !== '_') {
+            return BlockStart::none();
+        }
+
+        // Scan in place to avoid copying the remaining line at each nesting level.
+        // No regex here: a line of markers can be long enough to hit PCRE's limits.
+        $line   = $cursor->getLine();
+        $offset = $cursor->getBytePosition();
+        if (\strspn($line, $marker . " \t", $offset) !== \strlen($line) - $offset || \substr_count($line, $marker, $offset) < 3) {
             return BlockStart::none();
         }
 

@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Uredi',
   'breadcrumb.trash' => 'Koš',
   'user.user_list' => 'Uporabniki',
+  'user.log_out' => 'Odjava',
   'user.add_user' => 'Dodaj uporabnika',
   'user.username' => 'Uporabniško ime',
   'user.avatar' => 'Avatar',

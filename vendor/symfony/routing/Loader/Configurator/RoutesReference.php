@@ -34,6 +34,9 @@ namespace Symfony\Component\Routing\Loader\Configurator;
  * @psalm-type RouteConfig = array{
  *     path: string|array<string,string>,
  *     controller?: string,
+ *     template?: string,
+ *     redirect_to_route?: string,
+ *     redirect_to?: string,
  *     methods?: string|list<string>,
  *     requirements?: array<string,string>,
  *     defaults?: array<string,mixed>,
@@ -41,10 +44,12 @@ namespace Symfony\Component\Routing\Loader\Configurator;
  *     host?: string|array<string,string>,
  *     schemes?: string|list<string>,
  *     condition?: string,
+ *     add_condition?: string,
  *     locale?: string,
  *     format?: string,
  *     utf8?: bool,
  *     stateless?: bool,
+ *     firewall?: string,
  * }
  * @psalm-type ImportConfig = array{
  *     resource: string,
@@ -61,10 +66,12 @@ namespace Symfony\Component\Routing\Loader\Configurator;
  *     host?: string|array<string,string>,
  *     schemes?: string|list<string>,
  *     condition?: string,
+ *     add_condition?: string,
  *     locale?: string,
  *     format?: string,
  *     utf8?: bool,
  *     stateless?: bool,
+ *     firewall?: string,
  * }
  * @psalm-type AliasConfig = array{
  *     alias: string,

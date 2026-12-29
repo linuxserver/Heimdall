@@ -3,7 +3,9 @@
 namespace App;
 
 use App\Exceptions\BlockedUrlException;
+use App\Helpers\AppArchive;
 use App\Helpers\AppRequestGuard;
+use App\Helpers\AppSource;
 use App\Helpers\UrlRedactor;
 use GuzzleHttp\Client;
 use GuzzleHttp\Exception\ConnectException;
@@ -11,8 +13,10 @@ use GuzzleHttp\Exception\GuzzleException;
 use GuzzleHttp\Exception\ServerException;
 use GuzzleHttp\Psr7\Exception\MalformedUriException;
 use Illuminate\Support\Facades\Log;
+use Illuminate\Support\Str;
 use InvalidArgumentException;
 use Psr\Http\Message\ResponseInterface;
+use Throwable;
 
 abstract class SupportedApps
 {
@@ -165,16 +169,11 @@ abstract class SupportedApps
     }
 
     /**
-     * @return ResponseInterface
-     * @throws GuzzleException
+     * @return string|null null when the app source did not give the list
      */
-    public static function getList(): ResponseInterface
+    public static function getList(): ?string
     {
-        // $list_url = 'https://apps.heimdall.site/list';
-        $list_url = config('app.appsource').'list.json';
-        $client = new Client(['http_errors' => false, 'verify' => false, 'timeout' => 15, 'connect_timeout' => 15]);
-
-        return $client->request('GET', $list_url);
+        return app(AppSource::class)->get('list.json');
     }
 
     public static function configValue($item = null, $key = null)
@@ -187,41 +186,36 @@ abstract class SupportedApps
     }
 
     /**
+     * Download an app and install it, over an earlier version if there is one.
+     *
      * @param $app
-     * @return bool|false
-     * @throws GuzzleException
+     * @return bool false when nothing was installed; an earlier version stays
      */
     public static function getFiles($app): bool
     {
         Log::debug("Download triggered for ".print_r($app, true));
 
-        $zipurl = config('app.appsource').'files/'.$app->sha.'.zip';
+        $name = (string) className($app->name);
+        $sha = (string) ($app->sha ?? '');
 
-        $client = new Client(['http_errors' => false, 'timeout' => 60, 'connect_timeout' => 15, 'verify' => false]);
-        $res = $client->request('GET', $zipurl);
-
-        // Something went wrong?
-        if ($res->getStatusCode() !== 200) {
+        // A private app has no sha, and nothing to download.
+        if ($name === '' || ! preg_match('/\A[0-9a-f]{40}\z/i', $sha)) {
             return false;
         }
 
-        if (! file_exists(app_path('SupportedApps'))) {
-            mkdir(app_path('SupportedApps'), 0777, true);
-        }
-
-        $src = app_path('SupportedApps/'.className($app->name).'.zip');
-        file_put_contents($src, $res->getBody());
-
-        $zip = new \ZipArchive();
-        $x = $zip->open($src);  // open the zip file to extract
-        if ($x === true) {
-            $zip->extractTo(app_path('SupportedApps')); // place in the directory with same name
-            $zip->close();
-            unlink($src); //Deleting the Zipped file
-        } else {
-            var_dump($x);
+        $archive = app(AppSource::class)->get('files/'.$sha.'.zip', 60);
+        if ($archive === null) {
             return false;
         }
+
+        try {
+            AppArchive::install($archive, $name);
+        } catch (Throwable $e) {
+            Log::error('The archive of '.$app->name.' was not installed: '.$e->getMessage());
+
+            return false;
+        }
+
         return true;
     }
 
@@ -235,7 +229,8 @@ abstract class SupportedApps
         $app->appid = $details->appid;
         $app->name = $details->name;
         $app->sha = $details->sha ?? null;
-        $app->icon = 'icons/'.$details->icon;
+        // Details that come from the database have the folder already
+        $app->icon = Str::start($details->icon, 'icons/');
         $app->website = $details->website;
         $app->license = $details->license;
 

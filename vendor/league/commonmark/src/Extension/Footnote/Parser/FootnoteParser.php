@@ -27,9 +27,6 @@ final class FootnoteParser extends AbstractBlockContinueParser
     /** @psalm-readonly */
     private Footnote $block;
 
-    /** @psalm-readonly-allow-private-mutation */
-    private ?int $indentation = null;
-
     public function __construct(ReferenceInterface $reference)
     {
         $this->block = new Footnote($reference);
@@ -47,8 +44,7 @@ final class FootnoteParser extends AbstractBlockContinueParser
         }
 
         if ($cursor->isIndented()) {
-            $this->indentation ??= $cursor->getIndent();
-            $cursor->advanceBy($this->indentation, true);
+            $cursor->advanceBy(Cursor::INDENT_LEVEL, true);
 
             return BlockContinue::at($cursor);
         }

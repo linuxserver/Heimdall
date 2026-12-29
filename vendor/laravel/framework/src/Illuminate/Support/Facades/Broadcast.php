@@ -7,7 +7,6 @@ use Illuminate\Contracts\Broadcasting\Factory as BroadcastingFactoryContract;
 /**
  * @method static void routes(array|null $attributes = null)
  * @method static void userRoutes(array|null $attributes = null)
- * @method static void channelRoutes(array|null $attributes = null)
  * @method static string|null socket(\Illuminate\Http\Request|null $request = null)
  * @method static \Illuminate\Broadcasting\AnonymousEvent on(\Illuminate\Broadcasting\Channel|array|string $channels)
  * @method static \Illuminate\Broadcasting\AnonymousEvent private(string $channel)
@@ -17,7 +16,7 @@ use Illuminate\Contracts\Broadcasting\Factory as BroadcastingFactoryContract;
  * @method static mixed connection(\UnitEnum|string|null $name = null)
  * @method static mixed driver(\UnitEnum|string|null $name = null)
  * @method static \Pusher\Pusher pusher(array $config)
- * @method static \Ably\AblyRest ably(array $config)
+ * @method static \Ably\PubSub\PubSubHttpClient|mixed ably(array $config)
  * @method static string getDefaultDriver()
  * @method static void setDefaultDriver(\UnitEnum|string $name)
  * @method static void purge(\UnitEnum|string|null $name = null)

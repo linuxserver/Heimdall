@@ -1,5 +1,36 @@
 # CHANGELOG
 
+## 2.11.0 - 2026-11-29
+
+* Fixed functions, projections and equality to read array-like objects by their elements.
+* Fixed list functions and flatten to accept array-like objects.
+* Fixed empty array-like objects to be falsy.
+* Fixed length() and reverse() to read objects with __toString() as strings.
+* Fixed to_string() to encode array-like objects by their elements.
+* Changed array-like objects that are not Traversable to error when their elements are listed.
+* Improved the performance of flatten on large arrays.
+
+## 2.10.0 - 2026-11-17
+
+* Added PHP 8.6 support.
+* Added support for JEP-18 lexical scoping with let expressions.
+* Fixed the compiled runtime to evaluate sub-expressions when the left side is null.
+* Fixed the ordering operators to return null instead of false for non-numbers.
+* Fixed aggregate and sort functions to error on an invalid first or only element.
+* Raised the minimum symfony/polyfill-mbstring version to 1.30.
+* Improved the performance of type checks on large arrays.
+
+## 2.9.4 - 2026-11-17
+
+* Fixed the compiled runtime to use a private default cache directory, preventing local code execution.
+
+## 2.9.3 - 2026-11-16
+
+* Fixed merge() to error on scalar and null arguments instead of triggering PHP errors.
+* Fixed merge() to accept stdClass objects.
+* Fixed syntax error messages for unexpected array, object, boolean and null literals.
+* Fixed contains() with an empty search string on PHP 7.
+
 ## 2.9.2 - 2026-07-06
 
 * Pass explicit trim characters ahead of the PHP 8.6 trim default change.

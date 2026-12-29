@@ -15,9 +15,11 @@ use Symfony\Component\Console\Application;
 use Symfony\Component\Console\ArgumentResolver\ArgumentResolver;
 use Symfony\Component\Console\ArgumentResolver\ArgumentResolverInterface;
 use Symfony\Component\Console\Attribute\Argument;
+use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Attribute\Interact;
 use Symfony\Component\Console\Attribute\MapInput;
 use Symfony\Component\Console\Attribute\Option;
+use Symfony\Component\Console\CommandChain;
 use Symfony\Component\Console\Cursor;
 use Symfony\Component\Console\Input\InputArgument;
 use Symfony\Component\Console\Input\InputDefinition;
@@ -116,6 +118,19 @@ class InvokableCommand implements SignalableCommandInterface
                 }
             }
         }
+
+        // the options listed in the attribute come after the ones the parameters declare
+        $class = $this->invokable->getClosureScopeClass();
+        $name = $this->invokable->getName();
+        $attribute = $class?->hasMethod($name) ? ($class->getMethod($name)->getAttributes(AsCommand::class)[0] ?? null)?->newInstance() : null;
+
+        if (!$attribute && '__invoke' === $name) {
+            $attribute = ($class?->getAttributes(AsCommand::class)[0] ?? null)?->newInstance();
+        }
+
+        foreach ($attribute->options ?? [] as $option) {
+            $definition->addOption($option);
+        }
     }
 
     public function getCode(): callable
@@ -175,6 +190,7 @@ class InvokableCommand implements SignalableCommandInterface
                     SymfonyStyle::class => new SymfonyStyle($input, $output, $this->command->getApplication()?->getDispatcher()),
                     Cursor::class => new Cursor($output),
                     Application::class => $this->command->getApplication(),
+                    CommandChain::class => $this->getCommandChain($input),
                     Command::class, self::class => $this->command,
                     default => false,
                 };
@@ -257,7 +273,7 @@ class InvokableCommand implements SignalableCommandInterface
         foreach ($this->invokable->getParameters() as $parameter) {
             if ($spec = Argument::tryFrom($parameter)) {
                 if ($attribute = $spec->getInteractiveAttribute()) {
-                    $this->interactions[] = new Interaction($invokableThis, $attribute);
+                    $this->interactions[] = new Interaction($invokableThis ?? $this->command, $attribute);
                 }
 
                 continue;
@@ -268,7 +284,7 @@ class InvokableCommand implements SignalableCommandInterface
             }
         }
 
-        if (!$class = $this->invokable->getClosureCalledClass()) {
+        if (!$invokableThis || !$class = $this->invokable->getClosureCalledClass()) {
             return;
         }
 
@@ -277,5 +293,22 @@ class InvokableCommand implements SignalableCommandInterface
                 $this->interactions[] = new Interaction($invokableThis, $attribute);
             }
         }
+    }
+
+    /**
+     * The application's chain is stale when the command runs from another one, itself included.
+     */
+    private function getCommandChain(InputInterface $input): CommandChain
+    {
+        if ($chain = $this->command->getApplication()?->getCommandChain()) {
+            $commands = $chain->getCommands();
+            $inputs = $chain->getInputs();
+
+            if ($this->command === end($commands) && $input === end($inputs)) {
+                return $chain;
+            }
+        }
+
+        return new CommandChain([[$this->command, $input]]);
     }
 }

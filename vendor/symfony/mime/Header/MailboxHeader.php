@@ -64,7 +64,7 @@ final class MailboxHeader extends AbstractHeader
     public function getBodyAsString(): string
     {
         $str = $this->address->getEncodedAddress();
-        if ($name = $this->address->getName()) {
+        if ('' !== $name = $this->address->getName()) {
             $str = $this->createPhrase($this, $name, $this->getCharset(), true).' <'.$str.'>';
         }
 
@@ -76,10 +76,10 @@ final class MailboxHeader extends AbstractHeader
      *
      * All "specials" must be encoded as the full header value will not be quoted
      *
-     * @see RFC 2822 3.2.1
+     * @see RFC 5322 3.2.3
      */
     protected function tokenNeedsEncoding(string $token): bool
     {
-        return preg_match('/[()<>\[\]:;@\,."]/', $token) || parent::tokenNeedsEncoding($token);
+        return preg_match('/[()<>\[\]:;@\\\\\,."]/', $token) || parent::tokenNeedsEncoding($token);
     }
 }

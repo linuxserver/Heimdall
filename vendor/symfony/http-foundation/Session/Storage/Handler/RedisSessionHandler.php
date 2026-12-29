@@ -13,6 +13,7 @@ namespace Symfony\Component\HttpFoundation\Session\Storage\Handler;
 
 use Predis\Response\ErrorInterface;
 use Relay\Relay;
+use Symfony\Contracts\Service\ResetInterface;
 
 /**
  * Redis based session storage handler based on the Redis class
@@ -20,7 +21,7 @@ use Relay\Relay;
  *
  * @author Dalibor Karlović <dalibor@flexolabs.io>
  */
-class RedisSessionHandler extends AbstractSessionHandler
+class RedisSessionHandler extends AbstractSessionHandler implements ClearableSessionHandlerInterface
 {
     /**
      * Key prefix for shared environments.
@@ -31,6 +32,11 @@ class RedisSessionHandler extends AbstractSessionHandler
      * Time to live in seconds.
      */
     private int|\Closure|null $ttl;
+
+    /**
+     * The id of the session that existed when it was read.
+     */
+    private ?string $existingSessionId = null;
 
     /**
      * List of available options:
@@ -55,20 +61,43 @@ class RedisSessionHandler extends AbstractSessionHandler
     {
         $data = $this->redis->get($this->prefix.$sessionId);
 
-        return $data instanceof ErrorInterface ? false : ($data ?: '');
+        if ($data instanceof ErrorInterface) {
+            return false;
+        }
+
+        $data = $data ?: '';
+        $this->existingSessionId = '' !== $data ? $sessionId : null;
+
+        return $data;
     }
 
     protected function doWrite(#[\SensitiveParameter] string $sessionId, string $data): bool
     {
-        $ttl = ($this->ttl instanceof \Closure ? ($this->ttl)() : $this->ttl) ?? \ini_get('session.gc_maxlifetime');
-        $result = $this->redis->setEx($this->prefix.$sessionId, (int) $ttl, $data);
+        $ttl = (int) (($this->ttl instanceof \Closure ? ($this->ttl)() : $this->ttl) ?? \ini_get('session.gc_maxlifetime'));
 
-        return $result && !$result instanceof ErrorInterface;
+        if ($sessionId !== $this->existingSessionId) {
+            $result = $this->redis->setEx($this->prefix.$sessionId, $ttl, $data);
+
+            return $result && !$result instanceof ErrorInterface;
+        }
+
+        // A session destroyed after it was read, for example by a concurrent logout, must not be recreated
+        if ($this->redis instanceof \Predis\ClientInterface) {
+            $result = $this->redis->set($this->prefix.$sessionId, $data, 'EX', $ttl, 'XX');
+        } else {
+            $result = $this->redis->set($this->prefix.$sessionId, $data, ['xx', 'ex' => $ttl]);
+        }
+
+        return !$result instanceof ErrorInterface;
     }
 
     protected function doDestroy(#[\SensitiveParameter] string $sessionId): bool
     {
         static $unlink = true;
+
+        if ($sessionId === $this->existingSessionId) {
+            $this->existingSessionId = null;
+        }
 
         if ($unlink) {
             try {
@@ -106,5 +135,67 @@ class RedisSessionHandler extends AbstractSessionHandler
         $ttl = ($this->ttl instanceof \Closure ? ($this->ttl)() : $this->ttl) ?? \ini_get('session.gc_maxlifetime');
 
         return $this->redis->expire($this->prefix.$sessionId, (int) $ttl);
+    }
+
+    public function clear(): void
+    {
+        if ($this->redis instanceof \Predis\ClientInterface) {
+            $cursor = 0;
+            do {
+                [$cursor, $keys] = $this->redis->scan($cursor, 'MATCH', $this->prefix.'*', 'COUNT', 1000);
+                if ($keys) {
+                    $this->redis->del($keys);
+                }
+            } while ($cursor);
+
+            return;
+        }
+
+        if ($this->redis instanceof \RedisCluster) {
+            foreach ($this->redis->_masters() as $master) {
+                $cursor = null;
+                do {
+                    $keys = $this->redis->scan($cursor, $master, $this->prefix.'*', 1000);
+                    if ($keys) {
+                        $this->redis->del(...$keys);
+                    }
+                } while ($cursor);
+            }
+
+            return;
+        }
+
+        if ($this->redis instanceof \RedisArray) {
+            foreach ($this->redis->_hosts() as $host) {
+                $instance = $this->redis->_instance($host);
+                $cursor = null;
+                do {
+                    $keys = $instance->scan($cursor, $this->prefix.'*', 1000);
+                    if ($keys) {
+                        $instance->del(...$keys);
+                    }
+                } while ($cursor);
+            }
+
+            return;
+        }
+
+        $cursor = null;
+        do {
+            $keys = $this->redis->scan($cursor, $this->prefix.'*', 1000);
+            if ($keys) {
+                $this->redis->del(...$keys);
+            }
+        } while ($cursor);
+    }
+
+    /**
+     * Closes the connection when it reconnects lazily on next use.
+     */
+    public function shutdown(): void
+    {
+        if ($this->redis instanceof ResetInterface) {
+            $this->redis->reset();
+        }
     }
 }

@@ -80,7 +80,7 @@ class MessageListener implements EventSubscriberInterface
         $headers = $message->getHeaders();
         foreach ($this->headers->all() as $name => $header) {
             if (!$headers->has($name)) {
-                $headers->add($header);
+                $headers->add(clone $header);
 
                 continue;
             }
@@ -91,24 +91,23 @@ class MessageListener implements EventSubscriberInterface
 
                 case self::HEADER_REPLACE:
                     $headers->remove($name);
-                    $headers->add($header);
+                    $headers->add(clone $header);
 
                     break;
 
                 case self::HEADER_ADD:
                     if (!Headers::isUniqueHeader($name)) {
-                        $headers->add($header);
+                        $headers->add(clone $header);
 
                         break;
                     }
 
                     $h = $headers->get($name);
-                    if (!$h instanceof MailboxListHeader) {
+                    if (!$h instanceof MailboxListHeader || !$header instanceof MailboxListHeader) {
                         throw new RuntimeException(\sprintf('Unable to set header "%s".', $name));
                     }
 
-                    Headers::checkHeaderClass($header);
-                    foreach ($header->getAddresses() as $address) {
+                    foreach ($header->getAddressList() as $address) {
                         $h->addAddress($address);
                     }
             }

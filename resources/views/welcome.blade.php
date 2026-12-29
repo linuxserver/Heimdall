@@ -4,6 +4,11 @@
     @include('partials.taglist')
     @include('partials.search')
 
+    {{-- A category with nothing pinned in it is for the user only. --}}
+    @if(isset($categories) && ! $current_user?->isOpenToVisitor())
+        @php($categories = $categories->filter(fn ($category) => $category->children->isNotEmpty()))
+    @endif
+
     @if((isset($apps) && $apps->first()) || (isset($categories) && $categories->first()))
         @include('sortable')        
     @else

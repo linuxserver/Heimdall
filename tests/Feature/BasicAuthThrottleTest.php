@@ -9,9 +9,9 @@ use Illuminate\Support\Facades\Hash;
 use Tests\TestCase;
 
 /**
- * HTTP Basic credentials are checked by a view composer on every rendered
- * page. They must be throttled like the login form, otherwise any page is an
- * unlimited password-guessing endpoint.
+ * HTTP Basic credentials are checked with every page. They must be throttled
+ * like the login form, otherwise any page is an unlimited password-guessing
+ * endpoint.
  */
 class BasicAuthThrottleTest extends TestCase
 {

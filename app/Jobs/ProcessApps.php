@@ -5,15 +5,14 @@ namespace App\Jobs;
 use App\Application;
 use App\Item;
 use App\SupportedApps;
-use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Bus\Queueable;
 use Illuminate\Contracts\Queue\ShouldBeUnique;
 use Illuminate\Contracts\Queue\ShouldQueue;
 use Illuminate\Foundation\Bus\Dispatchable;
 use Illuminate\Queue\InteractsWithQueue;
 use Illuminate\Queue\SerializesModels;
+use Illuminate\Support\Facades\File;
 use Illuminate\Support\Facades\Log;
-use Illuminate\Support\Facades\Storage;
 use Throwable;
 
 class ProcessApps implements ShouldQueue, ShouldBeUnique
@@ -44,20 +43,20 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
 
     /**
      * Execute the job.
-     *
-     * @throws GuzzleException
      */
     public function handle(): void
     {
         Log::debug('Process Apps dispatched');
         $localapps = Application::whereNull('class')->get();
-        $json = SupportedApps::getList()->getBody();
-
-        Storage::disk('local')->put('supportedapps.json', $json);
-
         foreach ($localapps as $app) {
             $app->class = $app->class();
             $app->save();
+        }
+
+        // This also runs while Heimdall starts, so ask for nothing more when
+        // the app source just failed.
+        if (! $this->refreshList()) {
+            return;
         }
 
         $items = Item::whereNotNull('class')->get();
@@ -69,6 +68,53 @@ class ProcessApps implements ShouldQueue, ShouldBeUnique
                 }
             }
         }
+    }
+
+    /**
+     * Replace the stored list of apps with the app source's. Whatever else the
+     * answer is (an error, a network's login page, half a file), the stored
+     * list stays, as the item form and app updates depend on it.
+     *
+     * @return bool whether the app source answered with a list
+     */
+    private function refreshList(): bool
+    {
+        $json = SupportedApps::getList();
+        if ($json === null || ! self::isAppList($json)) {
+            Log::error('The app source did not answer with a list of apps, so the stored one is kept.');
+
+            return false;
+        }
+
+        // Written beside the list first: a full disk must not cut that short.
+        $path = storage_path('app/supportedapps.json');
+        $path = realpath($path) ?: $path;
+        $new = $path.'.'.bin2hex(random_bytes(4));
+        try {
+            File::ensureDirectoryExists(dirname($path));
+            File::put($new, $json);
+            File::move($new, $path);
+        } catch (Throwable $e) {
+            Log::error('The list of apps could not be stored: '.$e->getMessage());
+        } finally {
+            File::delete($new);
+        }
+
+        return true;
+    }
+
+    /**
+     * Whether $json has a list of apps, each with the id and name that every
+     * use of the list needs.
+     */
+    private static function isAppList(string $json): bool
+    {
+        $apps = json_decode($json)->apps ?? null;
+
+        return is_array($apps) && $apps !== [] && collect($apps)->every(
+            fn ($app) => is_string($app->appid ?? null) && $app->appid !== ''
+                && is_string($app->name ?? null) && $app->name !== ''
+        );
     }
 
     public function failed(Throwable $exception): void

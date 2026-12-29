@@ -5,6 +5,10 @@ namespace Illuminate\Foundation\Cloud;
 use RuntimeException;
 use Throwable;
 
+use function count;
+use function gettype;
+use function strlen;
+
 class Events
 {
     /**
@@ -12,14 +16,14 @@ class Events
      *
      * @var resource|null
      */
-    protected $socket = null;
+    protected $socket;
 
     /**
      * The cloud socket factory.
      *
      * @var callable|null
      */
-    public static $socketFactory = null;
+    public static $socketFactory;
 
     /**
      * Create a new instance.
@@ -60,7 +64,13 @@ class Events
             $this->write($this->format($payloads));
 
             return true;
-        } catch (Throwable) {
+        } catch (Throwable $e) {
+            error_log('Laravel Cloud: EVENTS_DROPPED '.json_encode([
+                'events' => count($payloads),
+                'exception' => $e::class,
+                'message' => $e->getMessage(),
+            ], JSON_UNESCAPED_SLASHES | JSON_UNESCAPED_UNICODE | JSON_INVALID_UTF8_SUBSTITUTE));
+
             return false;
         }
     }

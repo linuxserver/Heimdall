@@ -272,7 +272,7 @@ class Route
      */
     public function addDefaults(array $defaults): static
     {
-        if (isset($defaults['_locale']) && $this->isLocalized()) {
+        if (\array_key_exists('_locale', $defaults) && $this->isLocalized()) {
             unset($defaults['_locale']);
         }
 
@@ -380,6 +380,20 @@ class Route
         $this->compiled = null;
 
         return $this;
+    }
+
+    /**
+     * Adds a condition, combined with the existing one using "and".
+     *
+     * @return $this
+     */
+    public function addCondition(string $condition): static
+    {
+        if ('' === $condition) {
+            return $this;
+        }
+
+        return $this->setCondition('' === $this->condition ? $condition : \sprintf('(%s) and (%s)', $this->condition, $condition));
     }
 
     /**

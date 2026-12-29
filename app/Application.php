@@ -2,11 +2,12 @@
 
 namespace App;
 
-use GuzzleHttp\Exception\GuzzleException;
 use Illuminate\Database\Eloquent\Builder;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Collection;
+use Illuminate\Support\Facades\Cache;
 use Illuminate\Support\Facades\Log;
+use Throwable;
 
 /**
  * App\Application
@@ -78,7 +79,7 @@ class Application extends Model
             return '#fafbfc';
         }
 
-        return '#161b1f';
+        return Item::DEFAULT_COLOUR;
     }
 
     public function class(): string
@@ -103,8 +104,10 @@ class Application extends Model
 
     public static function apps(): Collection
     {
-        $json = json_decode(file_get_contents(storage_path('app/supportedapps.json'))) ?? [];
-        $apps = collect($json->apps);
+        // No list, or not a readable one, until a refresh first brings it
+        $path = storage_path('app/supportedapps.json');
+        $json = is_file($path) ? json_decode(file_get_contents($path)) : null;
+        $apps = collect($json->apps ?? []);
 
         return $apps->sortBy('name', SORT_NATURAL | SORT_FLAG_CASE);
     }
@@ -126,29 +129,49 @@ class Application extends Model
     /**
      * @param $appid
      * @return mixed|null
-     * @throws GuzzleException
      */
     public static function getApp($appid)
     {
         Log::debug("Get app triggered for: $appid");
 
-        $localapp = self::where('appid', $appid)->first();
         $app = self::single($appid);
-
-        $application = ($localapp) ? $localapp : new self;
-
-        // Files missing? || app not in db || old sha version
-        if (! file_exists(app_path('SupportedApps/'.className($app->name))) ||
-            ! $localapp ||
-            $localapp->sha !== $app->sha
-        ) {
-            $gotFiles = SupportedApps::getFiles($app);
-            if ($gotFiles) {
-                $app = SupportedApps::saveApp($app, $application);
-            }
+        if (self::isCurrent($app)) {
+            return $app;
         }
 
-        return $app;
+        try {
+            // Two requests at once could record one version with the files of
+            // another. The second waits for as long as a download may take,
+            // and then mostly finds the app in place.
+            return Cache::lock('get-app-'.$appid, 90)->block(60, fn () => self::install(self::single($appid)));
+        } catch (Throwable $e) {
+            // One app that does not work must not keep Heimdall from
+            // starting, or the other apps from being updated.
+            Log::error('The app '.$app->name.' could not be registered: '.($e->getMessage() ?: $e::class));
+
+            return $app;
+        }
+    }
+
+    /**
+     * Whether the installed version of an app is the one $app describes.
+     */
+    private static function isCurrent(object $app): bool
+    {
+        $localapp = self::where('appid', $app->appid)->first();
+
+        return $localapp !== null
+            && $localapp->sha === ($app->sha ?? null)
+            && file_exists(app_path('SupportedApps/'.className($app->name)));
+    }
+
+    private static function install(object $app): object
+    {
+        if (self::isCurrent($app) || ! SupportedApps::getFiles($app)) {
+            return $app;
+        }
+
+        return SupportedApps::saveApp($app, self::where('appid', $app->appid)->first() ?? new self);
     }
 
     /**

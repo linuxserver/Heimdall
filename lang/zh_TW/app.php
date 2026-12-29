@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => '編輯',
   'breadcrumb.trash' => '資源回收筒',
   'user.user_list' => '用户',
+  'user.log_out' => '登出',
   'user.add_user' => '增加用户',
   'user.username' => '用户名',
   'user.avatar' => '头像',

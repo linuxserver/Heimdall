@@ -16,6 +16,7 @@ declare(strict_types=1);
 
 namespace League\CommonMark\Reference;
 
+use League\CommonMark\Exception\UnexpectedEncodingException;
 use League\CommonMark\Parser\Cursor;
 use League\CommonMark\Util\LinkParserHelper;
 
@@ -76,6 +77,11 @@ final class ReferenceParser
      */
     public function getReferences(): iterable
     {
+        if ($this->referenceValid && $this->state === self::TITLE) {
+            // The title was never closed, so the definition has no title
+            $this->title = '';
+        }
+
         $this->finishReference();
 
         return $this->references;
@@ -94,14 +100,30 @@ final class ReferenceParser
 
         $this->paragraph .= $line;
 
+        if ($line === '') {
+            return;
+        }
+
+        // Definitions can only precede paragraph text and must start with '[' after indentation.
+        // Lines continuing a definition still need the cursor, regardless of their first character.
+        if (
+            $this->state === self::PARAGRAPH ||
+            ($this->state === self::START_DEFINITION && ($line[\strspn($line, " \t")] ?? '') !== '[')
+        ) {
+            // Preserve the encoding check normally performed by the cursor.
+            if (! \mb_check_encoding($line, 'UTF-8')) {
+                throw new UnexpectedEncodingException('Unexpected encoding - UTF-8 or ASCII was expected');
+            }
+
+            $this->state = self::PARAGRAPH;
+
+            return;
+        }
+
         $cursor = new Cursor($line);
         while (! $cursor->isAtEnd()) {
             $result = false;
             switch ($this->state) {
-                case self::PARAGRAPH:
-                    // We're in a paragraph now. Link reference definitions can only appear at the beginning, so once
-                    // we're in a paragraph, there's no going back.
-                    return;
                 case self::START_DEFINITION:
                     $result = $this->parseStartDefinition($cursor);
                     break;
@@ -217,6 +239,10 @@ final class ReferenceParser
         } elseif ($advanced === 0) {
             // spec: The title must be separated from the link destination by whitespace
             return false;
+        } elseif (! \in_array($cursor->getCurrentCharacter(), ['"', "'", '('], true)) {
+            // Other text after the destination on the same line, so this is not a link reference definition
+            // (and not the start of another one either)
+            return false;
         }
 
         $this->state = self::START_TITLE;
@@ -268,14 +294,15 @@ final class ReferenceParser
         $title = LinkParserHelper::parsePartialLinkTitle($cursor, $this->titleDelimiter);
 
         if ($title === null) {
-            // Invalid title, stop
+            // Invalid title, stop. The title collected so far must not be used.
+            $this->title = '';
+
             return false;
         }
 
-        // Did we find the end delimiter?
-        $endDelimiterFound = false;
-        if (\substr($title, -1) === $this->titleDelimiter) {
-            $endDelimiterFound = true;
+        // Did we find the end delimiter? The source must be checked, as the title can end with an escaped delimiter or an entity.
+        $endDelimiterFound = \preg_match('/(?<!\\\\)(?:\\\\{2})*' . \preg_quote($this->titleDelimiter, '/') . '$/D', $cursor->getPreviousText()) === 1;
+        if ($endDelimiterFound) {
             // Chop it off
             $title = \substr($title, 0, -1);
         }
@@ -293,6 +320,9 @@ final class ReferenceParser
         $cursor->advanceToNextNonSpaceOrTab();
         if (! $cursor->isAtEnd()) {
             // spec: No further non-whitespace characters may occur on the line.
+            // The title collected so far must not be used.
+            $this->title = '';
+
             return false;
         }
 

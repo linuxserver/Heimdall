@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import { readFileSync } from "node:fs";
 import { after, before, test } from "node:test";
 import { JSDOM } from "jsdom";
+import { bundle, jquery, select2 } from "./page.js";
 
 // Runs the item form's own script with the built bundle (`npm run dev`), as the
 // page does: that script reaches the bundle's functions through window.
@@ -28,12 +29,6 @@ const formScript = () => {
     .replace(/\{\{ route\('(\w+)'\) \}\}/g, "/$1");
 };
 
-const builtBundle = () => {
-  const manifest = JSON.parse(readFileSync("public/build/manifest.json"));
-  const { file } = manifest["resources/assets/js/index.js"];
-  return `(() => {${readFileSync(`public/build/${file}`, "utf8")}\n})()`;
-};
-
 const address = "https://example.com/icon.png'data-extra='1";
 
 // The page the next website lookup finds, the address it was found at according
@@ -43,9 +38,9 @@ let foundAt;
 const lookups = [];
 
 before(async () => {
-  window.eval(readFileSync("public/js/jquery.min.js", "utf8"));
+  window.eval(jquery);
+  window.eval(select2);
   const { $ } = window;
-  $.fn.select2 = () => {};
   $.get = (url, ...args) => {
     if (url.includes("items/websitelookup/")) {
       lookups.push(url);
@@ -63,7 +58,7 @@ before(async () => {
   // The bundle is a module, so the page runs it after the inline script and
   // before jQuery's ready callbacks.
   window.eval(formScript());
-  window.eval(builtBundle());
+  window.eval(bundle);
   window.Huebee = function Huebee() {
     this.on = () => {};
     this.setColor = () => {};

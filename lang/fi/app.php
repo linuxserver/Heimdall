@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Muokkaa',
   'breadcrumb.trash' => 'Roskakori',
   'user.user_list' => 'Käyttäjät',
+  'user.log_out' => 'Kirjaudu ulos',
   'user.add_user' => 'Lisää käyttäjä',
   'user.username' => 'Käyttäjänimi',
   'user.avatar' => 'Avatar',

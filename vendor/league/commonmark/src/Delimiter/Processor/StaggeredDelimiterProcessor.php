@@ -85,15 +85,15 @@ final class StaggeredDelimiterProcessor implements DelimiterProcessorInterface
 
     public function getDelimiterUse(DelimiterInterface $opener, DelimiterInterface $closer): int
     {
-        return $this->findProcessor($opener->getLength())->getDelimiterUse($opener, $closer);
+        return $this->getProcessorForLength($opener->getLength())->getDelimiterUse($opener, $closer);
     }
 
     public function process(AbstractStringContainer $opener, AbstractStringContainer $closer, int $delimiterUse): void
     {
-        $this->findProcessor($delimiterUse)->process($opener, $closer, $delimiterUse);
+        $this->getProcessorForLength($delimiterUse)->process($opener, $closer, $delimiterUse);
     }
 
-    private function findProcessor(int $len): DelimiterProcessorInterface
+    public function getProcessorForLength(int $len): DelimiterProcessorInterface
     {
         // Find the "longest" processor which can handle this length
         foreach ($this->processors as $processor) {

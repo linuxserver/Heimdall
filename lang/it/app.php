@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Modifica',
   'breadcrumb.trash' => 'Cestino',
   'user.user_list' => 'Utenti',
+  'user.log_out' => 'Esci',
   'user.add_user' => 'Aggiungi utente',
   'user.username' => 'Username',
   'user.avatar' => 'Logo',

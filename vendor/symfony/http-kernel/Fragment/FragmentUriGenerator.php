@@ -11,6 +11,7 @@
 
 namespace Symfony\Component\HttpKernel\Fragment;
 
+use Symfony\Component\Clock\Clock;
 use Symfony\Component\HttpFoundation\Request;
 use Symfony\Component\HttpFoundation\RequestStack;
 use Symfony\Component\HttpFoundation\UriSigner;
@@ -28,6 +29,7 @@ final class FragmentUriGenerator implements FragmentUriGeneratorInterface
         private string $fragmentPath,
         private ?UriSigner $signer = null,
         private ?RequestStack $requestStack = null,
+        private \DateTimeInterface|\DateInterval|int $expiration = new \DateInterval('P5Y'),
     ) {
     }
 
@@ -68,9 +70,35 @@ final class FragmentUriGenerator implements FragmentUriGeneratorInterface
             return $fragmentUri;
         }
 
-        $fragmentUri = $this->signer->sign($fragmentUri);
+        $fragmentUri = $this->signer->sign($fragmentUri, $this->getExpiration());
 
         return $absolute ? $fragmentUri : substr($fragmentUri, \strlen($request->getSchemeAndHttpHost()));
+    }
+
+    /**
+     * Rounds the expiration up to a multiple of the interval.
+     *
+     * Reverse proxies cache fragments by URI, and an interval added to the current time would change the URI every second.
+     */
+    private function getExpiration(): \DateTimeInterface|\DateInterval|int
+    {
+        if (!$this->expiration instanceof \DateInterval) {
+            return $this->expiration;
+        }
+
+        try {
+            $step = (new \DateTimeImmutable('@0'))->add($this->expiration)->getTimestamp();
+            $now = class_exists(Clock::class) ? Clock::get()->now() : \DateTimeImmutable::createFromTimestamp(time());
+            $expiration = $now->add($this->expiration)->getTimestamp();
+
+            if (0 >= $step || $expiration <= $now->getTimestamp() || $expiration > \PHP_INT_MAX - $step) {
+                return $this->expiration;
+            }
+        } catch (\DateRangeError) {
+            return $this->expiration;
+        }
+
+        return (intdiv($expiration - 1, $step) + 1) * $step;
     }
 
     private function checkNonScalar(array $values): void

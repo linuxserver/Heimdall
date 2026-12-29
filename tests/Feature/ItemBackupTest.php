@@ -160,6 +160,28 @@ class ItemBackupTest extends TestCase
         $this->assertSame($stored, Item::where('title', 'Plex')->value('icon'));
     }
 
+    /**
+     * The importer creates the apps one by one, and reports the ones that are
+     * refused.
+     */
+    public function test_an_app_with_an_address_that_cannot_be_linked_is_refused_on_its_own(): void
+    {
+        $upload = $this->zipUpload([
+            'HeimdallExport.json' => $this->exportJson([
+                ['title' => 'Before', 'url' => 'http://before'],
+                ['title' => 'Refused', 'url' => 'javascript:alert(1)'],
+                ['title' => 'After', 'url' => 'ssh://after'],
+            ]),
+        ]);
+
+        $items = $this->post(route('items.import.backup'), ['backup' => $upload])->assertOk()->json('items');
+
+        $this->postJson('api/item', $items[0])->assertOk();
+        $this->postJson('api/item', $items[1])->assertJsonValidationErrors('url');
+        $this->postJson('api/item', $items[2])->assertOk();
+        $this->assertSame(['After', 'Before'], Item::where('type', 0)->orderBy('title')->pluck('title')->all());
+    }
+
     public function test_unsafe_or_invalid_icons_are_dropped(): void
     {
         $upload = $this->zipUpload([
@@ -187,7 +209,7 @@ class ItemBackupTest extends TestCase
     public function test_svg_icons_are_sanitized(): void
     {
         $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1">'
-            .'<script>alert(1)</script><rect width="1" height="1"/></svg>';
+            .'<script>alert(1)</script><image href="https://example.com/a.png"/><rect width="1" height="1"/></svg>';
         $upload = $this->zipUpload([
             'HeimdallExport.json' => $this->exportJson([
                 ['title' => 'Vector', 'url' => 'http://v', 'icon' => 'icons/v.svg'],
@@ -198,7 +220,10 @@ class ItemBackupTest extends TestCase
         $path = $this->post(route('items.import.backup'), ['backup' => $upload])->json('items.0.icon');
 
         $this->assertNotNull($path);
-        $this->assertStringNotContainsString('<script', Storage::disk('public')->get($path));
+        $stored = Storage::disk('public')->get($path);
+        $this->assertStringContainsString('<rect', $stored);
+        $this->assertStringNotContainsString('<script', $stored);
+        $this->assertStringNotContainsString('example.com', $stored);
     }
 
     public function test_files_that_are_not_backups_are_refused(): void

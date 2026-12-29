@@ -3,6 +3,181 @@
 Please refer to [UPGRADING](UPGRADING.md) guide for upgrading to a major version.
 
 
+## 7.19.2 - 2026-12-26
+
+### Fixed
+
+- Stop the stream handler sending body bytes beyond the `Content-Length`
+- Fix the stream handler sending a `Content-Length` larger than the body
+- Stop the stream handler sending the `Transfer-Encoding` that Guzzle adds
+- Run ready cURL multi handler transfers before sleeping for delayed requests
+- Stop the cURL multi handler busy-waiting on a delay after a proxy change
+- Fix `CookieJar` keeping duplicates of a cookie that is set again unchanged
+- Stop the cURL handlers re-applying `delay` when retrying a failed rewind
+- Read cookie `Expires` dates without a time zone as UTC
+
+### Changed
+
+- Adjusted `guzzlehttp/promises` version constraint to `^2.6.5`
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.9`
+
+
+## 7.19.1 - 2026-12-17
+
+### Security
+
+- Stop reading `HTTP_PROXY` from `$_SERVER`, where CLI servers put the `Proxy` header (GHSA-jxpx-53gf-mvvw)
+
+
+## 7.19.0 - 2026-12-15
+
+### Changed
+
+- Remove deprecation for the raw cURL `CURLOPT_PATH_AS_IS` option on libcurl 7.84.0 or newer
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.8`
+
+
+## 7.18.0 - 2026-12-10
+
+### Changed
+
+- Reject stream handler response headers cut off by a closed connection
+- Stop the stream handler attaching its stream context to connection exceptions
+- Redact the URL password in the cURL handlers' exception handler context
+- Stop reporting interim and proxy CONNECT responses for failed cURL transfers
+- Redact the URL password in the cURL handlers' `on_stats` handler statistics
+- Redact the URL password in the stream handler's `debug` output
+
+### Fixed
+
+- Stop libcurl resending streamed request bodies without rewinding them
+- Stop the cURL handlers returning an earlier response when the next is cut off
+- Stop the cURL handlers replaying unanswered tunneled requests
+- Fix the cURL handlers returning a proxy's CONNECT response as the result
+- Stop reusing cURL connections after a 417 response to `Expect: 100-continue`
+- Fix crashes and hangs when a cURL multi handler is destroyed mid-transfer
+- Stop reusing cURL connections when a 2xx response precedes the request body
+
+
+## 7.17.5 - 2026-12-09
+
+### Fixed
+
+- Fix every later request failing with cURL error 65 on libcurl 8.14 and 8.15
+- Reject a TLS 1.3 `crypto_method` on the stream handler when PHP lacks TLS 1.3
+- Free cancelled cURL multi transfers without waiting for garbage collection
+- Free `CurlHandler` transfers when a callback throws during the transfer
+- Fail only the cURL transfer whose sink, request body or `progress` throws
+- Stop the cURL handlers reusing a connection after an upload is cut short
+
+
+## 7.17.4 - 2026-12-07
+
+### Security
+
+- Prevent folded or malformed response header lines from being parsed as headers (GHSA-q8xj-qg45-4pvq)
+
+
+## 7.17.3 - 2026-12-07
+
+### Fixed
+
+- Stop the cURL handlers replaying requests when a response header block is cut off
+- Fix the stream handler ignoring the `crypto_method` minimum TLS version
+- Reject stream handler `crypto_method` above raw `stream_context` TLS versions
+- Reject stream handler `crypto_method` above TLS 1.0 through a proxy on PHP 7.2
+- Decode stream handler gzip and deflate bodies regardless of case
+- Stop the cURL handlers adding a stale `Content-Length` to decoded responses
+- Fix stream handler truncating decoded bodies on mixed-case `Content-Length`
+
+### Changed
+
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.7`
+
+
+## 7.17.2 - 2026-12-01
+
+### Fixed
+
+- Stop libcurl replaying `Expect: 100-continue` requests after a 417 response
+- Ignore `Name` and `Value` attributes when parsing `Set-Cookie` headers
+
+
+## 7.17.1 - 2026-12-01
+
+### Security
+
+- Prevent stream handler proxy credentials from reaching tunneled origins (GHSA-fhrc-5gm6-wm85)
+
+
+## 7.17.0 - 2026-11-22
+
+### Changed
+
+- Adjusted `guzzlehttp/promises` version constraint to `^2.6.2`
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.6`
+- Remove every case variant when the cURL handlers remove a request header
+- Reject third-party URIs whose string form is malformed or names another origin
+- Reject request header names that are not HTTP tokens in the built-in handlers
+- Redact proxy credentials that libcurl cuts off in cURL errors
+- Redact raw `CURLOPT_PRE_PROXY` credentials in cURL errors
+- Redact proxy credentials that libcurl names as the proxy host in cURL errors
+- Redact proxy passwords that begin with a raw `/`, `?` or `#` in cURL errors
+- Decode percent-encoded proxy credentials in the stream handler
+- Remove deprecation for the raw cURL `CURLOPT_SSL_OPTIONS` option on libcurl 7.83.1 or newer
+
+### Fixed
+
+- Stop cURL multi handler waits looping forever after its destructor has run
+
+
+## 7.16.5 - 2026-11-20
+
+### Security
+
+- Reject proxy credentials with percent-encoded control characters in the cURL handlers (GHSA-q8h8-pjjq-cq2h)
+- Reject malformed proxy URLs that older libcurl silently skips or misreads (GHSA-q8h8-pjjq-cq2h)
+
+
+## 7.16.4 - 2026-11-20
+
+### Fixed
+
+- Reject hosts longer than 4096 bytes when `idn_conversion` is enabled
+- Fix `idn_conversion` failures escaping as `IntlException` or a PSR-7 exception
+- Redact proxy credentials in cURL errors when the proxy scheme has a plus sign
+
+### Changed
+
+- Adjusted `guzzlehttp/promises` version constraint to `^2.6.1`
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.5`
+
+
+## 7.16.3 - 2026-11-17
+
+### Security
+
+- Exclude URI fragments from stream handler request targets (GHSA-gqx6-m769-3x35)
+- Reject bracketed request URI hosts that are not IP literals (GHSA-hpvq-6rrx-pc47)
+
+### Changed
+
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.4`
+
+
+## 7.16.2 - 2026-11-17
+
+### Fixed
+
+- Cancel cURL multi transfers whose synchronous wait throws instead of leaving them running
+- Reject CR, LF, and NUL in request header fields in the built-in handlers
+- Reject CR, LF, and NUL in request methods in the built-in handlers
+
+### Changed
+
+- Adjusted `guzzlehttp/psr7` version constraint to `^2.13.3`
+
+
 ## 7.16.1 - 2026-10-25
 
 ### Fixed

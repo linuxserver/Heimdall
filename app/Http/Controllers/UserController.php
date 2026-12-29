@@ -34,10 +34,25 @@ class UserController extends Controller
 
     public function selectUser(): \Illuminate\View\View
     {
-        Auth::logout();
         $data['users'] = User::all();
 
         return view('userselect', $data);
+    }
+
+    /**
+     * Leave the login there is for the dashboard of the user picked on the
+     * list. Picking the user of that login keeps it.
+     */
+    public function switchUser(User $user): RedirectResponse
+    {
+        if (! $user->is(Auth::user())) {
+            // Their other devices stay logged in
+            Auth::logoutCurrentDevice();
+        }
+
+        $user->switchTo();
+
+        return redirect()->route('dash');
     }
 
     /**
@@ -157,7 +172,9 @@ class UserController extends Controller
         if ($user->id !== 1) {
             // Hard-delete this user's items (tiles and tags) so they don't become
             // orphaned; item_tag pivot rows cascade via the existing FK. Shared
-            // items (user_id = 0) are left untouched.
+            // items (user_id = 0) are left untouched, and so is the home tag
+            // (id 0): it is everyone's, whichever user it was once saved for.
+            Item::withoutGlobalScopes()->whereKey(0)->where('user_id', $user->id)->update(['user_id' => 0]);
             Item::withoutGlobalScopes()->where('user_id', $user->id)->forceDelete();
 
             $user->delete();

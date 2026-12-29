@@ -46,29 +46,30 @@ final class QuoteParser implements InlineParserInterface
     {
         $char   = $inlineContext->getFullMatch();
         $cursor = $inlineContext->getCursor();
-        $index  = $cursor->getPosition();
 
-        $charBefore = $cursor->peek(-1);
-        if ($charBefore === null) {
-            $charBefore = "\n";
-        }
+        $charBefore = $cursor->peek(-1) ?? "\n";
 
         $cursor->advance();
 
-        $charAfter = $cursor->getCurrentCharacter();
-        if ($charAfter === null) {
-            $charAfter = "\n";
-        }
+        $charAfter = $cursor->getCurrentCharacter() ?? "\n";
 
         [$leftFlanking, $rightFlanking] = $this->determineFlanking($charBefore, $charAfter);
         $canOpen                        = $leftFlanking && ! $rightFlanking;
         $canClose                       = $rightFlanking;
 
-        $node = new Quote($char, ['delim' => true]);
+        // As in cmark, a single quote right after `]` or `)` can't open a quotation, as in `[Foo](/url)'s`.
+        // Double quotes still can: they're never apostrophes, and unpaired ones would lose any custom quote characters.
+        if ($char === Quote::SINGLE_QUOTE && ($charBefore === ']' || $charBefore === ')')) {
+            $canOpen = false;
+        }
+
+        // Kept so an unpaired double quote can still be turned into the right curly quote
+        $node = new Quote($char, ['delim' => true, 'can_close' => $canClose]);
         $inlineContext->getContainer()->appendChild($node);
 
         // Add entry to stack to this opener
-        $inlineContext->getDelimiterStack()->push(new Delimiter($char, 1, $node, $canOpen, $canClose, $index));
+        // Like other delimiters and brackets, the index is the position after the delimiter
+        $inlineContext->getDelimiterStack()->push(new Delimiter($char, 1, $node, $canOpen, $canClose, $cursor->getPosition()));
 
         return true;
     }

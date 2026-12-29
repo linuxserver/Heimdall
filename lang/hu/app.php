@@ -104,6 +104,7 @@ return array (
   'breadcrumb.edit' => 'Módosítás',
   'breadcrumb.trash' => 'Kuka',
   'user.user_list' => 'Felhasználük',
+  'user.log_out' => 'Kijelentkezés',
   'user.add_user' => 'Felhasználó hozzáadása',
   'user.username' => 'Felhasználói név',
   'user.avatar' => 'Avatar',

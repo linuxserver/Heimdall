@@ -103,9 +103,23 @@ class LoginController extends Controller
     public function setUser(User $user): RedirectResponse
     {
         Auth::logout();
-        session(['current_user' => $user]);
+        $user->switchTo();
 
         return redirect()->route('dash');
+    }
+
+    /**
+     * Log out on this device only, as switching to another user does.
+     */
+    public function logout(Request $request): RedirectResponse
+    {
+        Auth::logoutCurrentDevice();
+
+        $request->session()->invalidate();
+        $request->session()->regenerateToken();
+
+        // The user list asks who logs in next. Roles mode does not have it.
+        return redirect()->route(config('app.auth_roles_enable') ? 'dash' : 'user.select');
     }
 
     /**
@@ -113,8 +127,6 @@ class LoginController extends Controller
      */
     public function autologin($uuid): RedirectResponse
     {
-        Auth::logout();
-
         $user = User::where('autologin', $uuid)->first();
 
         if (!$user) {
@@ -123,7 +135,7 @@ class LoginController extends Controller
 
         Auth::login($user, true);
 
-        session(['current_user' => $user]);
+        $user->makeCurrent();
 
         return redirect()->route('dash');
     }

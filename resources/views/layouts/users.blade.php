@@ -56,7 +56,7 @@
 
             </div>
         </div>
-        <script src="{{ asset('js/jquery.min.js') }}"></script>
+        <script src="{{ Vite::asset('node_modules/jquery/dist/jquery.min.js') }}"></script>
         @vite('resources/assets/js/index.js')
         @yield('scripts')
         

@@ -58,12 +58,7 @@ class MarkdownInput implements MarkdownInputInterface
      */
     public function getLines(): iterable
     {
-        $this->splitLinesIfNeeded();
-
-        \assert($this->lines !== null);
-
-        /** @psalm-suppress PossiblyNullIterator */
-        foreach ($this->lines as $i => $line) {
+        foreach ($this->splitLinesIfNeeded() as $i => $line) {
             yield $this->lineOffset + $i + 1 => $line;
         }
     }
@@ -77,10 +72,13 @@ class MarkdownInput implements MarkdownInputInterface
         return $this->lineCount;
     }
 
-    private function splitLinesIfNeeded(): void
+    /**
+     * @return array<int, string>
+     */
+    private function splitLinesIfNeeded(): array
     {
         if ($this->lines !== null) {
-            return;
+            return $this->lines;
         }
 
         $lines = \preg_split('/\r\n|\n|\r/', $this->content);
@@ -98,5 +96,7 @@ class MarkdownInput implements MarkdownInputInterface
         }
 
         $this->lineCount = \count($this->lines);
+
+        return $this->lines;
     }
 }

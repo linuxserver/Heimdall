@@ -10,6 +10,10 @@ use Illuminate\Support\Str;
 use Symfony\Component\Console\Attribute\AsCommand;
 use Symfony\Component\Console\Input\InputOption;
 
+use function dirname;
+use function is_string;
+use function sprintf;
+
 #[AsCommand(name: 'make:component')]
 class ComponentMakeCommand extends GeneratorCommand
 {
@@ -104,7 +108,7 @@ class ComponentMakeCommand extends GeneratorCommand
         if ($this->option('inline')) {
             return str_replace(
                 ['DummyView', '{{ view }}'],
-                "<<<'blade'\n<div>\n    <!-- ".Inspiring::quotes()->random()." -->\n</div>\nblade",
+                "<<<'blade'\n            <div>\n                {{-- ".Inspiring::quotes()->random()." --}}\n            </div>\n        blade",
                 parent::buildClass($name)
             );
         }
@@ -148,7 +152,9 @@ class ComponentMakeCommand extends GeneratorCommand
      */
     protected function getStub()
     {
-        return $this->resolveStubPath('/stubs/view-component.stub');
+        return $this->option('inline')
+            ? $this->resolveStubPath('/stubs/view-component.inline.stub')
+            : $this->resolveStubPath('/stubs/view-component.stub');
     }
 
     /**

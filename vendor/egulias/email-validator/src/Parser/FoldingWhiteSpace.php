@@ -12,9 +12,8 @@ use Egulias\EmailValidator\Result\Reason\CRLFAtTheEnd;
 use Egulias\EmailValidator\Result\Reason\CRLFX2;
 use Egulias\EmailValidator\Result\Reason\ExpectingCTEXT;
 use Egulias\EmailValidator\Result\Result;
-use Egulias\EmailValidator\Result\ValidEmail;
 
-class  FoldingWhiteSpace extends PartParser
+class FoldingWhiteSpace extends PartParser
 {
     public const FWS_TYPES = [
         EmailLexer::S_SP,
@@ -24,10 +23,23 @@ class  FoldingWhiteSpace extends PartParser
         EmailLexer::CRLF
     ];
 
-    public function parse(): Result
+    private const FWS_TYPES_MAP = [
+        EmailLexer::S_SP => true,
+        EmailLexer::S_HTAB => true,
+        EmailLexer::S_CR => true,
+        EmailLexer::S_LF => true,
+        EmailLexer::CRLF => true,
+    ];
+
+    public static function isFWSType(?int $type): bool
+    {
+        return isset(self::FWS_TYPES_MAP[$type]);
+    }
+
+    public function parse(bool $allowAtextAfterFWS = false): Result
     {
         if (!$this->isFWS()) {
-            return new ValidEmail();
+            return $this->validEmail();
         }
 
         $previous = $this->lexer->getPrevious();
@@ -41,7 +53,11 @@ class  FoldingWhiteSpace extends PartParser
             return new InvalidEmail(new CRNoLF(), $this->lexer->current->value);
         }
 
-        if ($this->lexer->isNextToken(EmailLexer::GENERIC) && !$previous->isA(EmailLexer::S_AT)) {
+        if (
+            $this->lexer->isNextToken(EmailLexer::GENERIC)
+            && !$previous->isA(EmailLexer::S_AT)
+            && !$allowAtextAfterFWS
+        ) {
             return new InvalidEmail(new AtextAfterCFWS(), $this->lexer->current->value);
         }
 
@@ -55,13 +71,13 @@ class  FoldingWhiteSpace extends PartParser
             $this->warnings[CFWSWithFWS::CODE] = new CFWSWithFWS();
         }
 
-        return new ValidEmail();
+        return $this->validEmail();
     }
 
     protected function checkCRLFInFWS(): Result
     {
         if (!$this->lexer->current->isA(EmailLexer::CRLF)) {
-            return new ValidEmail();
+            return $this->validEmail();
         }
 
         if (!$this->lexer->isNextTokenAny(array(EmailLexer::S_SP, EmailLexer::S_HTAB))) {
@@ -73,15 +89,15 @@ class  FoldingWhiteSpace extends PartParser
             return new InvalidEmail(new CRLFAtTheEnd(), $this->lexer->current->value);
         }
 
-        return new ValidEmail();
+        return $this->validEmail();
     }
 
-    protected function isFWS(): bool
+    public function isFWS(): bool
     {
         if ($this->escaped()) {
             return false;
         }
 
-        return in_array($this->lexer->current->type, self::FWS_TYPES);
+        return self::isFWSType($this->lexer->current->type);
     }
 }

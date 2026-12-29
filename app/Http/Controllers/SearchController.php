@@ -15,12 +15,18 @@ use Illuminate\Support\Facades\Http;
 class SearchController extends Controller
 {
     /**
+     * The longest query to ask a provider suggestions for, in characters.
+     */
+    private const AUTOCOMPLETE_MAX_LENGTH = 200;
+
+    /**
      * @return Application|RedirectResponse|Redirector|mixed|void
      */
     public function index(Request $request)
     {
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
+        $query = is_string($query) ? $query : '';
 
         // Sanitize the query to prevent XSS
         $query = htmlspecialchars($query, ENT_QUOTES, 'UTF-8'); 
@@ -32,7 +38,7 @@ class SearchController extends Controller
         }
 
         // If the query is empty, redirect to the provider's base URL
-        if (!$query || trim($query) === '') {
+        if (trim($query) === '') {
             return redirect($provider->url);
         }
 
@@ -51,7 +57,10 @@ class SearchController extends Controller
      */
     public function items(Request $request): JsonResponse
     {
-        $items = Item::where('type', 0)->forRoles($request)->with('parents')->orderBy('order', 'asc')->get();
+        // An unpinned item can be under a tag that does not open for the visitor
+        $items = Item::where('type', 0)->forRoles($request)
+            ->with('parents', fn ($query) => $query->openTo($request))
+            ->orderBy('order', 'asc')->get();
 
         $items = $items->map(function (Item $app) {
             return [
@@ -103,7 +112,7 @@ class SearchController extends Controller
         $requestprovider = $request->input('provider');
         $query = $request->input('q');
 
-        if (!$query || trim($query) === '') {
+        if (!is_string($query) || trim($query) === '' || mb_strlen($query) > self::AUTOCOMPLETE_MAX_LENGTH) {
             return response()->json([]);
         }
 

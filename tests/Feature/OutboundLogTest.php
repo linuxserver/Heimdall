@@ -19,6 +19,7 @@ use Illuminate\Foundation\Testing\RefreshDatabase;
 use Illuminate\Log\Events\MessageLogged;
 use Illuminate\Support\Facades\Bus;
 use Illuminate\Support\Facades\Event;
+use Tests\Feature\Concerns\InstallsAppClasses;
 use Tests\TestCase;
 
 /**
@@ -57,6 +58,7 @@ class FailingRequestApp extends SupportedApps implements EnhancedApps
  */
 class OutboundLogTest extends TestCase
 {
+    use InstallsAppClasses;
     use RefreshDatabase;
 
     private string $log = '';
@@ -94,10 +96,7 @@ class OutboundLogTest extends TestCase
         // There is nothing to download for this app
         Bus::fake([UpdateApps::class]);
         FailingRequestApp::$answers = [$answer];
-        $class = Application::classFromName('Failing Request App');
-        if (! class_exists($class, false)) {
-            class_alias(FailingRequestApp::class, $class);
-        }
+        $this->installAppClass(FailingRequestApp::class, 'Failing Request App');
         $app = new Application();
         $app->appid = 'failing-request-app';
         $app->name = 'Failing Request App';
@@ -149,7 +148,8 @@ class OutboundLogTest extends TestCase
     private function liveStats(\Throwable|Response $answer): void
     {
         FailingRequestApp::$answers = [$answer];
-        $item = Item::factory()->create(['class' => FailingRequestApp::class, 'user_id' => 1]);
+        $class = $this->installAppClass(FailingRequestApp::class, 'Failing Request App');
+        $item = Item::factory()->create(['class' => $class, 'user_id' => 1]);
 
         $this->get('/get_stats/' . $item->id)->assertOk()->assertDontSee('s3cret');
     }

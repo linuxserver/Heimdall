@@ -12,6 +12,12 @@ use Illuminate\Support\Facades\RateLimiter;
 
 class HealthController extends Controller
 {
+    /**
+     * How many counters all addresses share. A client behind a trusted proxy
+     * range can name any address, and the file cache never removes a counter.
+     */
+    private const COUNTERS = 256;
+
     private static function getUsers(): int
     {
         return User::count();
@@ -28,6 +34,11 @@ class HealthController extends Controller
     /**
      * Handle the incoming request.
      *
+     * Any monitor may ask for the status. The limit goes by address, so that
+     * one that asks too often does not use up the checks of every other. The
+     * counts are only for a visitor who may use Heimdall. They span every
+     * role's items, so roles mode keeps them for the admin role.
+     *
      * @return JsonResponse|Response
      * @throws BindingResolutionException
      */
@@ -36,16 +47,18 @@ class HealthController extends Controller
         $REQUESTS_MAX_PER_MIN = 30;
         $STATUS_TOO_MANY_REQUESTS = 429;
 
-        if (RateLimiter::remaining('health', $REQUESTS_MAX_PER_MIN) < 1) {
+        $counter = crc32((string) $request->ip()) % self::COUNTERS;
+        if (RateLimiter::hit('health|'.$counter) > $REQUESTS_MAX_PER_MIN) {
             return response()->make('Too many attempts.', $STATUS_TOO_MANY_REQUESTS);
         }
 
-        RateLimiter::hit('health');
+        $health = ['status' => 'ok'];
 
-        return response()->json([
-            'status' => 'ok',
-            'items' => self::getItems(),
-            'users' => self::getUsers(),
-        ]);
+        if (User::currentUser()->isOpenToVisitor() && adminControlsEnabled($request)) {
+            $health['items'] = self::getItems();
+            $health['users'] = self::getUsers();
+        }
+
+        return response()->json($health);
     }
 }

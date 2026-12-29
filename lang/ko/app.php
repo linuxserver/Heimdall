@@ -111,6 +111,7 @@ return array (
   'breadcrumb.edit' => '편집',
   'breadcrumb.trash' => '휴지통',
   'user.user_list' => '사용자',
+  'user.log_out' => '로그아웃',
   'user.add_user' => '사용자 추가',
   'user.username' => '사용자 이름',
   'user.avatar' => '아바타',

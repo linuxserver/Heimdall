@@ -34,10 +34,13 @@
         @else
         <base href="{{ url('') }}">
         @endif
+        {{-- A user's own CSS and JavaScript are for their dashboard, not for the login pages. --}}
+        @if(! $auth_page)
         <style id="custom_css">
         /* editable using the 'Settings > Advanced > Custom CSS' option */
         {!! \App\Setting::fetch('custom_css') !!}
         </style>
+        @endif
     </head>
     <body>
         <div id="app"{!! $alt_bg !!}>
@@ -54,7 +57,7 @@
                     @foreach($all_apps as $app)
                     <?php
                     $active = ((bool)$app->pinned === true) ? 'active' : '';
-                    if($app->title == 'app.dashboard') continue;
+                    if(! $app->isChangeable()) continue;
                     ?>
                     <li>{{ $app->title }}<a class="{{ $active }}" data-url="{{ route('items.pintoggle', [$app->id, 'true', $tag ?? 0]) }}" href="#"><i class="fas fa-thumbtack"></i></a></li>
                     
@@ -89,10 +92,15 @@
                                     <li>{{ $error }}</li>
                                 @endforeach
                             </ul>
+                            {{-- One about a password asks for an action. With a button to close it, it does not fade. --}}
+                            @if($errors->has('password'))
+                            <button type="button" class="message-close" aria-label="{{ __('app.buttons.cancel') }}"><i class="fas fa-times"></i></button>
+                            @endif
                         </div>
                     </div>
                     @endif
-                    @if(!($allusers->count() <= 1 || config('app.auth_roles_enable')))
+                    {{-- The user list is also where to log out, so the only user needs it too. --}}
+                    @if(!config('app.auth_roles_enable') && ($allusers->count() > 1 || \App\Services\ServerLogin::canLogOut(request())))
                     <div id="switchuser">
                         @if($current_user->avatar)
                         <img class="user-img" src="{{ asset('/storage/'.$current_user->avatar) }}" />
@@ -100,7 +108,7 @@
                         <img class="user-img" src="{{ asset('/img/heimdall-icon-small.png') }}" />
                         @endif
                         {{ $current_user->username }}
-                        <a class="btn" href="{{ route('user.select') }}">Switch User</a>
+                        <a class="btn" href="{{ route('user.select') }}">{{ $allusers->count() > 1 ? 'Switch User' : __('app.user.user_list') }}</a>
                     </div>
                     @endif
                     @yield('content')
@@ -119,13 +127,19 @@
                         <a id="folder" class="config" href="{{ route('tags.index', []) }}"><i class="fas fa-tag"></i><div class="tooltip left">{{ __('app.apps.tag_list') }}</div></a>
                         <a id="settings" class="config" href="{{ route('settings.index', []) }}"><i class="fas fa-cogs"></i><div class="tooltip left">{{ __('app.dashboard.settings') }}</div></a>
                     </div>
+                    @elseif(! config('app.auth_roles_enable') && Auth::guest())
+                    {{-- A public dashboard: the controls above would lead to the login page, and nothing else does.
+                         Not in roles mode, where that page is turned off. --}}
+                    <div id="config-buttons">
+                        <a id="login" class="config" href="{{ route('login') }}"><i class="fas fa-user"></i><div class="tooltip left">Login</div></a>
+                    </div>
                     @endif
                 </main>
 
             </div>
             @include('partials.quicklauncher')
         </div>
-        <script src="{{ asset('js/jquery.min.js') }}"></script>
+        <script src="{{ Vite::asset('node_modules/jquery/dist/jquery.min.js') }}"></script>
         @vite('resources/assets/js/index.js')
         @if($trianglify == 'true')
         <script src="{{ asset('js/trianglify.js') }}"></script>
@@ -136,7 +150,7 @@
                   width: dimensions.width,
                   height: dimensions.height
                   @if($trianglify_seed <> '')
-                  , seed: '{!! $trianglify_seed !!}'
+                  , seed: @json($trianglify_seed, JSON_HEX_TAG | JSON_HEX_APOS | JSON_HEX_AMP | JSON_HEX_QUOT | JSON_INVALID_UTF8_SUBSTITUTE)
                   @endif
                });
                target.style['background-image'] = 'url(' + pattern.png() + ')';
@@ -157,9 +171,11 @@
         @endif
         @yield('scripts')
         
+        @if(! $auth_page)
         <script id="custom_js">
         /* editable using the 'Settings > Advanced > Custom JavaScript' option */
         {!! \App\Setting::fetch('custom_js') !!}
         </script>
+        @endif
     </body>
 </html>

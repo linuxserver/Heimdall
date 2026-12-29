@@ -1,6 +1,20 @@
 CHANGELOG
 =========
 
+8.2
+---
+
+ * Add `MimeBundle`, which provides the MIME type guessing services previously provided by `FrameworkBundle`
+ * Support `binary` as a `Content-Transfer-Encoding`
+ * Add `PgpSigner` and `PgpEncrypter` to sign and encrypt messages with PGP/MIME
+ * Add `AbstractPart::setContentTypeParameter()`
+ * Add the `Group` class to put a group of mailboxes in a mailbox list header (RFC 5322 and RFC 6854)
+ * Add `MailboxListHeader::getAddressList()` and `MailboxListHeader::createAddressList()`
+ * Make `Email::ensureBodyValid()` protected
+ * Make `FormDataPart` keep the encoding of parts created with an explicit `$encoding` instead of forcing `8bit`
+ * Add argument `$encoding` to `DataPart::fromPath()`
+ * Use the global clock of symfony/clock, when installed, for the default `Date` header and for the timestamp of DKIM signatures
+
 8.0
 ---
 

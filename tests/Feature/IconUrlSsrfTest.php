@@ -2,6 +2,7 @@
 
 namespace Tests\Feature;
 
+use App\Application;
 use App\Helpers\SafeUrlFetcher;
 use App\Item;
 use GuzzleHttp\Handler\MockHandler;
@@ -160,5 +161,120 @@ class IconUrlSsrfTest extends TestCase
 
         $response->assertSessionHasNoErrors();
         $this->assertDatabaseHas('items', ['title' => 'Icon Item']);
+    }
+
+    /** An app whose icon is shared by everybody who uses that app. */
+    private function listedApp(): object
+    {
+        config(['app.appsource' => 'http://93.184.216.34/']);
+
+        return Application::apps()->first(fn ($app) => str_ends_with($app->icon, '.png'));
+    }
+
+    /**
+     * Save an item with an icon URL that answers with $contents.
+     */
+    private function saveIconFrom(string $url, string $appId, string $contents): string
+    {
+        $this->bindFetcher(new MockHandler([new Response(200, [], $contents)]));
+        $this->post('/items', $this->itemPayload(['appid' => $appId, 'icon' => $url]))->assertSessionHasNoErrors();
+
+        return Item::where('title', 'Icon Item')->latest('id')->firstOrFail()->icon;
+    }
+
+    public function test_the_icon_of_the_app_list_is_stored_under_its_own_name(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = $this->listedApp();
+
+        $icon = $this->saveIconFrom('http://93.184.216.34/icons/'.$app->icon, $app->appid, base64_decode(self::PNG));
+
+        $this->assertSame('icons/'.$app->icon, $icon);
+        Storage::disk('public')->assertExists($icon);
+    }
+
+    public static function customIconUrls(): array
+    {
+        return [
+            'another site' => ['http://93.184.216.35/mine.png'],
+            'another site, same file name' => ['http://93.184.216.35/icons/:icon'],
+            'the app list, another icon' => ['http://93.184.216.34/icons/other/:icon'],
+        ];
+    }
+
+    #[DataProvider('customIconUrls')]
+    public function test_a_custom_icon_on_an_app_never_becomes_the_shared_icon(string $url): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = $this->listedApp();
+        $png = base64_decode(self::PNG);
+
+        $icon = $this->saveIconFrom(str_replace(':icon', $app->icon, $url), $app->appid, $png);
+
+        $this->assertSame('icons/'.md5($png).'.png', $icon);
+        Storage::disk('public')->assertExists($icon);
+        Storage::disk('public')->assertMissing('icons/'.$app->icon);
+    }
+
+    public function test_a_custom_icon_is_used_when_the_shared_icon_exists(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = $this->listedApp();
+        Storage::disk('public')->put('icons/'.$app->icon, 'shared');
+        $png = base64_decode(self::PNG);
+
+        $icon = $this->saveIconFrom('http://93.184.216.35/mine.png', $app->appid, $png);
+
+        $this->assertSame($png, Storage::disk('public')->get($icon));
+        $this->assertSame('shared', Storage::disk('public')->get('icons/'.$app->icon));
+    }
+
+    public function test_a_custom_icon_on_a_private_app_leaves_the_icon_of_that_app_alone(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = new Application;
+        $app->appid = 'private-app';
+        $app->name = 'Private App';
+        $app->icon = 'icons/private.png';
+        $app->save();
+        $png = base64_decode(self::PNG);
+
+        $icon = $this->saveIconFrom('http://93.184.216.35/mine.png', 'private-app', $png);
+
+        $this->assertSame('icons/'.md5($png).'.png', $icon);
+        Storage::disk('public')->assertMissing('icons/private.png');
+    }
+
+    public function test_a_custom_icon_is_stored_for_an_app_without_one(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $app = new Application;
+        $app->appid = 'private-app';
+        $app->name = 'Private App';
+        $app->save();
+        $png = base64_decode(self::PNG);
+
+        $icon = $this->saveIconFrom('http://93.184.216.35/mine.png', 'private-app', $png);
+
+        $this->assertSame('icons/'.md5($png).'.png', $icon);
+    }
+
+    public function test_a_downloaded_svg_icon_is_sanitized(): void
+    {
+        $this->seed();
+        Storage::fake('public');
+        $svg = '<svg xmlns="http://www.w3.org/2000/svg" width="1" height="1"><script>alert(1)</script>'
+            .'<image href="https://example.com/a.png"/><rect width="1" height="1"/></svg>';
+
+        $stored = Storage::disk('public')->get($this->saveIconFrom('http://93.184.216.34/a.svg', 'null', $svg));
+
+        $this->assertStringContainsString('<rect', $stored);
+        $this->assertStringNotContainsString('<script', $stored);
+        $this->assertStringNotContainsString('example.com', $stored);
     }
 }

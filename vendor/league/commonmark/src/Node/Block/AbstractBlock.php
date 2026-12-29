@@ -42,9 +42,7 @@ abstract class AbstractBlock extends Node
     public function setStartLine(?int $startLine): void
     {
         $this->startLine = $startLine;
-        if ($this->endLine === null) {
-            $this->endLine = $startLine;
-        }
+        $this->endLine ??= $startLine;
     }
 
     public function getStartLine(): ?int

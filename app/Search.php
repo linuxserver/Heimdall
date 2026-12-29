@@ -29,7 +29,7 @@ abstract class Search
     public static function providerDetails($provider)
     {
         $providers = self::providers();
-        if (! isset($providers[$provider])) {
+        if (is_array($provider) || ! isset($providers[$provider])) {
             return false;
         }
 
@@ -64,9 +64,11 @@ abstract class Search
     public static function appProviders(): array
     {
         $providers = [];
-        $userapps = Item::all();
+        $userapps = Item::shownToVisitor()->get();
         foreach ($userapps as $app) {
-            if (empty($app->class)) {
+            // Searching redirects to the app's address, so it has to be one a
+            // tile would link to as well
+            if (empty($app->class) || isScriptUrl((string) $app->url)) {
                 continue;
             }
             if (($provider = Item::isSearchProvider($app->class)) !== false) {
@@ -120,7 +122,7 @@ abstract class Search
                 }
 
                 $output .= '<div class="searchform">';
-                $output .= '<form action="'.url('search').'"'.getLinkTargetAttribute().' method="get">';
+                $output .= '<form action="'.e(url('search')).'"'.getLinkTargetAttribute().' method="get">';
                 $output .= '<div id="search-container" class="input-container">';
                 
                 // Only show dropdown if there's more than one provider
@@ -128,16 +130,16 @@ abstract class Search
                     $output .= '<select name="provider">';
                     foreach ($providers as $key => $searchprovider) {
                         $selected = ((string) $key === (string) $user_search_provider) ? ' selected="selected"' : '';
-                        $output .= '<option value="'.$key.'"'.$selected.'>'.$searchprovider['name'].'</option>';
+                        $output .= '<option value="'.e($key).'"'.$selected.'>'.e($searchprovider['name']).'</option>';
                     }
                     $output .= '</select>';
                 } else {
                     // Hidden input for single provider
-                    $output .= '<input type="hidden" name="provider" value="'.$user_search_provider.'" />';
+                    $output .= '<input type="hidden" name="provider" value="'.e($user_search_provider).'" />';
                 }
                 
-                $output .= '<input type="text" name="q" value="'.e(Input::get('q') ?? '').'" class="homesearch" autofocus placeholder="'.__('app.settings.search').'..." />';
-                $output .= '<button type="submit">'.ucwords(__('app.settings.search')).'</button>';
+                $output .= '<input type="text" name="q" value="'.e(Input::get('q') ?? '').'" class="homesearch" autofocus placeholder="'.e(__('app.settings.search')).'..." />';
+                $output .= '<button type="submit">'.e(ucwords(__('app.settings.search'))).'</button>';
                 $output .= '</div>';
                 $output .= '</form>';
                 $output .= '</div>';

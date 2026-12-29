@@ -2,7 +2,10 @@
 
 @section('content')
 
-    {{ html()->modelForm($item, 'PATCH', route('items.update', $item->id))->data('item-id', $item->id)->id('itemform')->acceptsFiles()->open() }}
+    {{ html()->modelForm($item, 'PATCH', route('items.update', $item->id))->data('item-id', $item->id)
+        ->attributeIf($item->hasStoredPassword(), 'data-password-stored')
+        ->attributeIf(session()->hasOldInput(), 'data-password-note', __('app.apps.password_again'))
+        ->id('itemform')->acceptsFiles()->open() }}
     @include('items.form')
     {{ html()->closeModelForm() }}
 

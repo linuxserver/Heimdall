@@ -10,7 +10,6 @@
     },
     "devDependencies": {
         "autoprefixer": "^10.6.2",
-        "bootstrap-sass": "^3.4.3",
         "eslint": "^8.28.0",
         "eslint-config-airbnb-base": "^15.0.0",
         "eslint-config-prettier": "^8.5.0",

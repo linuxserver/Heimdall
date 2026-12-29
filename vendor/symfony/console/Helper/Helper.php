@@ -70,7 +70,12 @@ abstract class Helper implements HelperInterface
     {
         $string ??= '';
 
-        if (preg_match('//u', $string)) {
+        // every ASCII byte is a grapheme, except "\r\n" which is a single one; false means invalid UTF-8
+        if (0 === $match = preg_match('/[^\x00-\x0C\x0E-\x7F]/u', $string)) {
+            return \strlen($string);
+        }
+
+        if ($match) {
             return (new UnicodeString($string))->length();
         }
 
@@ -88,7 +93,11 @@ abstract class Helper implements HelperInterface
     {
         $string ??= '';
 
-        if (preg_match('//u', $string)) {
+        if (0 === $match = preg_match('/[^\x00-\x0C\x0E-\x7F]/u', $string)) {
+            return substr($string, $from, $length);
+        }
+
+        if ($match) {
             return (new UnicodeString($string))->slice($from, $length);
         }
 
@@ -97,6 +106,34 @@ abstract class Helper implements HelperInterface
         }
 
         return mb_substr($string, $from, $length, $encoding);
+    }
+
+    /**
+     * Returns the beginning of a string that fits in the given number of columns.
+     *
+     * @internal
+     */
+    public static function substrToWidth(?string $string, int $width): string
+    {
+        $substring = self::substr($string, 0, $width);
+
+        if ($width <= 0 || self::width($substring) <= $width) {
+            return $substring;
+        }
+
+        // the width grows with the length: search the longest beginning that fits
+        $min = 0;
+        $max = $width - 1;
+        while ($min < $max) {
+            $length = ($min + $max + 1) >> 1;
+            if (self::width(self::substr($string, 0, $length)) <= $width) {
+                $min = $length;
+            } else {
+                $max = $length - 1;
+            }
+        }
+
+        return self::substr($string, 0, $min);
     }
 
     public static function formatTime(int|float $secs, int $precision = 1): string
@@ -168,13 +205,16 @@ abstract class Helper implements HelperInterface
 
         $isDecorated = $formatter->isDecorated();
         $formatter->setDecorated(false);
-        // remove <...> formatting
-        $string = $formatter->format($string);
-        // remove already formatted characters
-        $string = preg_replace("/\033\[[^m]*m/", '', $string ?? '');
-        // remove terminal hyperlinks
-        $string = preg_replace('/\\033]8;[^;]*;[^\\033]*\\033\\\\/', '', $string ?? '');
-        $formatter->setDecorated($isDecorated);
+        try {
+            // remove <...> formatting
+            $string = $formatter->format($string);
+            // remove already formatted characters
+            $string = preg_replace("/\033\[[^m]*m/", '', $string ?? '');
+            // remove terminal hyperlinks
+            $string = preg_replace('/\\033]8;[^;]*;[^\\033]*\\033\\\\/', '', $string ?? '');
+        } finally {
+            $formatter->setDecorated($isDecorated);
+        }
 
         return $string;
     }

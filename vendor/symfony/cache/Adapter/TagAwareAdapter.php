@@ -22,6 +22,7 @@ use Symfony\Component\Cache\ResettableInterface;
 use Symfony\Component\Cache\Traits\ContractsTrait;
 use Symfony\Contracts\Cache\NamespacedPoolInterface;
 use Symfony\Contracts\Cache\TagAwareCacheInterface;
+use Symfony\Contracts\Service\ShutdownInterface;
 
 /**
  * Implements simple and robust tag-based invalidation suitable for use with volatile caches.
@@ -198,7 +199,16 @@ class TagAwareAdapter implements TagAwareAdapterInterface, TagAwareCacheInterfac
         }
         $tagVersions = null;
 
-        return (self::$setCacheItemTags)($bufferedItems, $itemTags);
+        $items = (self::$setCacheItemTags)($bufferedItems, $itemTags);
+
+        foreach ($keys as $key) {
+            // PHP casts numeric strings to integers when they are used as array keys
+            if (\is_string($key) && $key === (string) (int) $key) {
+                return $this->yieldRequestedKeys($keys, $items);
+            }
+        }
+
+        return $items;
     }
 
     public function clear(string $prefix = ''): bool
@@ -300,15 +310,24 @@ class TagAwareAdapter implements TagAwareAdapterInterface, TagAwareCacheInterfac
         return $this->pool instanceof PruneableInterface && $this->pool->prune();
     }
 
-    public function reset(): void
+    /**
+     * @param bool $shutdown Whether the pool is being shut down
+     */
+    public function reset(/* bool $shutdown = false */): void
     {
         try {
             $this->commit();
         } finally {
             $this->knownTagVersions = [];
             $this->deferred = [];
-            $this->pool instanceof ResettableInterface && $this->pool->reset();
-            $this->tags instanceof ResettableInterface && $this->tags->reset();
+
+            foreach ([$this->pool, $this->tags] as $pool) {
+                if ($pool instanceof ShutdownInterface) {
+                    $pool->reset(...\func_get_args());
+                } elseif ($pool instanceof ResettableInterface) {
+                    $pool->reset();
+                }
+            }
         }
     }
 
@@ -386,5 +405,14 @@ class TagAwareAdapter implements TagAwareAdapterInterface, TagAwareCacheInterfac
         }
 
         return $tagVersions;
+    }
+
+    private function yieldRequestedKeys(array $keys, array $items): \Generator
+    {
+        $keys = array_combine($keys, $keys);
+
+        foreach ($items as $key => $item) {
+            yield ($keys[$key] ?? $key) => $item;
+        }
     }
 }

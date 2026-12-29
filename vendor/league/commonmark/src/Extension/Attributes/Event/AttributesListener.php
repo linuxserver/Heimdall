@@ -21,6 +21,8 @@ use League\CommonMark\Extension\Attributes\Util\AttributesHelper;
 use League\CommonMark\Extension\CommonMark\Node\Block\FencedCode;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListBlock;
 use League\CommonMark\Extension\CommonMark\Node\Block\ListItem;
+use League\CommonMark\Extension\DescriptionList\Node\Description;
+use League\CommonMark\Node\Block\Paragraph;
 use League\CommonMark\Node\Inline\AbstractInline;
 use League\CommonMark\Node\Node;
 
@@ -74,10 +76,13 @@ final class AttributesListener
                     $target = $parent;
                 }
 
-                $id = \spl_object_id($target);
-                if (! isset($pending[$id])) {
-                    $pending[$id] = self::newPendingEntry($target);
+                // The paragraphs of a tight description are rendered without their <p> tags
+                if ($target instanceof Paragraph && $parent instanceof Description && $parent->isTight()) {
+                    $target = $parent;
                 }
+
+                $id             = \spl_object_id($target);
+                $pending[$id] ??= self::newPendingEntry($target);
 
                 $this->contribute($pending[$id], $node->getAttributes(), $direction === self::DIRECTION_SUFFIX);
             }

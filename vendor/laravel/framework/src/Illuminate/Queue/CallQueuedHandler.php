@@ -24,6 +24,9 @@ use Illuminate\Pipeline\Pipeline;
 use Illuminate\Queue\Events\JobDebounced;
 use RuntimeException;
 
+use function is_null;
+use function is_string;
+
 class CallQueuedHandler
 {
     /**
@@ -49,9 +52,6 @@ class CallQueuedHandler
 
     /**
      * Create a new handler instance.
-     *
-     * @param  \Illuminate\Contracts\Bus\Dispatcher  $dispatcher
-     * @param  \Illuminate\Contracts\Container\Container  $container
      */
     public function __construct(Dispatcher $dispatcher, Container $container)
     {
@@ -62,8 +62,6 @@ class CallQueuedHandler
     /**
      * Handle the queued job.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
-     * @param  array  $data
      * @return void
      */
     public function call(Job $job, array $data)
@@ -105,7 +103,6 @@ class CallQueuedHandler
     /**
      * Get the command from the given payload.
      *
-     * @param  array  $data
      * @return mixed
      *
      * @throws \RuntimeException
@@ -126,7 +123,6 @@ class CallQueuedHandler
     /**
      * Dispatch the given job / command through its specified middleware.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  mixed  $command
      * @return mixed
      */
@@ -140,7 +136,7 @@ class CallQueuedHandler
 
         return (new Pipeline($this->container))->send($command)
             ->through(array_merge(method_exists($command, 'middleware') ? $command->middleware() : [], $command->middleware ?? []))
-            ->finally(function ($command) use (&$lockReleased) {
+            ->finally(function ($command) use (&$lockReleased): void {
                 if (! $lockReleased && $this->commandShouldBeUniqueUntilProcessing($command) && ! $command->job->isReleased() && $this->uniqueJobLockShouldBeReleased($command->job, $command)) {
                     $this->ensureUniqueJobLockIsReleased($command);
                 }
@@ -183,7 +179,6 @@ class CallQueuedHandler
     /**
      * Set the job instance of the given class if necessary.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  mixed  $instance
      * @return mixed
      */
@@ -231,7 +226,6 @@ class CallQueuedHandler
     /**
      * Determine if the unique job lock can be safely released.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  mixed  $command
      * @return bool
      */
@@ -321,7 +315,6 @@ class CallQueuedHandler
     /**
      * Handle a model not found exception.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
      * @param  \Throwable  $e
      * @return void
      */
@@ -374,8 +367,6 @@ class CallQueuedHandler
     /**
      * Record a potentially batched job as successful when deleted because models were missing.
      *
-     * @param  \Illuminate\Contracts\Queue\Job  $job
-     * @param  string  $class
      * @return void
      */
     protected function ensureSuccessfulBatchJobIsRecordedForMissingModel(Job $job, string $class)
@@ -405,15 +396,18 @@ class CallQueuedHandler
      *
      * The exception that caused the failure will be passed.
      *
-     * @param  array  $data
      * @param  \Throwable|null  $e
-     * @param  string  $uuid
-     * @param  \Illuminate\Contracts\Queue\Job|null  $job
      * @return void
      */
     public function failed(array $data, $e, string $uuid, ?Job $job = null)
     {
-        $command = $this->getCommand($data);
+        try {
+            $command = $this->getCommand($data);
+        } catch (ModelNotFoundException $exception) {
+            $this->ensureFailedBatchJobIsRecordedForMissingModel($uuid, $data, $e);
+
+            throw $exception;
+        }
 
         if (! is_null($job)) {
             $command = $this->setJobInstanceIfNecessary($job, $command);
@@ -438,7 +432,6 @@ class CallQueuedHandler
     /**
      * Ensure the batch is notified of the failed job.
      *
-     * @param  string  $uuid
      * @param  mixed  $command
      * @param  \Throwable|null  $e
      * @return void
@@ -455,9 +448,31 @@ class CallQueuedHandler
     }
 
     /**
+     * Record a potentially batched job as failed when its models are missing.
+     *
+     * @param  \Throwable|null  $e
+     * @return void
+     */
+    protected function ensureFailedBatchJobIsRecordedForMissingModel(string $uuid, array $data, $e)
+    {
+        if (! $this->container->bound(BatchRepository::class)) {
+            return;
+        }
+
+        $batchId = $data['batchId'] ?? null;
+
+        if ((! is_string($batchId) || $batchId === '') || $uuid === '') {
+            return;
+        }
+
+        if ($batch = $this->container->make(BatchRepository::class)->find($batchId)) {
+            $batch->recordFailedJob($uuid, $e);
+        }
+    }
+
+    /**
      * Ensure the chained job catch callbacks are invoked.
      *
-     * @param  string  $uuid
      * @param  mixed  $command
      * @param  \Throwable|null  $e
      * @return void
