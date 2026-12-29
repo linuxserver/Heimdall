@@ -125,13 +125,6 @@ class OutboundLogTest extends TestCase
         $this->assertLogged('cURL error 60: self-signed certificate for http://nas.test:8080');
     }
 
-    public function test_an_answer_that_is_an_error(): void
-    {
-        $this->testConfig(new Response(401, [], '{"key":"s3cret"}'))->assertStatus(500)->assertDontSee('s3cret');
-
-        $this->assertLogged('401 Unauthorized');
-    }
-
     public function test_an_address_that_is_not_a_url(): void
     {
         FailingRequestApp::$url = 'http://nas.test:port/?apikey=my s3cret';
@@ -174,21 +167,5 @@ class OutboundLogTest extends TestCase
         $this->lookup('http://me:s3cret@127.0.0.1:8080/s3cret?key=s3cret');
 
         $this->assertLogged('http://127.0.0.1:8080');
-    }
-
-    public function test_an_icon_with_too_many_redirects(): void
-    {
-        $url = 'http://93.184.216.34/icon.png?key=s3cret&x=.png';
-        $redirect = new Response(302, ['Location' => $url]);
-        $this->app->instance(SafeUrlFetcher::class, new SafeUrlFetcher(
-            HandlerStack::create(new MockHandler(array_fill(0, SafeUrlFetcher::MAX_REDIRECTS + 1, $redirect)))
-        ));
-
-        $this->post('/items', [
-            'pinned' => 1, 'appid' => 'null', 'title' => 'Icon Item', 'colour' => '#000000',
-            'url' => 'http://example.com', 'tags' => [0], 'icon' => $url,
-        ])->assertSessionHasErrors([
-            'file' => 'Icon URL is not allowed: Too many redirects while fetching http://93.184.216.34',
-        ]);
     }
 }

@@ -45,9 +45,7 @@ class GuardedStreamFactory extends StreamFactory
                 }
 
                 $this->uri = $this->uri->withHost(HostResolver::bracket($ips[0]));
-                if ($this->context->getOption('ssl', 'peer_name') === null) {
-                    $this->context->setOption('ssl', 'peer_name', $host);
-                }
+                $this->context->setOption('ssl', 'peer_name', $host);
 
                 return $this->connectChecked();
             }

@@ -128,7 +128,8 @@ class SafeUrlFetcherTest extends TestCase
         $mock = new MockHandler($responses);
 
         $this->expectException(BlockedUrlException::class);
-        $this->fetcher($mock)->fetch('http://93.184.216.34/');
+        $this->expectExceptionMessageMatches('~ fetching http://93\.184\.216\.34$~');
+        $this->fetcher($mock)->fetch('http://93.184.216.34/?key=s3cret');
     }
 
     public function test_redirect_without_location_is_returned_as_is(): void
@@ -151,29 +152,19 @@ class SafeUrlFetcherTest extends TestCase
         return $mock->getLastOptions();
     }
 
-    public function test_the_certificate_is_checked(): void
+    public function test_the_certificate_is_checked_unless_a_setting_says_otherwise(): void
     {
         $this->seed();
-
         $this->assertTrue($this->optionsUsed()['verify']);
-    }
 
-    public function test_the_certificate_is_not_checked_when_the_user_skips_it(): void
-    {
-        $this->seed();
+        config(['app.allow_internal_requests' => true]);
+        $this->assertFalse($this->optionsUsed()['verify']);
+
+        config(['app.allow_internal_requests' => false]);
         User::find(1)->settings()->save(
             Setting::where('key', 'skip_tls_verification')->first(),
             ['uservalue' => '1']
         );
-
-        $this->assertFalse($this->optionsUsed()['verify']);
-    }
-
-    public function test_the_certificate_is_not_checked_when_internal_requests_are_allowed(): void
-    {
-        $this->seed();
-        config(['app.allow_internal_requests' => true]);
-
         $this->assertFalse($this->optionsUsed()['verify']);
     }
 

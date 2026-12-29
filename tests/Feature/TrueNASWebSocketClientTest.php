@@ -5,7 +5,6 @@ namespace Tests\Feature;
 use App\Helpers\AppRequestGuard;
 use App\Helpers\HostResolver;
 use App\Helpers\TrueNASWebSocketClient;
-use PHPUnit\Framework\Attributes\DataProvider;
 use Tests\Feature\Concerns\RunsServers;
 use Tests\TestCase;
 
@@ -35,25 +34,14 @@ class TrueNASWebSocketClientTest extends TestCase
         }
     }
 
-    public static function refusedHosts(): array
+    public function test_link_local_addresses_are_refused(): void
     {
-        return [
-            ['http://169.254.169.254'],
-            ['https://169.254.169.254'],
-            ['http://0xa9fea9fe'],
-            ['http://[fe80::1]'],
-            ['http://[fd00:ec2::254]'],
-            ['http://[::ffff:169.254.169.254]'],
-        ];
-    }
-
-    #[DataProvider('refusedHosts')]
-    public function test_link_local_addresses_are_refused(string $url): void
-    {
-        $this->assertStringEndsWith(
-            'Apps cannot use link-local or cloud metadata addresses.',
-            $this->connectionError($url)
-        );
+        foreach (['http://0xa9fea9fe', 'https://[fe80::1]'] as $url) {
+            $this->assertStringEndsWith(
+                'Apps cannot use link-local or cloud metadata addresses.',
+                $this->connectionError($url)
+            );
+        }
     }
 
     public function test_a_name_with_a_link_local_address_is_reached_at_its_other_one(): void

@@ -15,15 +15,10 @@ class IpAddress
     private const NAT64 = '64:ff9b::/96';
 
     /**
-     * Ranges that are not public, although filter_var() says so.
+     * Ranges that are not public, although filter_var() says so. Neither are
+     * those of embeddedIpv4().
      */
     private const NOT_PUBLIC = [
-        '::/96', // IPv4-compatible
-        self::NAT64,
-        '64:ff9b:1::/48', // NAT64 of the local network
-        '::ffff:0:0:0/96', // IPv4-translated
-        '2002::/16', // 6to4
-        '2001::/32', // Teredo
         '100::/64', // discard-only
         '2001:db8::/32', // documentation
         'ff00::/8', // multicast
@@ -51,6 +46,7 @@ class IpAddress
         }
 
         return filter_var($ip, FILTER_VALIDATE_IP, FILTER_FLAG_NO_PRIV_RANGE | FILTER_FLAG_NO_RES_RANGE) !== false
+            && self::embeddedIpv4($ip) === []
             && ! IpUtils::checkIp($ip, self::NOT_PUBLIC);
     }
 
@@ -63,13 +59,10 @@ class IpAddress
         // A link-local address may name its network interface (fe80::1%eth0)
         $ip = self::normalize(explode('%', $ip, 2)[0]);
 
-        foreach ([$ip, ...self::embeddedIpv4($ip)] as $address) {
-            if (IpUtils::checkIp($address, self::LINK_LOCAL)) {
-                return true;
-            }
-        }
-
-        return false;
+        return array_any(
+            [$ip, ...self::embeddedIpv4($ip)],
+            fn (string $address) => IpUtils::checkIp($address, self::LINK_LOCAL)
+        );
     }
 
     /**

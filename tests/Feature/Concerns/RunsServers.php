@@ -54,17 +54,10 @@ trait RunsServers
         $process->start();
         self::$servers[$name] = [$process, $port];
 
-        for ($i = 0; $i < 400; $i++) {
-            $socket = @stream_socket_client("tcp://127.0.0.1:{$port}", $code, $error, 1);
-            if ($socket !== false) {
-                fclose($socket);
+        retry(400, fn () => fclose(@stream_socket_client("tcp://127.0.0.1:{$port}", $code, $error, 1)
+            ?: throw new RuntimeException("The {$name} server for the tests did not start.")), 25);
 
-                return $port;
-            }
-            usleep(25000);
-        }
-
-        throw new RuntimeException("The {$name} server for the tests did not start.");
+        return $port;
     }
 
     public static function tearDownAfterClass(): void

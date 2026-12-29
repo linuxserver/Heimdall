@@ -117,7 +117,6 @@ class SafeUrlFetcher
 
             $options = $clientOptions;
             $options['timeout'] = $timeLeft;
-            $options['connect_timeout'] = min($clientOptions['connect_timeout'], $timeLeft);
             if ($resolved['ip'] !== null) {
                 $options['curl'][CURLOPT_RESOLVE] = HostResolver::curlEntries(
                     $resolved['host'],
@@ -129,15 +128,14 @@ class SafeUrlFetcher
             // Takes no more than its limit, at which cURL ends the request.
             // The "stream" option would do too, but it does not use cURL, and
             // so not the address that was checked.
-            $body = new DroppingStream(Utils::streamFor(), $maxBytes + 1);
-            $options['sink'] = $body;
+            $options['sink'] = new DroppingStream(Utils::streamFor(), $maxBytes + 1);
 
             try {
                 $response = (new Client($options))->request('GET', $current, $requestOptions);
             } catch (GuzzleException $e) {
                 $response = $e instanceof RequestException ? $e->getResponse() : null;
 
-                if ($response === null || $body->getSize() <= $maxBytes) {
+                if ($response === null || $response->getBody()->getSize() <= $maxBytes) {
                     Log::warning('Outbound request failed: ' . UrlRedactor::message($e));
                     return null;
                 }
@@ -145,9 +143,7 @@ class SafeUrlFetcher
 
             $location = $this->redirectTarget($current, $response);
             if ($location === null) {
-                $body->rewind();
-
-                return $response->withBody($body);
+                return $response;
             }
 
             $current = $location;

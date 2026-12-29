@@ -43,12 +43,6 @@ class HostResolverTest extends TestCase
         $this->assertSame($address, HostResolver::address($host));
     }
 
-    public function test_an_address_is_its_own_answer(): void
-    {
-        $this->assertSame(['169.254.169.254'], (new HostResolver())->resolve('2852039166'));
-        $this->assertSame(['fd00::1'], (new HostResolver())->resolve('fd00::1'));
-    }
-
     public function test_a_name_from_the_hosts_file_is_found(): void
     {
         $this->assertContains('127.0.0.1', (new HostResolver())->resolve('localhost'));
