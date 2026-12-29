@@ -32,6 +32,10 @@ class TrustProxies extends Middleware
      * (comma-separated CIDRs/IPs). When it is unset or empty no proxy is
      * trusted. The special value "*" trusts all proxies.
      *
+     * Entries may be quoted one by one. A range whose prefix length is not a
+     * plain number, such as 10.0.0.0/255.0.0.0, is left out: Symfony would
+     * fail on it in every request.
+     *
      * @return void
      */
     public function __construct()
@@ -42,8 +46,8 @@ class TrustProxies extends Middleware
             $this->proxies = '*';
         } else {
             $this->proxies = array_values(array_filter(
-                array_map('trim', explode(',', $trustedProxies)),
-                fn ($proxy) => $proxy !== ''
+                array_map(fn ($proxy) => trim($proxy, " \t\n\r\0\x0B\"'"), explode(',', $trustedProxies)),
+                fn ($proxy) => preg_match('~^[^/]+(/\d+)?$~D', $proxy) === 1
             ));
         }
     }

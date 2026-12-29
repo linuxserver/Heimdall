@@ -101,7 +101,17 @@ class TrustProxiesTest extends TestCase
 
     public static function valuesThatNameNoProxy(): array
     {
-        return ['unset' => [null], 'empty' => [''], 'spaces' => ['  '], 'only commas' => [' , ']];
+        return [
+            'unset' => [null],
+            'empty' => [''],
+            'spaces' => ['  '],
+            'only commas' => [' , '],
+            'empty quotes' => ['""'],
+            'container name' => ['swag'],
+            'range with a netmask' => ['172.16.0.0/255.240.0.0'],
+            'range with a broken prefix length' => ['172.18.0.5/1e1, 172.18.0.5/+0, 172.18.0.5/'],
+            'two ranges in one' => ['172.18.0.0/16/24'],
+        ];
     }
 
     #[DataProvider('valuesThatNameNoProxy')]
@@ -137,6 +147,9 @@ class TrustProxiesTest extends TestCase
             'address' => ['172.18.0.5'],
             'range' => ['172.18.0.0/16'],
             'list' => ['10.0.0.0/8, 172.18.0.5'],
+            'range with a netmask beside it' => ['10.0.0.0/255.0.0.0, 172.18.0.5'],
+            'quoted list' => ['"10.0.0.0/8, 172.18.0.5"'],
+            'quoted entries' => ['"172.18.0.0/16", "10.0.0.1"'],
             'the former default' => ['192.168.0.0/16,172.16.0.0/12,10.0.0.0/8,127.0.0.1'],
             'any' => ['*'],
         ];
@@ -151,6 +164,16 @@ class TrustProxiesTest extends TestCase
             ['ip' => '203.0.113.7', 'secure' => true, 'url' => 'https://heimdall.example.com/items'],
             $this->forwardedRequest('172.18.0.5')
         );
+    }
+
+    public function test_an_ipv6_proxy_is_trusted_by_address_or_range(): void
+    {
+        foreach (['fd00::5', 'fd00::/64', '10.0.0.0/8, fd00::5'] as $value) {
+            $this->setTrustedProxiesEnv($value);
+
+            $this->assertSame('203.0.113.7', $this->forwardedRequest('fd00::5')['ip'], $value);
+            $this->assertSame('fd01::5', $this->forwardedRequest('fd01::5')['ip'], $value);
+        }
     }
 
     public function test_a_proxy_that_is_not_named_is_not_trusted(): void
