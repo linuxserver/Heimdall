@@ -6,7 +6,7 @@ use Illuminate\Support\Facades\Facade;
 
 return [
 
-    'version' => '2.8.9',
+    'version' => '2.8.10',
 
     'appsource' => env('APP_SOURCE', AppSource::DEFAULT),
 
